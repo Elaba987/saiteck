@@ -1,15 +1,9 @@
 // configuracion.js - Modulo para gestion de configuracion y colores
+import { COLORES_DEFAULT, aplicarTema, normalizarColores } from './tema.js';
 
 export class ConfiguracionManager {
     constructor() {
-        this.coloresDefault = {
-            primario:    '#667eea',
-            secundario:  '#764ba2',
-            sidebar:     '#2d3748',
-            exito:       '#48bb78',
-            peligro:     '#f56565',
-            advertencia: '#ed8936'
-        };
+        this.coloresDefault = { ...COLORES_DEFAULT };
 
         // Meta de ventas diaria en memoria (se carga desde Firestore)
         this.metaVentasDiaria = 0;
@@ -37,7 +31,8 @@ export class ConfiguracionManager {
                 .get();
 
             if (doc.exists) {
-                const colores = doc.data();
+                // Completa con predeterminados si el documento está incompleto
+                const colores = normalizarColores(doc.data());
                 this.aplicarColores(colores);
                 this.actualizarInputsColores(colores);
             } else {
@@ -51,16 +46,9 @@ export class ConfiguracionManager {
     }
 
     aplicarColores(colores) {
-        const root = document.documentElement;
-        root.style.setProperty('--color-primario',    colores.primario);
-        root.style.setProperty('--color-secundario',  colores.secundario);
-        root.style.setProperty('--color-sidebar',     colores.sidebar);
-        root.style.setProperty('--color-exito',       colores.exito);
-        root.style.setProperty('--color-peligro',     colores.peligro);
-        root.style.setProperty('--color-advertencia', colores.advertencia);
-
-        document.body.style.background =
-            `linear-gradient(135deg, ${colores.primario} 0%, ${colores.secundario} 100%)`;
+        // El fondo, el vidrio y los botones se resuelven en CSS a partir de
+        // estas variables; ya no se escriben estilos directos sobre el body.
+        aplicarTema(colores);
     }
 
     actualizarInputsColores(colores) {

@@ -53,7 +53,48 @@ export class PedidosManager {
         return this.pedidos.filter(p => !p.completado);
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    // DETECCIÓN DE PEDIDOS DUPLICADOS
+    //
+    // Un pedido se considera "idéntico" a otro cuando, para el mismo
+    // proveedor, tiene exactamente el mismo conjunto de productos con
+    // exactamente las mismas cantidades (el orden y el precio no
+    // importan para esta comparación). Solo se compara contra pedidos
+    // PENDIENTES: un pedido ya completado (histórico de compras) no
+    // debe bloquear que se vuelva a pedir lo mismo en el futuro.
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Compara dos listas de items por clave+cantidad, ignorando orden y precio */
+    _itemsSonIguales(itemsA = [], itemsB = []) {
+        if (itemsA.length !== itemsB.length) return false;
+        const normalizar = (items) => items
+            .map(i => `${i.productoClave}:${parseInt(i.cantidad)}`)
+            .sort();
+        const a = normalizar(itemsA);
+        const b = normalizar(itemsB);
+        return a.every((v, idx) => v === b[idx]);
+    }
+
+    /** ¿Existe ya un pedido PENDIENTE con exactamente los mismos productos/cantidades? */
+    _existePedidoIdenticoPendiente(proveedorId, items, excluirPedidoId = null) {
+        return this.pedidos.some(p =>
+            p.proveedorId === proveedorId &&
+            !p.completado &&
+            p.id !== excluirPedidoId &&
+            this._itemsSonIguales(p.items, items)
+        );
+    }
+
     async crearPedido(proveedorId, proveedorNombre, items = []) {
+        const itemsValidos = items.filter(i => parseInt(i.cantidad) > 0);
+
+        if (this._existePedidoIdenticoPendiente(proveedorId, itemsValidos)) {
+            return {
+                success: false,
+                message: 'Ya existe un pedido pendiente con exactamente los mismos productos y cantidades para este proveedor.'
+            };
+        }
+
         const nuevoPedido = {
             proveedorId,
             proveedorNombre,
@@ -109,6 +150,14 @@ export class PedidosManager {
 
         if (items.length === 0) {
             return { success: false, message: 'El pedido debe tener al menos un producto con cantidad mayor a 0' };
+        }
+
+        // ── No permitir dejar el pedido idéntico a otro pedido pendiente ──
+        if (this._existePedidoIdenticoPendiente(pedido.proveedorId, items, pedidoId)) {
+            return {
+                success: false,
+                message: 'Ya existe otro pedido pendiente con exactamente los mismos productos y cantidades.'
+            };
         }
 
         const total = items.reduce((sum, i) => sum + i.subtotal, 0);

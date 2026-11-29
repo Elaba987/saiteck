@@ -10,51 +10,11 @@
     <title>SaiTeck - Sistema de Gestión</title>
     <link rel="icon" type="image/png" href="img/logo_saiteck.png">
     <link rel="apple-touch-icon" href="img/logo_saiteck.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/styles.css">
-    <link rel="stylesheet" href="css/styles_additions.css">
-    <link rel="stylesheet" href="css/styles_mp.css">
-    <style>
-        /* ── Pestañas del modal de Detalle de Proveedor ── */
-        .detalle-tabs {
-            display: flex;
-            gap: 8px;
-            border-bottom: 2px solid #e2e8f0;
-            margin-bottom: 20px;
-            flex-wrap: wrap;
-        }
-        .detalle-tab-btn {
-            background: none;
-            border: none;
-            padding: 10px 16px;
-            font-size: 14px;
-            font-weight: 600;
-            color: #718096;
-            cursor: pointer;
-            border-bottom: 3px solid transparent;
-            transition: all 0.2s;
-        }
-        .detalle-tab-btn:hover {
-            color: var(--color-primario);
-        }
-        .detalle-tab-btn.active {
-            color: var(--color-primario);
-            border-bottom-color: var(--color-primario);
-        }
-        .pedido-catalogo-card {
-            background: white;
-            border: 2px dashed #cbd5e0;
-            border-radius: 12px;
-            padding: 20px;
-            text-align: center;
-            margin-bottom: 20px;
-        }
-        /* ── Sección de Pedidos embebida dentro de Proveedores ── */
-        .pedidos-embebida {
-            margin-top: 30px;
-            padding-top: 24px;
-            border-top: 3px solid #e2e8f0;
-        }
-    </style>
+    <link rel="stylesheet" href="css/glass.css">
 </head>
 <body>
 
@@ -63,7 +23,7 @@
     ═══════════════════════════════════════════════════════ -->
     <div id="authContainer" class="auth-container">
         <div class="auth-card">
-            <img src="img/logo_saiteck.png" alt="SaiTeck" style="height:280px;object-fit:contain;margin:0 auto 16px;display:block;">
+            <img src="img/logo_saiteck.png" alt="SaiTeck" class="auth-logo">
             <p class="subtitle">Sistema de Administración de Inventarios y Venta</p>
 
             <form id="loginForm" class="auth-form">
@@ -95,8 +55,7 @@
     <div id="profileContainer" class="profile-container hidden">
         <div class="profile-selection-card">
             <div class="profile-header">
-                <img src="img/logo_saiteck.png" alt="SaiTeck" class="profile-logo"
-                     style="height:250px;object-fit:contain;display:block;margin:0 auto;">
+                <img src="img/logo_saiteck.png" alt="SaiTeck" class="profile-logo">
                 <h2>SaiTeck</h2>
                 <p class="subtitle">Selecciona tu perfil para continuar</p>
             </div>
@@ -125,8 +84,7 @@
         <!-- SIDEBAR -->
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
-                <img src="img/logo_saiteck.png" alt="SaiTeck"
-                     style="width:100%;max-width:260px;object-fit:contain;display:block;margin:0 auto 8px;">
+                <img src="img/logo_saiteck.png" alt="SaiTeck" class="sidebar-logo">
                 <p class="subtitle-sidebar">Sistema de Administración de Inventarios y Venta</p>
             </div>
             <nav class="menu" id="mainMenu"></nav>
@@ -154,8 +112,8 @@
                     <h3>📊 Panel de Control</h3>
                     <div id="statsGrid" class="stats-grid"></div>
 
-                    <div style="margin-top:24px;padding-top:20px;border-top:2px solid #e2e8f0;">
-                        <h4 style="color:#2d3748;margin-bottom:14px;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;">
+                    <div class="dashboard-meta">
+                        <h4 class="dashboard-meta-title">
                             🎯 Progreso de Meta Diaria
                         </h4>
                         <div id="dashboardMetaVentas"></div>
@@ -202,11 +160,9 @@
                                 </div>
                             </div>
 
-                            <div class="form-group" style="display:flex;align-items:center;gap:10px;margin-bottom:15px;">
-                                <input type="checkbox" id="esGranel"
-                                       style="width:20px;height:20px;accent-color:var(--color-primario);cursor:pointer;">
-                                <label for="esGranel"
-                                       style="margin:0;cursor:pointer;font-weight:600;color:var(--color-primario);">
+                            <div class="form-group">
+                                <label class="check-label check-granel" for="esGranel">
+                                    <input type="checkbox" id="esGranel">
                                     ⚖️ Producto a Granel (venta por peso/kg)
                                 </label>
                             </div>
@@ -215,15 +171,14 @@
                                 <div class="form-group">
                                     <label>Precio de Compra (Proveedor)</label>
                                     <input type="number" step="0.01" id="precioCompra" required>
-                                    <small style="color:#718096;margin-top:4px;display:block;">
+                                    <small class="field-hint">
                                         Este es el precio que usarán automáticamente el Catálogo de Proveedores y los Pedidos.
                                     </small>
                                 </div>
                                 <div class="form-group" id="grupoPrecioVenta">
                                     <label id="labelPrecioVenta">Precio de Venta</label>
                                     <input type="number" step="0.01" id="precioVenta" required>
-                                    <small id="grupoPrecioVentaKilo" class="hidden"
-                                           style="color:var(--color-primario);font-weight:600;margin-top:4px;display:block;">
+                                    <small id="grupoPrecioVentaKilo" class="field-hint is-accent hidden">
                                         💡 Precio por kilogramo
                                     </small>
                                 </div>
@@ -231,8 +186,7 @@
                             <div class="form-group" id="grupoStock">
                                 <label id="labelStock">Stock</label>
                                 <input type="number" step="0.001" id="stock" required>
-                                <small id="grupoKilos" class="hidden"
-                                       style="color:var(--color-primario);font-weight:600;margin-top:4px;display:block;">
+                                <small id="grupoKilos" class="field-hint is-accent hidden">
                                     📦 Cantidad en kilogramos disponibles
                                 </small>
                             </div>
@@ -243,7 +197,7 @@
 
                 <div class="card">
                     <h3>Lista de Productos</h3>
-                    <div style="margin-bottom:15px;">
+                    <div class="btn-row mb-md">
                         <button id="btnDescargarAlmacen" class="btn btn-success">
                             📥 Descargar Inventario Completo
                         </button>
@@ -259,7 +213,7 @@
                         </select>
                     </div>
                     <div id="mensajeProductos"></div>
-                    <div style="overflow-x:auto;">
+                    <div class="table-wrap">
                         <table id="tablaProductos">
                             <thead>
                                 <tr>
@@ -320,28 +274,27 @@
                                 <input type="number" step="1" id="granelGramos" placeholder="O ingresa los gramos">
                             </div>
                         </div>
-                        <p style="font-size:13px;color:#718096;margin-top:5px;">
+                        <p class="field-hint mb-sm">
                             Puedes calcular uno a partir del otro automáticamente.
                         </p>
                     </div>
 
                     <button id="btnAgregarVenta" class="btn btn-success">Agregar a Venta</button>
 
-                    <div id="listaVenta" style="margin-top:30px;"></div>
+                    <div id="listaVenta" class="mt-lg"></div>
 
                     <!-- ── Sección de cobro ── -->
-                    <div style="margin-top:20px;padding:20px;background:#f7fafc;border-radius:8px;">
+                    <div class="cobro-panel">
                         <h3>Total: $<span id="totalVenta">0.00</span></h3>
 
-                        <div class="form-row" style="margin-top:15px;">
+                        <div class="form-row">
                             <div class="form-group">
                                 <label>Pago del Cliente (Efectivo)</label>
                                 <input type="number" step="0.01" id="pagoCliente" placeholder="0.00">
                             </div>
                             <div class="form-group">
                                 <label>Cambio</label>
-                                <input type="text" id="cambioVenta" readonly
-                                       style="background:#e2e8f0;font-weight:bold;">
+                                <input type="text" id="cambioVenta" readonly>
                             </div>
                         </div>
 
@@ -397,16 +350,16 @@
                             </div>
                             <div id="grupoDiasConstantes" class="hidden">
                                 <label>Días de Reparto</label>
-                                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:10px;">
-                                    <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="diasReparto" value="0"> Domingo</label>
-                                    <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="diasReparto" value="1"> Lunes</label>
-                                    <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="diasReparto" value="2"> Martes</label>
-                                    <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="diasReparto" value="3"> Miércoles</label>
-                                    <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="diasReparto" value="4"> Jueves</label>
-                                    <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="diasReparto" value="5"> Viernes</label>
-                                    <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="diasReparto" value="6"> Sábado</label>
+                                <div class="checkbox-grid">
+                                    <label><input type="checkbox" name="diasReparto" value="0"> Domingo</label>
+                                    <label><input type="checkbox" name="diasReparto" value="1"> Lunes</label>
+                                    <label><input type="checkbox" name="diasReparto" value="2"> Martes</label>
+                                    <label><input type="checkbox" name="diasReparto" value="3"> Miércoles</label>
+                                    <label><input type="checkbox" name="diasReparto" value="4"> Jueves</label>
+                                    <label><input type="checkbox" name="diasReparto" value="5"> Viernes</label>
+                                    <label><input type="checkbox" name="diasReparto" value="6"> Sábado</label>
                                 </div>
-                                <div class="form-group" style="margin-top:15px;">
+                                <div class="form-group">
                                     <label>Frecuencia de Reparto</label>
                                     <select id="frecuenciaReparto">
                                         <option value="1">Cada semana</option>
@@ -416,7 +369,7 @@
                                 </div>
                             </div>
                             <div id="mensajeProveedor"></div>
-                            <button type="submit" class="btn btn-primary" style="margin-top:15px;">
+                            <button type="submit" class="btn btn-primary">
                                 Registrar Proveedor
                             </button>
                         </form>
@@ -425,14 +378,14 @@
 
                 <div class="card">
                     <h3>Lista de Proveedores</h3>
-                    <p style="color:#718096;font-size:13px;margin-bottom:10px;">
+                    <p class="section-desc">
                         💡 Usa <strong>"Ver Detalle"</strong> en cada proveedor para gestionar su catálogo de productos,
                         sus Listas Frecuentes, su historial de visitas y su historial de compras.
                     </p>
                     <div class="search-bar">
                         <input type="text" id="buscarProveedor" placeholder="Buscar proveedor...">
                     </div>
-                    <div style="overflow-x:auto;">
+                    <div class="table-wrap">
                         <table id="tablaProveedores">
                             <thead>
                                 <tr>
@@ -449,13 +402,13 @@
 
                     <!-- ── PEDIDOS embebido (no es sección propia del sidebar) ── -->
                     <div class="pedidos-embebida" id="seccionPedidosEmbebida">
-                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:10px;">
-                            <h3 style="border:none;margin:0;padding:0;">🛒 Pedidos a Proveedores</h3>
+                        <div class="block-header">
+                            <h3>🛒 Pedidos a Proveedores</h3>
                             <button id="btnNuevoPedidoCatalogo" class="btn btn-primary">
                                 🔗 Nuevo Pedido desde Catálogo
                             </button>
                         </div>
-                        <p style="color:#718096;font-size:13px;margin-bottom:20px;">
+                        <p class="section-desc">
                             Arma pedidos usando el catálogo de productos de cada proveedor. Al recibir un pedido,
                             revisas un checklist producto por producto: el stock de cada uno marcado como recibido
                             se actualiza automáticamente, y todo queda en el historial de compras y en Reportes.
@@ -494,14 +447,14 @@
                         </div>
                     </div>
 
-                    <div id="opcionProveedorReporte" class="form-group hidden" style="max-width:320px;">
+                    <div id="opcionProveedorReporte" class="form-group field-narrow hidden">
                         <label>Proveedor</label>
                         <select id="proveedorReporteSelect">
                             <option value="">Todos los proveedores</option>
                         </select>
                     </div>
 
-                    <div id="opcionesFecha" class="hidden" style="margin-top:15px;">
+                    <div id="opcionesFecha" class="hidden">
                         <div id="opcionFechaEspecifica" class="hidden">
                             <div class="form-group">
                                 <label>Seleccionar Fecha</label>
@@ -562,9 +515,9 @@
             <section id="administracion" class="section hidden">
                 <div class="card">
                     <div id="adminPanelContenido">
-                        <div style="text-align:center;padding:60px 20px;color:#718096;">
-                            <span style="font-size:48px;">🛡️</span>
-                            <p style="margin-top:16px;font-size:16px;">Cargando panel de administración...</p>
+                        <div class="empty-state">
+                            <span class="empty-state-icon">🛡️</span>
+                            <p>Cargando panel de administración...</p>
                         </div>
                     </div>
                 </div>
@@ -581,12 +534,12 @@
                         <div class="config-item">
                             <div>
                                 <strong>Usuario actual</strong>
-                                <p id="configUserEmail" style="color:#718096;font-size:14px;"></p>
-                                <p id="configProfileName" style="color:#4a5568;font-size:16px;font-weight:600;margin-top:5px;"></p>
-                                <p id="configProfileRole" style="color:#718096;font-size:13px;"></p>
-                                <div id="configPlanBadge" style="margin-top:10px;"></div>
+                                <p id="configUserEmail" class="config-user-email"></p>
+                                <p id="configProfileName" class="config-profile-name"></p>
+                                <p id="configProfileRole" class="config-profile-role"></p>
+                                <div id="configPlanBadge" class="mt-sm"></div>
                             </div>
-                            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                            <div class="config-item-actions">
                                 <button id="btnChangeProfile" class="btn btn-primary">Cambiar Perfil</button>
                                 <button id="btnConfigLogout" class="btn btn-danger">Cerrar Sesión</button>
                             </div>
@@ -596,19 +549,19 @@
                     <!-- Meta de ventas diaria -->
                     <div class="config-section">
                         <h4>🎯 Meta de Ventas Diaria</h4>
-                        <p style="color:#718096;margin-bottom:16px;font-size:14px;">
+                        <p class="section-desc">
                             Define cuánto quieres vender cada día. La barra de progreso en el Dashboard
                             se actualizará automáticamente con cada venta.
                         </p>
                         <div class="meta-ventas-config">
-                            <span style="font-size:18px;font-weight:600;color:#4a5568;">$</span>
+                            <span class="currency">$</span>
                             <input type="number" id="inputMetaVentas" min="0" step="50"
                                    placeholder="Ej: 1500">
                             <button id="btnGuardarMetaVentas" class="btn btn-primary">
                                 Guardar Meta
                             </button>
                         </div>
-                        <small style="color:#a0aec0;margin-top:8px;display:block;">
+                        <small class="field-hint">
                             Ingresa 0 para desactivar la barra de meta.
                         </small>
                     </div>
@@ -618,7 +571,7 @@
                         <div class="terminales-section-header">
                             <div>
                                 <h4 class="terminales-section-title">
-                                    <span style="background:linear-gradient(135deg,#009ee3,#0066cc);color:white;border-radius:8px;padding:5px 9px;font-size:16px;">💳</span>
+                                    <span class="mp-brand-icon">💳</span>
                                     Terminales Mercado Pago Point
                                 </h4>
                                 <p class="terminales-section-subtitle">
@@ -629,17 +582,17 @@
                             </div>
                         </div>
                         <div id="seccionTerminalesContenido">
-                            <p style="color:#718096;font-size:14px;">Cargando terminales...</p>
+                            <p class="text-muted">Cargando terminales...</p>
                         </div>
                     </div>
 
                     <!-- Gestión de Usuarios (solo administradores) -->
                     <div id="seccionGestionUsuarios" class="config-section hidden">
                         <h4>Gestión de Usuarios y Perfiles</h4>
-                        <p class="desc-limite-usuarios" style="color:#718096;margin-bottom:20px;">
+                        <p class="desc-limite-usuarios section-desc">
                             Como administrador, puedes crear usuarios con diferentes permisos.
                         </p>
-                        <button id="btnCrearUsuario" class="btn btn-primary" style="margin-bottom:20px;">
+                        <button id="btnCrearUsuario" class="btn btn-primary mb-md">
                             ➕ Crear Nuevo Usuario
                         </button>
                         <div id="listaUsuarios"></div>
@@ -648,7 +601,7 @@
                     <!-- Personalización de Colores -->
                     <div class="config-section">
                         <h4>Personalización de Colores</h4>
-                        <p style="color:#718096;margin-bottom:20px;">
+                        <p class="section-desc">
                             Personaliza los colores de la aplicación. Los cambios se sincronizarán en todos tus dispositivos.
                         </p>
                         <div class="form-row">
@@ -699,7 +652,7 @@
                                 </div>
                             </div>
                         </div>
-                        <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;">
+                        <div class="btn-row form-actions">
                             <button id="btnAplicarColores" class="btn btn-primary">Aplicar Colores</button>
                             <button id="btnResetColores" class="btn btn-secondary">Restablecer Predeterminados</button>
                         </div>
@@ -734,19 +687,17 @@
                         <input type="text" id="editNombre" required>
                     </div>
                 </div>
-                <div class="form-group" style="display:flex;align-items:center;gap:10px;margin-bottom:15px;">
-                    <input type="checkbox" id="editEsGranel"
-                           style="width:20px;height:20px;accent-color:var(--color-primario);cursor:pointer;">
-                    <label for="editEsGranel"
-                           style="margin:0;cursor:pointer;font-weight:600;color:var(--color-primario);">
-                        ⚖️ Producto a Granel (venta por peso/kg)
-                    </label>
+                <div class="form-group">
+                    <label class="check-label check-granel" for="editEsGranel">
+                                    <input type="checkbox" id="editEsGranel">
+                                    ⚖️ Producto a Granel (venta por peso/kg)
+                                </label>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
                         <label>Precio de Compra</label>
                         <input type="number" step="0.01" id="editPrecioCompra" required>
-                        <small style="color:#718096;margin-top:4px;display:block;">
+                        <small class="field-hint">
                             Se usa automáticamente en Catálogo de Proveedores y Pedidos.
                         </small>
                     </div>
@@ -796,16 +747,16 @@
                 </div>
                 <div id="editGrupoDiasConstantes" class="hidden">
                     <label>Días de Reparto</label>
-                    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:10px;">
-                        <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="editDiasReparto" value="0"> Domingo</label>
-                        <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="editDiasReparto" value="1"> Lunes</label>
-                        <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="editDiasReparto" value="2"> Martes</label>
-                        <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="editDiasReparto" value="3"> Miércoles</label>
-                        <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="editDiasReparto" value="4"> Jueves</label>
-                        <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="editDiasReparto" value="5"> Viernes</label>
-                        <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="editDiasReparto" value="6"> Sábado</label>
+                    <div class="checkbox-grid">
+                        <label><input type="checkbox" name="editDiasReparto" value="0"> Domingo</label>
+                        <label><input type="checkbox" name="editDiasReparto" value="1"> Lunes</label>
+                        <label><input type="checkbox" name="editDiasReparto" value="2"> Martes</label>
+                        <label><input type="checkbox" name="editDiasReparto" value="3"> Miércoles</label>
+                        <label><input type="checkbox" name="editDiasReparto" value="4"> Jueves</label>
+                        <label><input type="checkbox" name="editDiasReparto" value="5"> Viernes</label>
+                        <label><input type="checkbox" name="editDiasReparto" value="6"> Sábado</label>
                     </div>
-                    <div class="form-group" style="margin-top:15px;">
+                    <div class="form-group">
                         <label>Frecuencia de Reparto</label>
                         <select id="editFrecuenciaReparto">
                             <option value="1">Cada semana</option>
@@ -814,7 +765,7 @@
                         </select>
                     </div>
                 </div>
-                <button type="submit" class="btn btn-primary" style="margin-top:15px;">Guardar Cambios</button>
+                <button type="submit" class="btn btn-primary">Guardar Cambios</button>
             </form>
         </div>
     </div>
@@ -832,7 +783,7 @@
                 <label>Fecha de la siguiente visita</label>
                 <input type="date" id="siguienteVisitaFecha">
             </div>
-            <div style="display:flex;gap:10px;margin-top:20px;">
+            <div class="btn-row form-actions">
                 <button id="btnConfirmarSiguienteVisita" class="btn btn-primary">Sí, Programar</button>
                 <button id="btnCancelarSiguienteVisita" class="btn btn-secondary">No</button>
             </div>
@@ -844,18 +795,18 @@
          Catálogo / Listas Frecuentes / Historial Visitas / Historial Compras
     ═══════════════════════════════════════════════════════ -->
     <div id="modalDetalleProveedor" class="modal-overlay hidden" style="display:none;">
-        <div class="modal-content" style="max-width:800px;">
+        <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h3 id="detalleProveedorNombre">Proveedor</h3>
                 <button class="modal-close" id="cerrarModalDetalleProveedor">×</button>
             </div>
 
-            <p style="color:#718096;font-size:14px;margin-bottom:4px;">
+            <p class="text-soft text-sm">
                 📞 <span id="detalleProveedorTelefono">-</span> &nbsp;|&nbsp;
                 ✉️ <span id="detalleProveedorEmail">-</span>
             </p>
 
-            <div style="margin:16px 0;">
+            <div class="btn-row panel-spaced">
                 <button id="btnCrearPedidoDesdeDetalle" class="btn btn-success">
                     🛒 Crear Pedido desde Catálogo
                 </button>
@@ -870,14 +821,14 @@
 
             <!-- Panel: Catálogo — SOLO selección de producto, el precio siempre es el de Productos -->
             <div id="panelDetalle_catalogo">
-                <form id="formCatalogoProducto" style="background:#f7fafc;padding:16px;border-radius:10px;margin-bottom:15px;">
-                    <div class="form-group" style="margin-bottom:10px;">
-                        <label style="font-size:13px;">Producto</label>
+                <form id="formCatalogoProducto" class="catalogo-form">
+                    <div class="form-group">
+                        <label>Producto</label>
                         <select id="catalogoProductoSelect" required>
                             <option value="">-- Seleccione un producto --</option>
                         </select>
                     </div>
-                    <button type="submit" class="btn btn-primary" style="padding:10px 20px;font-size:14px;">
+                    <button type="submit" class="btn btn-primary btn-sm">
                         ➕ Agregar al Catálogo
                     </button>
                 </form>
@@ -900,7 +851,7 @@
          (multipropósito, controlado por app.js vía _modoPedidoModal)
     ═══════════════════════════════════════════════════════ -->
     <div id="modalPedidoCatalogo" class="modal-overlay hidden" style="display:none;">
-        <div class="modal-content" style="max-width:600px;">
+        <div class="modal-content">
             <div class="modal-header">
                 <h3>🛒 Nuevo Pedido desde Catálogo</h3>
                 <button class="modal-close" id="cerrarModalPedidoCatalogo">×</button>
@@ -920,7 +871,7 @@
                        placeholder="Ej: Pedido semanal, Insumos de limpieza...">
             </div>
 
-            <p style="color:#718096;font-size:13px;margin-bottom:10px;">
+            <p class="section-desc">
                 Indica la cantidad de cada producto. Los productos con cantidad 0 no se incluirán.
             </p>
 
@@ -938,13 +889,13 @@
          MODAL — RECEPCIÓN DE PEDIDO (checklist)
     ═══════════════════════════════════════════════════════ -->
     <div id="modalRecepcionPedido" class="modal-overlay hidden" style="display:none;">
-        <div class="modal-content" style="max-width:600px;">
+        <div class="modal-content">
             <div class="modal-header">
                 <h3>✅ Recibir Pedido — <span id="recepcionPedidoProveedor"></span></h3>
                 <button class="modal-close" id="cerrarModalRecepcionPedido">×</button>
             </div>
 
-            <p style="color:#718096;font-size:13px;margin-bottom:14px;">
+            <p class="section-desc">
                 Revisa qué productos llegaron. Puedes ajustar la cantidad recibida y el precio de compra real
                 de cada uno — ese precio ajustado solo aplica a este pedido (Compras, Salidas), nunca cambia
                 el precio de compra guardado en Productos.
@@ -952,7 +903,7 @@
 
             <div id="recepcionPedidoContenedor"></div>
 
-            <button id="btnConfirmarRecepcionPedido" class="btn btn-success btn-block" style="margin-top:10px;">
+            <button id="btnConfirmarRecepcionPedido" class="btn btn-success btn-block">
                 ✅ Confirmar Recepción
             </button>
         </div>
@@ -979,7 +930,7 @@
                         <option value="empleado">Empleado</option>
                         <option value="administrador">Administrador</option>
                     </select>
-                    <small style="color:#718096;margin-top:5px;display:block;">
+                    <small class="field-hint">
                         Los administradores tienen acceso completo al sistema (acotado al plan contratado).
                     </small>
                 </div>
@@ -996,18 +947,17 @@
                     </div>
                 </div>
 
-                <div id="seccionPermisos" class="form-group" style="margin-top:20px;">
-                    <label style="font-weight:700;font-size:15px;">🔐 Permisos</label>
-                    <small style="color:#718096;display:block;margin-bottom:10px;">
+                <div id="seccionPermisos" class="form-group mt-lg">
+                    <label>🔐 Permisos</label>
+                    <small class="field-hint mb-sm">
                         Define qué acciones puede realizar este empleado.
                         Los módulos bloqueados por tu plan aparecen deshabilitados.
                     </small>
-                    <div id="listadoPermisos"
-                         style="max-height:300px;overflow-y:auto;border:2px solid #e2e8f0;border-radius:8px;padding:15px;background:#f7fafc;">
+                    <div id="listadoPermisos" class="permissions-box">
                     </div>
                 </div>
 
-                <div style="display:flex;gap:10px;margin-top:20px;">
+                <div class="btn-row form-actions">
                     <button type="submit" class="btn btn-primary">Guardar Usuario</button>
                     <button type="button" class="btn btn-secondary" id="btnCancelarUsuario">Cancelar</button>
                 </div>
@@ -1100,7 +1050,7 @@
 
             <div class="terminal-modal-header">
                 <h3 class="terminal-modal-title" id="tituloModalTerminal">
-                    <span style="background:linear-gradient(135deg,#009ee3,#0066cc);color:white;border-radius:8px;padding:4px 8px;font-size:18px;">🖥️</span>
+                    <span class="mp-brand-icon">🖥️</span>
                     Registrar Terminal
                 </h3>
                 <button class="mp-modal-close" id="btnCerrarModalTerminal" title="Cerrar">✕</button>
@@ -1113,7 +1063,7 @@
                     <label>Nombre de la Terminal *</label>
                     <input type="text" id="terminalNombre" required
                            placeholder="Ej: Caja Principal, Terminal 1…">
-                    <small style="color:#718096;margin-top:5px;display:block;">
+                    <small class="field-hint">
                         Nombre descriptivo para identificar la terminal en el sistema.
                     </small>
                 </div>
@@ -1121,8 +1071,7 @@
                 <div class="form-group">
                     <label>Terminal ID *</label>
                     <input type="text" id="terminalDeviceId" required
-                           placeholder="Ej: NEWLAND_N950__N950NCB801293324"
-                           style="font-family:'Courier New',monospace;letter-spacing:0.5px;">
+                           placeholder="Ej: NEWLAND_N950__N950NCB801293324">
 
                     <div class="mp-device-id-help">
                         <span class="mp-device-id-help-icon">ℹ️</span>
@@ -1161,8 +1110,8 @@
                     </div>
                 </div>
 
-                <div style="display:flex;gap:10px;margin-top:24px;flex-wrap:wrap;">
-                    <button type="submit" class="btn-mp-add" style="padding:12px 24px;font-size:15px;">
+                <div class="btn-row form-actions">
+                    <button type="submit" class="btn-mp-add">
                         💾 Guardar Terminal
                     </button>
                     <button type="button" id="btnCancelarTerminal" class="btn btn-secondary">

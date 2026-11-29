@@ -319,6 +319,11 @@ export class ProveedoresManager {
     // al completar un pedido — son plantillas reutilizables. Deben estar
     // disponibles como acceso rápido siempre que el proveedor tenga una
     // fechaVisita asignada.
+    //
+    // NUEVO: el nombre de una lista frecuente debe ser único dentro del
+    // mismo proveedor (comparación sin distinguir mayúsculas/minúsculas
+    // ni espacios al inicio/final). Se valida tanto al crear como al
+    // editar (excluyendo la propia lista que se está editando).
     // ═══════════════════════════════════════════════════════════════
 
     obtenerListasFrecuentes(proveedorId) {
@@ -340,6 +345,14 @@ export class ProveedoresManager {
             .map(i => ({ productoClave: parseInt(i.productoClave), cantidad: parseInt(i.cantidad) }));
     }
 
+    /** ¿Ya existe una lista frecuente con este nombre para este proveedor? */
+    _existeNombreListaFrecuente(proveedorId, nombre, excluirListaId = null) {
+        const nombreNormalizado = nombre.trim().toLowerCase();
+        return this.obtenerListasFrecuentes(proveedorId).some(l =>
+            l.id !== excluirListaId && l.nombre.trim().toLowerCase() === nombreNormalizado
+        );
+    }
+
     /** Crea una NUEVA lista frecuente (no reemplaza las existentes) */
     async crearListaFrecuente(proveedorId, nombre, items = []) {
         const proveedor = this.obtenerPorId(proveedorId);
@@ -347,6 +360,14 @@ export class ProveedoresManager {
 
         const nombreLimpio = (nombre || '').trim();
         if (!nombreLimpio) return { success: false, message: 'La lista necesita un nombre' };
+
+        // ── Nombre único por proveedor ──
+        if (this._existeNombreListaFrecuente(proveedorId, nombreLimpio)) {
+            return {
+                success: false,
+                message: `Ya existe una lista frecuente llamada "${nombreLimpio}" para este proveedor. Usa otro nombre.`
+            };
+        }
 
         const itemsLimpios = this._sanearItemsLista(items);
         if (itemsLimpios.length === 0) return { success: false, message: 'La lista debe tener al menos un producto con cantidad mayor a 0' };
@@ -379,6 +400,14 @@ export class ProveedoresManager {
 
         const nombreLimpio = (nombre || '').trim();
         if (!nombreLimpio) return { success: false, message: 'La lista necesita un nombre' };
+
+        // ── Nombre único por proveedor (excluyendo la propia lista) ──
+        if (this._existeNombreListaFrecuente(proveedorId, nombreLimpio, listaId)) {
+            return {
+                success: false,
+                message: `Ya existe otra lista frecuente llamada "${nombreLimpio}" para este proveedor. Usa otro nombre.`
+            };
+        }
 
         const itemsLimpios = this._sanearItemsLista(items || []);
         if (itemsLimpios.length === 0) return { success: false, message: 'La lista debe tener al menos un producto con cantidad mayor a 0' };

@@ -76,7 +76,7 @@ export class AdminPanelManager {
                         <p class="admin-panel-subtitle">Registro completo de operaciones del sistema</p>
                     </div>
                 </div>
-                <button id="btnExportarAuditoria" class="btn btn-success admin-export-btn">
+                <button id="btnExportarAuditoria" class="btn btn-success btn-sm admin-export-btn">
                     📊 Exportar CSV
                 </button>
             </div>
@@ -87,8 +87,8 @@ export class AdminPanelManager {
             <!-- PANEL DE FILTROS -->
             <div class="admin-filtros-card">
                 <div class="admin-filtros-header" id="adminFiltrosToggle">
-                    <span style="font-weight:700;color:#2d3748;display:flex;align-items:center;gap:8px;">
-                        <span style="font-size:18px;">🔍</span> Filtros de búsqueda
+                    <span class="admin-filtros-titulo">
+                        <span>🔍</span> Filtros de búsqueda
                     </span>
                     <span class="admin-filtros-toggle-icon" id="adminFiltrosIcon">▼</span>
                 </div>
@@ -96,7 +96,7 @@ export class AdminPanelManager {
                 <div class="admin-filtros-body" id="adminFiltrosBody">
                     <!-- Fila 1: Periodo y Usuario -->
                     <div class="admin-filtros-row">
-                        <div class="form-group" style="flex:1;min-width:180px;">
+                        <div class="form-group">
                             <label>📅 Periodo</label>
                             <select id="adminFiltroPeriodo">
                                 <option value="dia">Hoy</option>
@@ -109,7 +109,7 @@ export class AdminPanelManager {
                             </select>
                         </div>
 
-                        <div class="form-group" style="flex:1;min-width:180px;">
+                        <div class="form-group">
                             <label>👤 Usuario</label>
                             <select id="adminFiltroUsuario">
                                 <option value="">Todos los usuarios</option>
@@ -123,16 +123,16 @@ export class AdminPanelManager {
                     <!-- Fechas dinámicas -->
                     <div id="adminFechaEspecificaGroup" class="form-group hidden">
                         <label>Seleccionar fecha</label>
-                        <input type="date" id="adminFechaEspecifica" style="max-width:250px;">
+                        <input type="date" id="adminFechaEspecifica" class="field-narrow">
                     </div>
 
                     <div id="adminRangoFechasGroup" class="hidden">
                         <div class="admin-filtros-row">
-                            <div class="form-group" style="flex:1;">
+                            <div class="form-group">
                                 <label>Fecha inicio</label>
                                 <input type="date" id="adminFechaInicio">
                             </div>
-                            <div class="form-group" style="flex:1;">
+                            <div class="form-group">
                                 <label>Fecha fin</label>
                                 <input type="date" id="adminFechaFin">
                             </div>
@@ -141,13 +141,13 @@ export class AdminPanelManager {
 
                     <!-- Fila 2: Categorías -->
                     <div class="form-group">
-                        <label style="margin-bottom:10px;display:block;">
+                        <label>
                             🏷️ Categorías
-                            <span style="font-size:11px;color:#a0aec0;margin-left:6px;">(vacío = todas)</span>
+                            <span class="label-hint">(vacío = todas)</span>
                         </label>
                         <div class="admin-chips-group" id="adminCategoriasChips">
                             ${CATEGORIAS_OPERACION.map(cat => `
-                                <button class="admin-chip" data-categoria="${cat}" data-activo="false">
+                                <button type="button" class="admin-chip" data-categoria="${cat}" data-activo="false">
                                     ${this._iconoCategoria(cat)} ${cat}
                                 </button>
                             `).join('')}
@@ -156,13 +156,13 @@ export class AdminPanelManager {
 
                     <!-- Fila 3: Tipos de operación -->
                     <div class="form-group">
-                        <label style="margin-bottom:10px;display:block;">
+                        <label>
                             ⚙️ Tipos de operación
-                            <span style="font-size:11px;color:#a0aec0;margin-left:6px;">(vacío = todos)</span>
+                            <span class="label-hint">(vacío = todos)</span>
                         </label>
                         <div class="admin-chips-group" id="adminTiposChips">
                             ${Object.entries(TIPOS_OPERACION).map(([key, val]) => `
-                                <button class="admin-chip admin-chip-sm" data-tipo="${key}" data-activo="false"
+                                <button type="button" class="admin-chip admin-chip-sm" data-tipo="${key}" data-activo="false"
                                         title="${val.categoria}">
                                     ${val.icono} ${val.label}
                                 </button>
@@ -170,7 +170,7 @@ export class AdminPanelManager {
                         </div>
                     </div>
 
-                    <div style="display:flex;gap:10px;margin-top:5px;">
+                    <div class="btn-row form-actions">
                         <button id="btnAplicarFiltrosAdmin" class="btn btn-primary">
                             🔍 Aplicar filtros
                         </button>
@@ -184,13 +184,15 @@ export class AdminPanelManager {
             <!-- RESULTADOS -->
             <div class="admin-resultados-card">
                 <div class="admin-resultados-header">
-                    <span id="adminResultadosCount" style="font-weight:700;color:#2d3748;font-size:15px;">
+                    <span id="adminResultadosCount" class="admin-resultados-count">
                         Cargando...
                     </span>
-                    <div style="display:flex;gap:8px;align-items:center;">
-                        <label style="font-size:13px;color:#718096;">Vista:</label>
-                        <button id="btnVistaTabla"   class="admin-vista-btn active" title="Tabla">☰ Tabla</button>
-                        <button id="btnVistaLinea"   class="admin-vista-btn"        title="Línea de tiempo">📋 Línea</button>
+                    <div class="admin-vista-group">
+                        <span class="text-muted text-sm">Vista:</span>
+                        <div class="segmented">
+                            <button type="button" id="btnVistaTabla" class="admin-vista-btn active" title="Tabla">☰ Tabla</button>
+                            <button type="button" id="btnVistaLinea" class="admin-vista-btn"        title="Línea de tiempo">📋 Línea</button>
+                        </div>
                     </div>
                 </div>
                 <div id="adminRegistrosContainer"></div>
@@ -330,12 +332,12 @@ export class AdminPanelManager {
 
         if (registros.length === 0) {
             contenedor.innerHTML = `
-                <div class="admin-empty">
-                    <span style="font-size:48px;">🔍</span>
-                    <p style="font-size:18px;font-weight:600;color:#4a5568;margin-top:12px;">
+                <div class="admin-empty empty-state">
+                    <span class="empty-state-icon">🔍</span>
+                    <p class="text-bold">
                         Sin registros para los filtros seleccionados
                     </p>
-                    <p style="color:#a0aec0;margin-top:6px;">
+                    <p class="text-muted">
                         Prueba cambiando el periodo o quitando algún filtro
                     </p>
                 </div>`;
@@ -406,13 +408,13 @@ export class AdminPanelManager {
 
     _renderizarTabla(registros) {
         return `
-            <div style="overflow-x:auto;">
+            <div class="table-wrap">
                 <table class="admin-tabla">
                     <thead>
                         <tr>
-                            <th style="width:160px;">Fecha y hora</th>
-                            <th style="width:140px;">Usuario</th>
-                            <th style="width:110px;">Categoría</th>
+                            <th class="col-fecha">Fecha y hora</th>
+                            <th class="col-usuario">Usuario</th>
+                            <th class="col-categoria">Categoría</th>
                             <th>Operación</th>
                             <th>Detalles</th>
                         </tr>
@@ -428,10 +430,10 @@ export class AdminPanelManager {
                             return `
                                 <tr class="admin-tabla-row">
                                     <td class="admin-fecha-cell">
-                                        <div style="font-weight:600;color:#2d3748;">
+                                        <div class="text-bold">
                                             ${fecha.toLocaleDateString('es-MX', { day:'2-digit', month:'2-digit', year:'2-digit' })}
                                         </div>
-                                        <div style="color:#718096;font-size:12px;">
+                                        <div class="text-muted text-sm">
                                             ${fecha.toLocaleTimeString('es-MX', { hour:'2-digit', minute:'2-digit', second:'2-digit' })}
                                         </div>
                                     </td>
@@ -446,8 +448,8 @@ export class AdminPanelManager {
                                         </span>
                                     </td>
                                     <td>
-                                        <span style="font-size:16px;margin-right:6px;">${r.icono || '⚙️'}</span>
-                                        <span style="font-weight:500;color:#2d3748;">${r.label || r.tipo}</span>
+                                        <span class="admin-op-icon">${r.icono || '⚙️'}</span>
+                                        <span>${r.label || r.tipo}</span>
                                     </td>
                                     <td class="admin-detalles-cell">${detallesHtml}</td>
                                 </tr>

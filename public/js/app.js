@@ -387,7 +387,7 @@ class TiendaApp {
         if (emailElement && window.currentUser) emailElement.textContent = window.currentUser.email;
 
         if (perfiles.length === 0) {
-            contenedor.innerHTML = '<p style="text-align:center;color:#718096;grid-column:1/-1;">No hay perfiles disponibles</p>';
+            contenedor.innerHTML = '<p class="empty-state grid-full">No hay perfiles disponibles</p>';
             return;
         }
 
@@ -793,9 +793,9 @@ class TiendaApp {
         const precioTexto = producto.esGranel ? `$${producto.precioVenta.toFixed(2)}/kg` : `$${producto.precioVenta.toFixed(2)}`;
 
         contenedor.innerHTML = `
-            <div style="background:#f0fff4;border:1px solid #9ae6b4;border-radius:8px;padding:12px;margin:10px 0;">
+            <div class="info-panel is-success">
                 <strong>${producto.nombre}</strong>
-                ${producto.esGranel ? '<span style="background:#e6f0ff;color:#667eea;font-size:11px;padding:2px 7px;border-radius:10px;margin-left:5px;">⚖ Granel</span>' : ''}
+                ${producto.esGranel ? '<span class="badge badge-primary">⚖ Granel</span>' : ''}
                 <br>
                 <small>Precio: ${precioTexto} | Stock disponible: ${stockTexto}</small>
             </div>
@@ -922,15 +922,12 @@ class TiendaApp {
         const pago        = parseFloat(document.getElementById('pagoCliente').value) || 0;
         const cambio      = pago - total;
         const cambioInput = document.getElementById('cambioVenta');
-        if (pago >= total && total > 0) {
-            cambioInput.value       = `$${cambio.toFixed(2)}`;
-            cambioInput.style.color = '#48bb78';
-        } else if (pago > 0) {
-            cambioInput.value       = 'Insuficiente';
-            cambioInput.style.color = '#f56565';
-        } else {
-            cambioInput.value = '';
-        }
+        const suficiente = pago >= total && total > 0;
+        const falta      = !suficiente && pago > 0;
+
+        cambioInput.classList.toggle('cambio-ok', suficiente);
+        cambioInput.classList.toggle('cambio-falta', falta);
+        cambioInput.value = suficiente ? `$${cambio.toFixed(2)}` : (falta ? 'Insuficiente' : '');
     }
 
     establecerPagoExacto() {
@@ -1020,8 +1017,8 @@ class TiendaApp {
                     <span class="mp-total-amount">$${total.toFixed(2)}</span>
                 </div>
 
-                <div class="form-group">
-                    <label style="font-weight:700;color:#2d3748;margin-bottom:8px;display:block;">
+                <div class="form-group mp-terminal-field">
+                    <label>
                         🖥️ Seleccionar terminal
                     </label>
                     <select id="mpSelectTerminal" class="mp-terminal-select">
@@ -1030,15 +1027,14 @@ class TiendaApp {
                             <option value="${t.id}"
                                     data-terminal-id="${t.terminalId}"
                                     data-nombre="${t.nombre}">
-                                ${t.nombre}
-                                <small style="color:#718096;">(${t.terminalId})</small>
+                                ${t.nombre} (${t.terminalId})
                             </option>
                         `).join('')}
                     </select>
                 </div>
 
-                <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;">
-                    <button id="btnMPEnviar" class="btn-mp-confirmar" style="flex:1;">
+                <div class="mp-actions form-actions">
+                    <button id="btnMPEnviar" class="btn-mp-confirmar">
                         💳 Enviar cobro a terminal
                     </button>
                     <button id="btnMPCancelarPaso1" class="btn-mp-cancelar">
@@ -1073,7 +1069,7 @@ class TiendaApp {
                     <div class="mp-simulator-title">
                         Simulador de pago (solo en modo prueba)
                     </div>
-                    <p style="font-size:12px;color:#92400e;margin-bottom:10px;">
+                    <p class="field-hint mb-sm">
                         Como no hay terminal física, simula el resultado del pago:
                     </p>
                     <div class="mp-simulator-btns">
@@ -1768,7 +1764,7 @@ class TiendaApp {
             this._cargarCatalogoEnModalPedido(proveedorIdPreset);
         } else {
             document.getElementById('pedidoCatalogoContenedor').innerHTML =
-                '<p style="text-align:center;color:#718096;padding:20px;">Selecciona un proveedor para ver su catálogo.</p>';
+                '<p class="empty-state">Selecciona un proveedor para ver su catálogo.</p>';
         }
 
         this.abrirModal('modalPedidoCatalogo');
@@ -1777,7 +1773,7 @@ class TiendaApp {
     _cargarCatalogoEnModalPedido(proveedorId) {
         const contenedor = document.getElementById('pedidoCatalogoContenedor');
         if (!proveedorId) {
-            contenedor.innerHTML = '<p style="text-align:center;color:#718096;padding:20px;">Selecciona un proveedor para ver su catálogo.</p>';
+            contenedor.innerHTML = '<p class="empty-state">Selecciona un proveedor para ver su catálogo.</p>';
             return;
         }
 
@@ -2161,8 +2157,7 @@ class TiendaApp {
         if (!btnExportar) {
             btnExportar = document.createElement('button');
             btnExportar.id = 'btnExportarReporteCompras';
-            btnExportar.className = 'btn btn-success';
-            btnExportar.style.marginTop = '15px';
+            btnExportar.className = 'btn btn-success mt-sm';
             btnExportar.textContent = '📥 Exportar Reporte de Compras';
             contenedor.parentElement.insertBefore(btnExportar, contenedor);
         }
@@ -2183,20 +2178,14 @@ class TiendaApp {
 
         const btnBarras = document.getElementById('btnGraficoBarras');
         const btnPastel = document.getElementById('btnGraficoPastel');
-        if (btnBarras) {
-            btnBarras.addEventListener('click', () => {
-                this.uiManager.dibujarGraficoComparativo(reporte, 'barras');
-                btnBarras.style.background = '#667eea';
-                if (btnPastel) btnPastel.style.background = '#718096';
-            });
-        }
-        if (btnPastel) {
-            btnPastel.addEventListener('click', () => {
-                this.uiManager.dibujarGraficoComparativo(reporte, 'pastel');
-                btnPastel.style.background = '#667eea';
-                if (btnBarras) btnBarras.style.background = '#718096';
-            });
-        }
+        // El gráfico activo se marca como primario; el otro, como secundario
+        const activarGrafico = (activo, inactivo, tipo) => {
+            this.uiManager.dibujarGraficoComparativo(reporte, tipo);
+            activo?.classList.replace('btn-secondary', 'btn-primary');
+            inactivo?.classList.replace('btn-primary', 'btn-secondary');
+        };
+        btnBarras?.addEventListener('click', () => activarGrafico(btnBarras, btnPastel, 'barras'));
+        btnPastel?.addEventListener('click', () => activarGrafico(btnPastel, btnBarras, 'pastel'));
 
         const btnMostrarRanking = document.getElementById('btnMostrarRankingProductos');
         if (btnMostrarRanking) {
@@ -2261,14 +2250,14 @@ class TiendaApp {
         if (!contenedor) return;
 
         if (!this.usuariosManager.esAdministrador()) {
-            contenedor.innerHTML = '<p style="color:#718096;font-size:14px;">Solo el administrador puede gestionar las terminales.</p>';
+            contenedor.innerHTML = '<p class="text-muted">Solo el administrador puede gestionar las terminales.</p>';
             return;
         }
 
         const terminales = this.terminalesManager.obtenerTodas();
 
         contenedor.innerHTML = `
-            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px;align-items:center;">
+            <div class="btn-row terminales-toolbar">
                 <button id="btnAgregarTerminal" class="btn-mp-add">
                     ➕ Agregar Terminal
                 </button>
@@ -2280,39 +2269,29 @@ class TiendaApp {
             <div id="mpApiTerminalsList" class="hidden"></div>
 
             ${terminales.length === 0 ? `
-                <div style="text-align:center;padding:30px;color:#718096;background:#f7fafc;border-radius:10px;border:2px dashed #bee3f8;">
-                    <p style="font-size:32px;">🖥️</p>
-                    <p style="margin-top:8px;font-weight:600;">No hay terminales registradas.</p>
-                    <p style="font-size:13px;margin-top:5px;max-width:400px;margin-left:auto;margin-right:auto;">
+                <div class="terminales-empty">
+                    <span class="terminales-empty-icon">🖥️</span>
+                    <p class="terminales-empty-title">No hay terminales registradas.</p>
+                    <p class="terminales-empty-text">
                         Registra el <strong>Terminal ID</strong> de tu dispositivo Mercado Pago Point
                         (lo encuentras en la app MP → Cobrar con Point → tu dispositivo → Ajustes).
                     </p>
                 </div>
             ` : terminales.map(t => `
-                <div style="
-                    background:white;border:2px solid ${t.activa ? '#e2e8f0' : '#fed7d7'};
-                    border-radius:12px;padding:18px 20px;margin-bottom:12px;
-                    display:flex;align-items:center;justify-content:space-between;
-                    flex-wrap:wrap;gap:12px;transition:border-color .2s;">
-                    <div>
-                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                            <span style="font-size:24px;">🖥️</span>
-                            <div>
-                                <strong style="font-size:16px;color:#2d3748;">${t.nombre}</strong>
-                                <span style="
-                                    display:inline-block;margin-left:8px;padding:2px 8px;
-                                    border-radius:10px;font-size:11px;font-weight:700;
-                                    background:${t.activa ? '#edf7ed' : '#fee2e2'};
-                                    color:${t.activa ? '#276749' : '#c53030'};">
+                <div class="terminal-card ${t.activa ? '' : 'inactiva'}">
+                    <div class="terminal-card-info">
+                        <span class="terminal-card-icon">🖥️</span>
+                        <div class="terminal-card-details">
+                            <div class="terminal-card-name">
+                                ${t.nombre}
+                                <span class="badge ${t.activa ? 'badge-success' : 'badge-danger'}">
                                     ${t.activa ? '● Activa' : '● Inactiva'}
                                 </span>
                             </div>
+                            <p class="terminal-card-device-id">Terminal ID: ${t.terminalId}</p>
                         </div>
-                        <p style="font-size:12px;color:#718096;margin-top:6px;font-family:monospace;word-break:break-all;">
-                            Terminal ID: ${t.terminalId}
-                        </p>
                     </div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <div class="terminal-card-actions btn-row">
                         <button class="btn btn-primary btn-sm"   data-accion="editar-terminal"   data-id="${t.id}">✏️ Editar</button>
                         <button class="btn btn-secondary btn-sm" data-accion="toggle-terminal"   data-id="${t.id}">
                             ${t.activa ? '⏸ Desactivar' : '▶ Activar'}
@@ -2349,16 +2328,16 @@ class TiendaApp {
 
             if (terminalesMP.length === 0) {
                 listDiv.innerHTML = `
-                    <div style="background:#fffbeb;border:1px solid #f6ad55;border-radius:10px;padding:16px;margin-bottom:16px;">
-                        <p style="color:#92400e;font-size:14px;margin:0;">
+                    <div class="info-panel is-warning">
+                        <p>
                             ⚠️ No se encontraron terminales en tu cuenta de Mercado Pago, o el Access Token
                             no tiene los permisos necesarios (<em>point:read</em>).
                         </p>
                     </div>`;
             } else {
                 listDiv.innerHTML = `
-                    <div style="background:#f0fff4;border:1px solid #9ae6b4;border-radius:10px;padding:16px;margin-bottom:16px;">
-                        <p style="font-weight:700;color:#276749;margin-bottom:12px;">
+                    <div class="info-panel is-success">
+                        <p class="text-bold text-success mb-sm">
                             ✅ Terminales encontradas en tu cuenta MP (${terminalesMP.length}):
                         </p>
                         <div class="mp-api-terminals-list">
@@ -2366,21 +2345,21 @@ class TiendaApp {
                                 <div class="mp-api-terminal-item">
                                     <div>
                                         <div class="mp-api-terminal-id">${t.id}</div>
-                                        <div style="font-size:11px;color:#718096;margin-top:2px;">
+                                        <div class="text-muted text-sm">
                                             Modo: <span class="mp-api-terminal-mode ${t.operating_mode === 'PDV' ? 'pdv' : 'standalone'}">
                                                 ${t.operating_mode || 'STANDALONE'}
                                             </span>
                                             ${t.store_id ? ` | Tienda: ${t.store_id}` : ''}
                                         </div>
                                     </div>
-                                    <button class="btn-mp-add" style="padding:7px 14px;font-size:12px;"
+                                    <button class="btn-mp-add btn-sm"
                                         data-accion="usar-terminal-id" data-terminal-id="${t.id}">
                                         ➕ Usar este ID
                                     </button>
                                 </div>
                             `).join('')}
                         </div>
-                        <p style="font-size:12px;color:#718096;margin-top:10px;">
+                        <p class="field-hint">
                             Haz clic en "Usar este ID" para pre-rellenar el formulario de registro.
                         </p>
                     </div>`;
@@ -2398,8 +2377,8 @@ class TiendaApp {
             console.error('[TerminalesMP]', err);
             if (listDiv) {
                 listDiv.innerHTML = `
-                    <div style="background:#fff5f5;border:1px solid #fed7d7;border-radius:10px;padding:16px;margin-bottom:16px;">
-                        <p style="color:#c53030;font-size:14px;margin:0;">❌ Error al consultar la API de MP: ${err.message}</p>
+                    <div class="info-panel is-danger">
+                        <p class="text-danger">❌ Error al consultar la API de MP: ${err.message}</p>
                     </div>`;
                 listDiv.classList.remove('hidden');
             }
@@ -2492,20 +2471,17 @@ class TiendaApp {
             if (esPlanTotal) {
                 configPlanBadge.innerHTML = `
                     <span class="acceso-badge total">🟢 Plan Pro — Acceso Total</span>
-                    <p style="font-size:12px;color:#718096;margin-top:6px;">
+                    <p class="plan-note">
                         Máximo de usuarios secundarios: <strong>${limite}</strong>
                     </p>`;
             } else {
                 configPlanBadge.innerHTML = `
                     <span class="acceso-badge basico">🔵 Plan Basic — Inventario, Ventas y Configuración</span>
-                    <p style="font-size:12px;color:#718096;margin-top:6px;">
+                    <p class="plan-note">
                         Máximo de usuarios secundarios: <strong>${limite}</strong>
                     </p>
                     <a href="https://elaba987.github.io/pagina_inventario/" target="_blank"
-                       style="display:inline-block;margin-top:10px;padding:8px 18px;
-                              background:linear-gradient(135deg,#667eea,#764ba2);
-                              color:white;border-radius:8px;font-weight:700;font-size:13px;
-                              text-decoration:none;box-shadow:0 2px 8px rgba(102,126,234,0.4);">
+                       class="btn btn-primary btn-sm plan-upgrade">
                         ⚡ Actualizar a Pro
                     </a>`;
             }
@@ -2683,11 +2659,11 @@ class TiendaApp {
                 <div class="permission-group">
                     <div class="permission-group-title">
                         ${grupo}
-                        ${bloqueado ? '<span style="font-size:11px;color:#c05621;font-weight:400;margin-left:6px;">(requiere Plan Pro)</span>' : ''}
+                        ${bloqueado ? '<span class="label-hint text-warning">(requiere Plan Pro)</span>' : ''}
                     </div>`;
             for (const [key, descripcion] of Object.entries(permisos)) {
                 html += `
-                    <div class="permission-checkbox" ${bloqueado ? 'style="opacity:0.45;"' : ''}>
+                    <div class="permission-checkbox ${bloqueado ? 'is-disabled' : ''}">
                         <input type="checkbox" name="permisos" value="${key}" id="perm_${key}"
                             ${bloqueado ? 'disabled title="No disponible en tu plan actual"' : ''}>
                         <label for="perm_${key}">${descripcion}</label>
@@ -2751,9 +2727,9 @@ class TiendaApp {
 
         if (usuariosSecundarios.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:40px;color:#718096;">
+                <div class="empty-state">
                     <p>No hay usuarios secundarios creados</p>
-                    <p style="font-size:14px;margin-top:10px;">Puedes crear hasta 5 usuarios con diferentes permisos</p>
+                    <p class="text-sm">Puedes crear hasta 5 usuarios con diferentes permisos</p>
                 </div>`;
             return;
         }
@@ -2764,17 +2740,17 @@ class TiendaApp {
         contenedor.innerHTML = usuariosSecundarios.map(usuario => {
             const esAdmin   = usuario.rol === 'administrador';
             const rolTexto  = esAdmin ? '👑 Administrador' : '👤 Empleado';
-            const rolClase  = esAdmin ? 'administrador' : 'empleado';
+            const rolClase  = esAdmin ? 'admin' : 'employee';
             const efectivos = this.usuariosManager._resolverPermisosEfectivos(usuario);
 
             let permisosHtml = '';
             if (esAdmin) {
-                permisosHtml = `<span style="color:#48bb78;font-size:13px;">✅ Acceso completo al plan ${cuentaEsTotal ? 'Pro' : 'Basic'}</span>`;
+                permisosHtml = `<span class="text-success text-sm">✅ Acceso completo al plan ${cuentaEsTotal ? 'Pro' : 'Basic'}</span>`;
             } else if (efectivos.length === 0) {
-                permisosHtml = '<span style="color:#f56565;font-size:13px;">Sin permisos asignados</span>';
+                permisosHtml = '<span class="text-danger text-sm">Sin permisos asignados</span>';
             } else {
                 permisosHtml = efectivos
-                    .map(p => `<span style="background:#eef0ff;color:#4a5568;font-size:11px;padding:2px 8px;border-radius:10px;margin:2px;display:inline-block;">${permisosMap[p] || p}</span>`)
+                    .map(p => `<span class="badge">${permisosMap[p] || p}</span>`)
                     .join('');
             }
 
@@ -2790,8 +2766,8 @@ class TiendaApp {
                             <button class="btn btn-danger  btn-sm" data-accion="eliminar-usuario" data-id="${usuario.id}">🗑️ Eliminar</button>
                         </div>
                     </div>
-                    <div style="margin-top:10px;flex-wrap:wrap;gap:4px;">${permisosHtml}</div>
-                    <div style="margin-top:8px;padding:8px 10px;background:#f7fafc;border-radius:6px;font-size:13px;color:#718096;">
+                    <div class="permission-tags">${permisosHtml}</div>
+                    <div class="user-card-nip">
                         🔒 NIP: ${usuario.nip || '????'}
                     </div>
                 </div>

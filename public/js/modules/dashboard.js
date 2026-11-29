@@ -48,19 +48,19 @@ export class DashboardManager {
         const meta  = window.configuracionManager?.obtenerMetaVentasDiaria() || 0;
 
         contenedor.innerHTML = `
-            <div class="stat-card" data-section="reportes" style="cursor:pointer;">
+            <div class="stat-card is-clickable" data-section="reportes">
                 <h4>Ventas Hoy</h4>
                 <div class="stat-value">$${stats.ventasHoy.toFixed(2)}</div>
             </div>
-            <div class="stat-card" style="background:linear-gradient(135deg,#48bb78 0%,#38a169 100%);">
+            <div class="stat-card is-success">
                 <h4>Ganancia Neta Hoy</h4>
                 <div class="stat-value">$${stats.gananciaNeta.toFixed(2)}</div>
             </div>
-            <div class="stat-card" data-section="proveedores" style="cursor:pointer;">
+            <div class="stat-card is-clickable" data-section="proveedores">
                 <h4>Proveedores Hoy</h4>
                 <div class="stat-value">${stats.proveedoresHoy}</div>
             </div>
-            <div class="stat-card" data-section="productos" style="cursor:pointer;">
+            <div class="stat-card is-clickable" data-section="productos">
                 <h4>Bajo Stock</h4>
                 <div class="stat-value">${stats.productosBajoStock}</div>
             </div>
@@ -79,15 +79,10 @@ export class DashboardManager {
 
         if (meta <= 0) {
             contenedor.innerHTML = `
-                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-                    <span style="color:#718096;font-size:14px;">
-                        💡 Sin meta diaria configurada —
-                        <a href="#" id="linkIrConfigMeta"
-                           style="color:var(--color-primario);font-weight:600;text-decoration:none;">
-                            Definir una meta
-                        </a>
-                    </span>
-                </div>`;
+                <span class="text-muted">
+                    💡 Sin meta diaria configurada —
+                    <a href="#" id="linkIrConfigMeta" class="inline-link">Definir una meta</a>
+                </span>`;
 
             document.getElementById('linkIrConfigMeta')?.addEventListener('click', (e) => {
                 e.preventDefault();
@@ -100,54 +95,35 @@ export class DashboardManager {
         const completada  = ventasHoy >= meta;
         const falta       = Math.max(meta - ventasHoy, 0);
 
-        let colorBarra;
-        if (porcentaje < 40)      colorBarra = 'var(--color-peligro)';
-        else if (porcentaje < 75) colorBarra = 'var(--color-advertencia)';
-        else                       colorBarra = 'var(--color-exito)';
+        let nivel;
+        if (completada || porcentaje >= 75) nivel = 'is-success';
+        else if (porcentaje >= 40)          nivel = 'is-warning';
+        else                                nivel = 'is-danger';
+
+        const etiquetaDentro = porcentaje >= 15;
 
         contenedor.innerHTML = `
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-                <div>
-                    <span style="font-weight:700;color:#2d3748;font-size:15px;">
-                        🎯 Meta diaria de ventas
-                    </span>
-                    <span style="margin-left:10px;font-size:13px;color:#718096;">
-                        Meta: <strong>$${meta.toFixed(2)}</strong>
+            <div class="meta-progress ${nivel}">
+                <div class="meta-progress-header">
+                    <div>
+                        <strong>🎯 Meta diaria de ventas</strong>
+                        <span class="text-muted text-sm">Meta: <strong>$${meta.toFixed(2)}</strong></span>
+                    </div>
+                    <span class="meta-progress-status">
+                        ${completada ? '✅ ¡Meta alcanzada!' : `Faltan $${falta.toFixed(2)}`}
                     </span>
                 </div>
-                <span style="font-size:14px;font-weight:700;color:${colorBarra};">
-                    ${completada
-                        ? '✅ ¡Meta alcanzada!'
-                        : `Faltan $${falta.toFixed(2)}`}
-                </span>
-            </div>
-            <div style="background:#e2e8f0;border-radius:999px;height:18px;overflow:hidden;position:relative;">
-                <div id="barraMetaFill" style="
-                    width: ${porcentaje}%;
-                    height: 100%;
-                    background: ${completada
-                        ? 'linear-gradient(90deg,#48bb78,#38a169)'
-                        : `linear-gradient(90deg,${colorBarra},${colorBarra}cc)`};
-                    border-radius: 999px;
-                    transition: width 0.8s cubic-bezier(0.4,0,0.2,1);
-                    position: relative;
-                ">
-                    ${porcentaje >= 15 ? `
-                    <span style="
-                        position:absolute;right:10px;top:50%;transform:translateY(-50%);
-                        font-size:11px;font-weight:700;color:white;white-space:nowrap;
-                    ">${porcentaje.toFixed(1)}%</span>` : ''}
+                <div class="meta-progress-track">
+                    <div id="barraMetaFill" class="meta-progress-fill" style="width:${porcentaje}%;">
+                        ${etiquetaDentro ? `<span class="meta-progress-label">${porcentaje.toFixed(1)}%</span>` : ''}
+                    </div>
+                    ${!etiquetaDentro ? `<span class="meta-progress-label is-outside">${porcentaje.toFixed(1)}%</span>` : ''}
                 </div>
-                ${porcentaje < 15 ? `
-                <span style="
-                    position:absolute;left:8px;top:50%;transform:translateY(-50%);
-                    font-size:11px;font-weight:700;color:#4a5568;
-                ">${porcentaje.toFixed(1)}%</span>` : ''}
-            </div>
-            <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:#718096;">
-                <span>$0</span>
-                <span>$${(meta / 2).toFixed(0)}</span>
-                <span>$${meta.toFixed(2)}</span>
+                <div class="meta-progress-scale">
+                    <span>$0</span>
+                    <span>$${(meta / 2).toFixed(0)}</span>
+                    <span>$${meta.toFixed(2)}</span>
+                </div>
             </div>
         `;
 
@@ -168,8 +144,7 @@ export class DashboardManager {
         if (!contenedor) return;
 
         contenedor.innerHTML = `
-            <button id="btnDashboardDescargaInventario" class="btn btn-success"
-                style="display:inline-flex;align-items:center;gap:8px;">
+            <button id="btnDashboardDescargaInventario" class="btn btn-success">
                 📥 Descargar Inventario Completo
             </button>
         `;
@@ -193,9 +168,9 @@ export class DashboardManager {
 
         if (bajStock.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:20px;color:#48bb78;">
-                    <span style="font-size:32px;">✅</span>
-                    <p style="margin-top:8px;font-weight:600;">Sin alertas — todo el inventario está en buen nivel</p>
+                <div class="empty-state empty-state-success">
+                    <span class="empty-state-icon">✅</span>
+                    <p>Sin alertas — todo el inventario está en buen nivel</p>
                 </div>`;
             return;
         }
@@ -205,25 +180,20 @@ export class DashboardManager {
                 ? `${parseFloat(p.stock).toFixed(3)} kg`
                 : `${p.stock} unidades`;
             const urgente   = p.esGranel ? parseFloat(p.stock) < 0.2 : parseInt(p.stock) <= 1;
-            const color     = urgente ? '#fed7d7' : '#fef3cd';
-            const borde     = urgente ? '#fc8181' : '#f6ad55';
+            const nivel     = urgente ? 'is-danger' : 'is-warning';
             const icono     = urgente ? '🔴' : '🟡';
             const granelTag = p.esGranel
-                ? '<span style="background:#e6f0ff;color:#667eea;font-size:10px;padding:1px 6px;border-radius:8px;margin-left:5px;">⚖ Granel</span>'
+                ? '<span class="badge badge-primary">⚖ Granel</span>'
                 : '';
 
             return `
-                <div style="display:flex;align-items:center;justify-content:space-between;
-                            background:${color};border:1px solid ${borde};border-radius:8px;
-                            padding:12px 16px;margin-bottom:8px;">
-                    <div>
-                        <span style="font-size:16px;">${icono}</span>
-                        <strong style="margin-left:8px;">${p.nombre}${granelTag}</strong>
-                        <small style="color:#718096;margin-left:8px;">clave: ${p.clave}</small>
+                <div class="list-item list-item-row ${nivel}">
+                    <div class="list-item-main">
+                        <span>${icono}</span>
+                        <strong>${p.nombre}</strong>${granelTag}
+                        <small class="text-muted">clave: ${p.clave}</small>
                     </div>
-                    <div style="font-weight:700;color:${urgente ? '#c53030' : '#c05621'};">
-                        ${stockText}
-                    </div>
+                    <strong class="${urgente ? 'text-danger' : 'text-warning'}">${stockText}</strong>
                 </div>`;
         }).join('');
     }
@@ -255,9 +225,9 @@ export class DashboardManager {
 
         if (proximos.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:20px;color:#718096;">
-                    <span style="font-size:32px;">📭</span>
-                    <p style="margin-top:8px;">No hay visitas próximas programadas</p>
+                <div class="empty-state">
+                    <span class="empty-state-icon">📭</span>
+                    <p>No hay visitas próximas programadas</p>
                 </div>`;
             return;
         }
@@ -271,38 +241,32 @@ export class DashboardManager {
             const esManana = p.diffDias === 1;
             const estasSem = p.diffDias > 1 && p.diffDias <= 6;
 
-            let labelDias, colorBg, colorBorde;
+            let labelDias, nivel = '';
             if (esHoy) {
-                labelDias  = '🔵 HOY';
-                colorBg    = '#ebf4ff';
-                colorBorde = '#4299e1';
+                labelDias = '🔵 HOY';
+                nivel     = 'is-primary';
             } else if (esManana) {
-                labelDias  = '🟡 Mañana';
-                colorBg    = '#fef9e7';
-                colorBorde = '#f6ad55';
+                labelDias = '🟡 Mañana';
+                nivel     = 'is-warning';
             } else if (estasSem) {
-                labelDias  = `en ${p.diffDias} días`;
-                colorBg    = '#f7fafc';
-                colorBorde = '#cbd5e0';
+                labelDias = `en ${p.diffDias} días`;
             } else {
-                labelDias  = `${nombresDias[p.fechaObj.getDay()]} ${p.fechaObj.getDate()} ${nombresMeses[p.fechaObj.getMonth()]}`;
-                colorBg    = '#f7fafc';
-                colorBorde = '#e2e8f0';
+                labelDias = `${nombresDias[p.fechaObj.getDay()]} ${p.fechaObj.getDate()} ${nombresMeses[p.fechaObj.getMonth()]}`;
             }
 
             let infoProgramacion = '';
             if (p.tipoReparto === 'constante' && p.diasReparto?.length > 0) {
                 const diasStr = p.diasReparto.sort((a,b)=>a-b).map(d => nombresDias[d]).join(', ');
-                infoProgramacion = `<small style="color:#667eea;">🔄 ${diasStr}</small>`;
+                infoProgramacion = `<small class="text-primary">🔄 ${diasStr}</small>`;
             } else {
-                infoProgramacion = `<small style="color:#718096;">📅 Fecha manual</small>`;
+                infoProgramacion = `<small class="text-muted">📅 Fecha manual</small>`;
             }
 
             const listasFrecuentes  = p.listasFrecuentes || [];
             const botonesFrecuentes = (listasFrecuentes.length > 0 && puedeGestionarPedidos)
-                ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;">
+                ? `<div class="btn-row quick-lists-row">
                        ${listasFrecuentes.map(l => `
-                           <button class="btn btn-success" style="padding:5px 10px;font-size:11px;"
+                           <button class="btn btn-success btn-xs"
                                onclick="window.appInstance.crearPedidoRapidoFrecuente('${p.id}','${l.id}')">
                                ⭐ ${l.nombre}
                            </button>
@@ -311,22 +275,16 @@ export class DashboardManager {
                 : '';
 
             return `
-                <div style="display:flex;align-items:center;justify-content:space-between;
-                            background:${colorBg};border:1px solid ${colorBorde};border-radius:8px;
-                            padding:12px 16px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-                    <div>
+                <div class="list-item list-item-row ${nivel}">
+                    <div class="list-item-main">
                         <strong>${p.nombre}</strong>
                         <br>${infoProgramacion}
-                        ${p.telefono ? `<br><small style="color:#718096;">📞 ${p.telefono}</small>` : ''}
+                        ${p.telefono ? `<br><small class="text-muted">📞 ${p.telefono}</small>` : ''}
                         ${botonesFrecuentes}
                     </div>
-                    <div style="text-align:right;min-width:90px;">
-                        <div style="font-weight:700;font-size:14px;color:${esHoy ? '#2b6cb0' : '#4a5568'};">
-                            ${labelDias}
-                        </div>
-                        <div style="font-size:12px;color:#718096;margin-top:2px;">
-                            ${p.fechaObj.getDate()} ${nombresMeses[p.fechaObj.getMonth()]}
-                        </div>
+                    <div class="list-item-side">
+                        <div class="text-bold ${esHoy ? 'text-primary' : ''}">${labelDias}</div>
+                        <small class="text-muted">${p.fechaObj.getDate()} ${nombresMeses[p.fechaObj.getMonth()]}</small>
                     </div>
                 </div>`;
         }).join('');

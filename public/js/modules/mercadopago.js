@@ -236,15 +236,15 @@ export class MercadoPagoManager {
      */
     describirEstado(estado) {
         const estados = {
-            'created':         { texto: 'Enviando a terminal...',       icono: '📡', color: '#718096' },
-            'at_terminal':     { texto: 'Esperando pago en terminal',   icono: '💳', color: '#ed8936' },
-            'processed':       { texto: 'Pago exitoso',                 icono: '✅', color: '#48bb78' },
-            'canceled':        { texto: 'Pago cancelado',               icono: '❌', color: '#f56565' },
-            'expired':         { texto: 'Order expirada',               icono: '⏱️', color: '#f56565' },
-            'failed':          { texto: 'Error en el pago',             icono: '⚠️', color: '#f56565' },
-            'action_required': { texto: 'Se requiere acción en terminal',icono:'👆', color: '#ed8936' }
+            'created':         { texto: 'Enviando a terminal...',       icono: '📡', color: 'var(--ink-soft)' },
+            'at_terminal':     { texto: 'Esperando pago en terminal',   icono: '💳', color: 'var(--color-advertencia-ink)' },
+            'processed':       { texto: 'Pago exitoso',                 icono: '✅', color: 'var(--color-exito-ink)' },
+            'canceled':        { texto: 'Pago cancelado',               icono: '❌', color: 'var(--color-peligro-ink)' },
+            'expired':         { texto: 'Order expirada',               icono: '⏱️', color: 'var(--color-peligro-ink)' },
+            'failed':          { texto: 'Error en el pago',             icono: '⚠️', color: 'var(--color-peligro-ink)' },
+            'action_required': { texto: 'Se requiere acción en terminal',icono:'👆', color: 'var(--color-advertencia-ink)' }
         };
-        return estados[estado] || { texto: estado || 'Desconocido', icono: '❓', color: '#718096' };
+        return estados[estado] || { texto: estado || 'Desconocido', icono: '❓', color: 'var(--ink-soft)' };
     }
 
     // ─── PROXY INTERNO ────────────────────────────────────────────────────────

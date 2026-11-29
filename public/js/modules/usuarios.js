@@ -119,6 +119,17 @@ export class UsuariosManager {
     }
 
     // ─────────────────────────────────────────────────────────
+    // PANEL DE ADMINISTRACIÓN / AUDITORÍA
+    // Es una función PREMIUM: solo visible para el administrador
+    // (rol 'administrador' o esPrincipal) de una cuenta con plan Pro
+    // (accesoTotal === true). Un empleado nunca lo ve, sin importar
+    // sus permisos asignados, y un administrador de plan Basic tampoco.
+    // ─────────────────────────────────────────────────────────
+    puedeVerAdministracion() {
+        return this.esAdministrador() && this.cuentaTieneAccesoTotal();
+    }
+
+    // ─────────────────────────────────────────────────────────
     // VERIFICAR PERMISO
     // Punto de entrada que usa toda la app para validar acceso.
     // ─────────────────────────────────────────────────────────
@@ -127,6 +138,12 @@ export class UsuariosManager {
 
         // Configuración siempre accesible (cambiar perfil / logout)
         if (permiso === 'configuracion') return true;
+
+        // Panel de Administración / Auditoría: función premium,
+        // solo admin + plan Pro (ver puedeVerAdministracion()).
+        if (permiso === 'administracion') {
+            return this.puedeVerAdministracion();
+        }
 
         const efectivos = this._resolverPermisosEfectivos(this.usuarioActual);
 

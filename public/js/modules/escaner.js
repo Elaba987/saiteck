@@ -239,9 +239,7 @@ export class EscanerManager {
         try {
             this._flashOn = !this._flashOn;
             await this._track.applyConstraints({ advanced: [{ torch: this._flashOn }] });
-            btn.style.background = this._flashOn
-                ? 'rgba(255, 220, 50, 0.35)'
-                : 'rgba(255,255,255,0.12)';
+            btn.classList.toggle('is-on', this._flashOn);
             btn.title = this._flashOn ? 'Apagar linterna' : 'Encender linterna';
         } catch (e) {
             console.warn('[Escáner] Flash no soportado:', e);
@@ -263,8 +261,7 @@ export class EscanerManager {
     async _reenfocar(btn) {
         if (!this._track || !this._soportaFoco) return;
         try {
-            btn.style.opacity = '0.5';
-            btn.disabled      = true;
+            btn.disabled = true; // el estado atenuado lo define el CSS (:disabled)
 
             // Primero forzar "single" (dispara el autofocus una vez)
             await this._track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
@@ -274,7 +271,6 @@ export class EscanerManager {
                 try {
                     await this._track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
                 } catch (_) {}
-                btn.style.opacity = '1';
                 btn.disabled      = false;
             }, 600);
 
@@ -283,7 +279,6 @@ export class EscanerManager {
             try {
                 await this._track.applyConstraints({ advanced: [{ focusMode: 'auto' }] });
             } catch (_) {}
-            btn.style.opacity = '1';
             btn.disabled      = false;
             console.warn('[Escáner] Reenfoque parcial:', e);
         }
@@ -330,7 +325,7 @@ export class EscanerManager {
         const el = document.getElementById('escanerStatus');
         if (el) {
             el.textContent = texto;
-            el.style.color = esError ? '#fc8181' : '#68d391';
+            el.classList.toggle('is-error', esError);
         }
     }
 

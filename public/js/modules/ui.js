@@ -1,4 +1,5 @@
 // ui.js - Módulo para manejo de la interfaz de usuario
+import { leerColor, mezclar } from './tema.js';
 
 export class UIManager {
     constructor() {
@@ -10,7 +11,7 @@ export class UIManager {
         const contenedor = document.getElementById('statsGrid');
         if (contenedor) {
             contenedor.innerHTML = `
-                <div class="loading" style="grid-column: 1 / -1;">
+                <div class="loading grid-full">
                     Cargando datos...
                 </div>
             `;
@@ -126,7 +127,7 @@ export class UIManager {
                 ? `$${producto.precioVenta.toFixed(2)}/kg`
                 : `$${producto.precioVenta.toFixed(2)}`;
             const granelBadge = producto.esGranel
-                ? '<span style="background:#e6f0ff;color:#667eea;font-size:11px;padding:2px 7px;border-radius:10px;margin-left:5px;">⚖ Granel</span>'
+                ? '<span class="badge badge-primary">⚖ Granel</span>'
                 : '';
             const stockBajo = producto.esGranel ? producto.stock < 1 : producto.stock < 5;
 
@@ -138,9 +139,11 @@ export class UIManager {
                     <td>${precioTexto}</td>
                     <td class="${stockBajo ? 'low-stock' : ''}">${stockTexto}</td>
                     <td>
-                        ${tienePermisoEditar   ? `<button class="btn btn-primary"  data-accion="editar"   data-id="${producto.id}">✏️ Editar</button>`   : ''}
-                        ${tienePermisoEliminar ? `<button class="btn btn-danger"   data-accion="eliminar" data-id="${producto.id}">🗑️ Eliminar</button>` : ''}
-                        ${!tienePermisoEditar && !tienePermisoEliminar ? '<span style="color:#718096;font-size:13px;">Sin permisos</span>' : ''}
+                        <div class="table-actions">
+                            ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${producto.id}">✏️ Editar</button>`   : ''}
+                            ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"  data-accion="eliminar" data-id="${producto.id}">🗑️ Eliminar</button>` : ''}
+                            ${!tienePermisoEditar && !tienePermisoEliminar ? '<span class="text-muted text-sm">Sin permisos</span>' : ''}
+                        </div>
                     </td>
                 </tr>
             `;
@@ -170,9 +173,9 @@ export class UIManager {
             const stockBajo       = kgDisponible < 0.5;
 
             contenedor.innerHTML = `
-                <div style="background:#f0f4ff;padding:15px;border-radius:8px;margin:15px 0;border-left:4px solid #667eea;">
+                <div class="info-panel is-primary">
                     <strong>⚖ ${producto.nombre}</strong>
-                    <span style="background:#667eea;color:white;font-size:11px;padding:2px 8px;border-radius:10px;margin-left:8px;">GRANEL</span><br>
+                    <span class="badge badge-solid">GRANEL</span><br>
                     Precio: <strong>$${producto.precioVenta.toFixed(2)}/kg</strong><br>
                     Stock disponible: <span class="${stockBajo ? 'low-stock' : ''}">${kgDisponible.toFixed(3)} kg</span>
                     ${kgEnCarrito > 0 ? `<br><small>(${(kgEnCarrito * 1000).toFixed(0)}g ya en carrito)</small>` : ''}
@@ -181,7 +184,7 @@ export class UIManager {
         } else {
             const stockDisponible = producto.stock - stockEnCarrito;
             contenedor.innerHTML = `
-                <div style="background:#f7fafc;padding:15px;border-radius:8px;margin:15px 0;">
+                <div class="info-panel">
                     <strong>${producto.nombre}</strong><br>
                     Precio: $${producto.precioVenta.toFixed(2)}<br>
                     Stock disponible: <span class="${stockDisponible < 5 ? 'low-stock' : ''}">${stockDisponible}</span>
@@ -203,17 +206,17 @@ export class UIManager {
             if (item.esGranel) {
                 return `
                     <div class="venta-item">
-                        <div style="flex:1;">
+                        <div class="venta-item-main">
                             <strong>${item.producto.nombre}</strong>
-                            <span style="background:#667eea;color:white;font-size:10px;padding:1px 7px;border-radius:10px;margin-left:6px;">⚖ Granel</span><br>
-                            <span style="font-size:15px;color:#4a5568;margin-top:6px;display:inline-block;">
-                                <strong style="color:var(--color-primario);">${item.gramos}g</strong>
+                            <span class="badge badge-solid">⚖ Granel</span>
+                            <div class="venta-item-detalle">
+                                <strong class="text-primary">${item.gramos}g</strong>
                                 &nbsp;×&nbsp; $${item.producto.precioVenta.toFixed(2)}/kg
-                            </span>
+                            </div>
                         </div>
-                        <div style="text-align:right;">
-                            <strong style="font-size:20px;color:var(--color-primario);">$${item.subtotal.toFixed(2)}</strong><br>
-                            <button class="btn btn-danger" style="margin-top:8px;font-size:14px;padding:8px 16px;"
+                        <div class="venta-item-side">
+                            <strong class="venta-item-total">$${item.subtotal.toFixed(2)}</strong>
+                            <button class="btn btn-danger btn-sm"
                                 onclick="window.appInstance.eliminarDelCarrito(${index})">🗑️ Quitar</button>
                         </div>
                     </div>
@@ -222,20 +225,18 @@ export class UIManager {
 
             return `
                 <div class="venta-item">
-                    <div style="flex:1;">
-                        <strong>${item.producto.nombre}</strong><br>
-                        <div style="display:flex;align-items:center;gap:10px;margin-top:10px;">
+                    <div class="venta-item-main">
+                        <strong>${item.producto.nombre}</strong>
+                        <div class="qty-control">
                             <button class="btn-cantidad" onclick="window.appInstance.disminuirCantidadCarrito(${index})" title="Disminuir cantidad">−</button>
-                            <span style="min-width:80px;text-align:center;">
-                                <strong style="font-size:18px;color:var(--color-primario);">${item.cantidad}</strong>
-                            </span>
+                            <strong class="qty-value">${item.cantidad}</strong>
                             <button class="btn-cantidad" onclick="window.appInstance.aumentarCantidadCarrito(${index})" title="Aumentar cantidad">+</button>
-                            <span style="margin-left:10px;">× $${item.producto.precioVenta.toFixed(2)}</span>
+                            <span>× $${item.producto.precioVenta.toFixed(2)}</span>
                         </div>
                     </div>
-                    <div style="text-align:right;">
-                        <strong style="font-size:20px;color:var(--color-primario);">$${item.subtotal.toFixed(2)}</strong><br>
-                        <button class="btn btn-danger" style="margin-top:8px;font-size:14px;padding:8px 16px;"
+                    <div class="venta-item-side">
+                        <strong class="venta-item-total">$${item.subtotal.toFixed(2)}</strong>
+                        <button class="btn btn-danger btn-sm"
                             onclick="window.appInstance.eliminarDelCarrito(${index})">🗑️ Quitar</button>
                     </div>
                 </div>
@@ -266,7 +267,7 @@ export class UIManager {
             const esHoy = proveedoresManager.esVisitaHoy(proveedor.fechaVisita);
             const [año, mes, dia] = proveedor.fechaVisita.split('-').map(Number);
             const fecha = new Date(año, mes - 1, dia);
-            const estiloFecha = esHoy ? 'font-weight:bold;color:var(--color-primario);' : '';
+            const claseFecha = esHoy ? 'text-primary text-bold' : '';
             let infoReparto = '';
             if (proveedor.tipoReparto === 'constante' && proveedor.diasReparto && proveedor.diasReparto.length > 0) {
                 const nombresDias = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
@@ -275,26 +276,26 @@ export class UIManager {
                 let textoFrecuencia = 'Semanal';
                 if (frecuencia === 2) textoFrecuencia = 'Quincenal';
                 else if (frecuencia === 3) textoFrecuencia = 'Cada 3 semanas';
-                infoReparto = `<div style="background:#e6f0ff;padding:5px 10px;border-radius:5px;margin-top:5px;font-size:12px;">
+                infoReparto = `<div class="info-tag is-primary">
                     🔄 <strong>${textoFrecuencia}:</strong> ${diasTexto}
                 </div>`;
             } else {
-                infoReparto = `<div style="background:#f0f0f0;padding:5px 10px;border-radius:5px;margin-top:5px;font-size:12px;">
+                infoReparto = `<div class="info-tag">
                     📅 <strong>Fecha fija</strong>
                 </div>`;
             }
             const cantidadCatalogo = (proveedor.productosAsociados || []).length;
             const catalogoBadge = cantidadCatalogo > 0
-                ? `<div style="background:#faf5ff;color:#6b46c1;padding:4px 10px;border-radius:5px;margin-top:5px;font-size:11px;display:inline-block;">
+                ? `<div class="info-tag is-secondary">
                        📋 ${cantidadCatalogo} producto(s) en catálogo
                    </div>`
                 : '';
 
             const listasFrecuentes = proveedor.listasFrecuentes || [];
             const listasFrecuentesBloque = (listasFrecuentes.length > 0 && proveedor.fechaVisita && puedeGestionarPedidos)
-                ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+                ? `<div class="quick-lists">
                        ${listasFrecuentes.map(l => `
-                           <button class="btn btn-success" style="padding:5px 10px;font-size:11px;"
+                           <button class="btn btn-success btn-xs"
                                data-accion="pedido-frecuente-rapido" data-id="${proveedor.id}" data-lista-id="${l.id}">
                                ⭐ ${l.nombre}
                            </button>
@@ -303,7 +304,7 @@ export class UIManager {
                 : '';
 
             return `
-                <tr ${proveedor.visitaRealizada ? 'style="opacity:0.6;"' : ''}>
+                <tr class="${proveedor.visitaRealizada ? 'is-dimmed' : ''}">
                     <td>
                         <strong>${proveedor.nombre}</strong>
                         ${infoReparto}
@@ -312,18 +313,20 @@ export class UIManager {
                     </td>
                     <td>${proveedor.telefono || '-'}</td>
                     <td>${proveedor.email || '-'}</td>
-                    <td style="${estiloFecha}">
-                        ${esHoy ? '<strong style="color:var(--color-primario);">🔵 Hoy</strong>' : fecha.toLocaleDateString('es-ES')}
+                    <td class="${claseFecha}">
+                        ${esHoy ? '<strong>🔵 Hoy</strong>' : fecha.toLocaleDateString('es-ES')}
                     </td>
                     <td>
-                        ${!proveedor.visitaRealizada
-                            ? `<button class="btn btn-success" data-accion="marcar-visita" data-id="${proveedor.id}">✓ Marcar</button>`
-                            : '<span style="color:#48bb78;font-weight:bold;">✓ Visitado</span>'
-                        }
-                        ${tienePermisoEditar   ? `<button class="btn btn-primary"  data-accion="editar-proveedor"   data-id="${proveedor.id}">✏️ Editar</button>`   : ''}
-                        <button class="btn btn-secondary" data-accion="ver-detalle-proveedor" data-id="${proveedor.id}">📋 Ver Detalle</button>
-                        ${tienePermisoEliminar ? `<button class="btn btn-danger"   data-accion="eliminar-proveedor" data-id="${proveedor.id}">🗑️ Eliminar</button>` : ''}
-                        ${!tienePermisoEditar && !tienePermisoEliminar && proveedor.visitaRealizada ? '<span style="color:#718096;font-size:13px;">Sin permisos</span>' : ''}
+                        <div class="table-actions table-actions-grid">
+                            ${!proveedor.visitaRealizada
+                                ? `<button class="btn btn-success btn-sm" data-accion="marcar-visita" data-id="${proveedor.id}">✓ Marcar</button>`
+                                : '<span class="badge badge-success">✓ Visitado</span>'
+                            }
+                            ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm"  data-accion="editar-proveedor"   data-id="${proveedor.id}">✏️ Editar</button>`   : ''}
+                            <button class="btn btn-secondary btn-sm" data-accion="ver-detalle-proveedor" data-id="${proveedor.id}">📋 Ver Detalle</button>
+                            ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"   data-accion="eliminar-proveedor" data-id="${proveedor.id}">🗑️ Eliminar</button>` : ''}
+                            ${!tienePermisoEditar && !tienePermisoEliminar && proveedor.visitaRealizada ? '<span class="text-muted text-sm">Sin permisos</span>' : ''}
+                        </div>
                     </td>
                 </tr>
             `;
@@ -343,7 +346,7 @@ export class UIManager {
 
         const htmlStats = `
             <div class="stats-grid">
-                <div class="stat-card" id="statTotalVentas" style="cursor:pointer;">
+                <div class="stat-card is-clickable" id="statTotalVentas">
                     <h4>Total Ventas</h4>
                     <div class="stat-value">${reporte.cantidadVentas}</div>
                 </div>
@@ -355,7 +358,7 @@ export class UIManager {
                     <h4>Costos Proveedores</h4>
                     <div class="stat-value">$${reporte.totalCostos.toFixed(2)}</div>
                 </div>
-                <div class="stat-card" style="background:linear-gradient(135deg,#48bb78 0%,#38a169 100%);">
+                <div class="stat-card is-success">
                     <h4>Ganancia Neta</h4>
                     <div class="stat-value">$${reporte.ganancia.toFixed(2)}</div>
                     <small>${porcentajeGanancia}% de margen</small>
@@ -364,28 +367,28 @@ export class UIManager {
         `;
 
         const htmlGrafico = puedeGenerarRep && reporte.ventas.length > 0 ? `
-            <div style="background:white;padding:25px;border-radius:12px;margin:20px 0;box-shadow:0 4px 12px rgba(0,0,0,0.1);">
-                <div style="margin-bottom:20px;display:flex;gap:10px;justify-content:center;">
+            <div class="glass-panel">
+                <div class="btn-row btn-row-center chart-toolbar">
                     <button id="btnGraficoBarras" class="btn btn-primary">📊 Gráfico de Barras</button>
                     <button id="btnGraficoPastel" class="btn btn-secondary">🥧 Gráfico de Pastel</button>
                 </div>
-                <div id="contenedorGrafico" style="min-height:300px;display:flex;align-items:center;justify-content:center;">
+                <div id="contenedorGrafico" class="chart-box">
                     <canvas id="graficoComparativo"></canvas>
                 </div>
             </div>
         ` : !puedeGenerarRep ? `
-            <div class="alert alert-danger" style="margin:20px 0;">
+            <div class="alert alert-danger">
                 🔒 No tienes permiso para generar reportes estadísticos.
             </div>
         ` : '';
 
         const htmlRanking = puedeGenerarRep && reporte.ventas.length > 0 ? `
-            <div style="margin:20px 0;">
+            <div class="btn-row panel-spaced">
                 <button id="btnMostrarRankingProductos" class="btn btn-primary">📋 Ver Ranking de Productos</button>
             </div>
-            <div id="seccionRankingProductos" class="hidden" style="background:white;padding:20px;border-radius:12px;margin:20px 0;">
+            <div id="seccionRankingProductos" class="glass-panel hidden">
                 <h4>Ranking de Productos Vendidos</h4>
-                <div class="form-group" style="max-width:300px;">
+                <div class="form-group field-narrow">
                     <label>Ordenar por:</label>
                     <select id="ordenRankingProductos">
                         <option value="mayor">Mayor cantidad vendida</option>
@@ -400,7 +403,7 @@ export class UIManager {
             <div id="seccionTickets">
                 <h4>${reporte.titulo}</h4>
                 ${reporte.ventas.length > 0 ? `
-                    <table>
+                    <div class="table-wrap"><table>
                         <thead>
                             <tr>
                                 <th>Ticket</th>
@@ -429,7 +432,7 @@ export class UIManager {
                                         <td>${venta.items.length} producto(s)</td>
                                         <td>$${venta.total.toFixed(2)}</td>
                                         <td>
-                                            <button class="btn btn-secondary"
+                                            <button class="btn btn-secondary btn-sm"
                                                 data-accion="descargar-ticket"
                                                 data-index="${ventas.indexOf(venta)}">
                                                 📥 Descargar Ticket
@@ -439,11 +442,11 @@ export class UIManager {
                                 `;
                             }).join('')}
                         </tbody>
-                    </table>
-                ` : '<p style="text-align:center;padding:20px;">No hay ventas para mostrar</p>'}
+                    </table></div>
+                ` : '<p class="empty-state">No hay ventas para mostrar</p>'}
             </div>
         ` : `
-            <div class="alert alert-danger" style="margin:20px 0;">
+            <div class="alert alert-danger">
                 🔒 No tienes permiso para ver el historial de ventas y tickets.
             </div>
         `;
@@ -459,11 +462,11 @@ export class UIManager {
     renderizarRankingProductos(productos, contenedor) {
         if (!contenedor) return;
         if (productos.length === 0) {
-            contenedor.innerHTML = '<p style="text-align:center;padding:20px;">No hay datos de productos vendidos</p>';
+            contenedor.innerHTML = '<p class="empty-state">No hay datos de productos vendidos</p>';
             return;
         }
         const html = `
-            <table style="margin-top:15px;">
+            <div class="table-wrap"><table>
                 <thead>
                     <tr>
                         <th>Posición</th>
@@ -482,13 +485,13 @@ export class UIManager {
                             <td><strong>${producto.cantidadVendida}</strong> unidades</td>
                             <td>$${producto.totalVentas.toFixed(2)}</td>
                             <td>$${producto.totalCostos.toFixed(2)}</td>
-                            <td style="color:${producto.ganancia >= 0 ? '#48bb78' : '#f56565'};font-weight:bold;">
+                            <td class="text-bold ${producto.ganancia >= 0 ? 'text-success' : 'text-danger'}">
                                 $${producto.ganancia.toFixed(2)}
                             </td>
                         </tr>
                     `).join('')}
                 </tbody>
-            </table>
+            </table></div>
         `;
         contenedor.innerHTML = html;
     }
@@ -514,21 +517,24 @@ export class UIManager {
         const ctx = canvas.getContext('2d');
         const width = canvas.width, height = canvas.height;
         ctx.clearRect(0, 0, width, height);
-        const margenIzq = 150, margenDer = 120, margenTop = 40;
+        // Márgenes proporcionales para que las barras no desaparezcan en pantallas angostas
+        const compacto  = width < 520;
+        const margenIzq = compacto ? 84 : 150, margenDer = compacto ? 96 : 120, margenTop = 40;
+        const colorTexto = leerColor('--ink', '#23213a');
         const alturaBarra = 60, espacioEntreBarra = 30;
         const anchoDisponible = width - margenIzq - margenDer;
         const maxValor = Math.max(reporte.totalVentas, reporte.totalCostos, reporte.ganancia);
 
         if (!maxValor || maxValor <= 0 || !isFinite(maxValor)) {
-            ctx.fillStyle = '#718096'; ctx.font = '16px Arial'; ctx.textAlign = 'center';
+            ctx.fillStyle = leerColor('--ink-soft', '#718096'); ctx.font = '16px Inter, Arial'; ctx.textAlign = 'center';
             ctx.fillText('No hay datos suficientes para graficar', width / 2, height / 2);
             return;
         }
 
         const datos = [
-            { label: 'Ingresos', valor: reporte.totalVentas, color: getComputedStyle(document.documentElement).getPropertyValue('--color-primario').trim() || '#667eea' },
-            { label: 'Costos',   valor: reporte.totalCostos, color: getComputedStyle(document.documentElement).getPropertyValue('--color-peligro').trim()  || '#f56565' },
-            { label: 'Ganancia', valor: reporte.ganancia,    color: getComputedStyle(document.documentElement).getPropertyValue('--color-exito').trim()    || '#48bb78' }
+            { label: 'Ingresos', valor: reporte.totalVentas, color: leerColor('--color-primario', '#667eea') },
+            { label: 'Costos',   valor: reporte.totalCostos, color: leerColor('--color-peligro',  '#f56565') },
+            { label: 'Ganancia', valor: reporte.ganancia,    color: leerColor('--color-exito',    '#48bb78') }
         ];
 
         datos.forEach((dato, index) => {
@@ -543,13 +549,13 @@ export class UIManager {
             ctx.fillRect(margenIzq, y, anchoBarra, alturaBarra);
             ctx.strokeStyle = dato.color; ctx.lineWidth = 2;
             ctx.strokeRect(margenIzq, y, anchoBarra, alturaBarra);
-            ctx.fillStyle = '#2d3748'; ctx.font = 'bold 16px Arial'; ctx.textAlign = 'right';
+            ctx.fillStyle = colorTexto; ctx.font = `bold ${compacto ? 13 : 16}px Inter, Arial`; ctx.textAlign = 'right';
             ctx.fillText(dato.label, margenIzq - 10, y + alturaBarra / 2 + 6);
-            ctx.textAlign = 'left'; ctx.fillStyle = dato.color; ctx.font = 'bold 18px Arial';
+            ctx.textAlign = 'left'; ctx.fillStyle = colorTexto; ctx.font = `bold ${compacto ? 13 : 18}px Inter, Arial`;
             ctx.fillText(`$${dato.valor.toFixed(2)}`, margenIzq + anchoBarra + 10, y + alturaBarra / 2 + 6);
         });
 
-        ctx.fillStyle = '#2d3748'; ctx.font = 'bold 20px Arial'; ctx.textAlign = 'center';
+        ctx.fillStyle = colorTexto; ctx.font = 'bold 20px Sora, Inter, Arial'; ctx.textAlign = 'center';
         ctx.fillText('Análisis Financiero', width / 2, 25);
     }
 
@@ -562,7 +568,7 @@ export class UIManager {
         const total = reporte.totalVentas;
 
         if (total === 0 || !isFinite(total)) {
-            ctx.fillStyle = '#718096'; ctx.font = '18px Arial'; ctx.textAlign = 'center';
+            ctx.fillStyle = leerColor('--ink-soft', '#718096'); ctx.font = '18px Inter, Arial'; ctx.textAlign = 'center';
             ctx.fillText('No hay datos para mostrar', centerX, centerY);
             return;
         }
@@ -574,36 +580,38 @@ export class UIManager {
         ctx.beginPath(); ctx.moveTo(centerX, centerY);
         ctx.arc(centerX, centerY, radius, currentAngle, currentAngle + costoAngulo); ctx.closePath();
         const gradC = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
-        gradC.addColorStop(0, '#ff8a80'); gradC.addColorStop(1, getComputedStyle(document.documentElement).getPropertyValue('--color-peligro').trim() || '#f56565');
+        const colorCostos = leerColor('--color-peligro', '#f56565');
+        gradC.addColorStop(0, mezclar(colorCostos, '#ffffff', 0.25)); gradC.addColorStop(1, colorCostos);
         ctx.fillStyle = gradC; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
         const cMid = currentAngle + costoAngulo / 2;
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Arial'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Inter, Arial'; ctx.textAlign = 'center';
         ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4;
         ctx.fillText('Costos', centerX + Math.cos(cMid) * (radius * 0.65), centerY + Math.sin(cMid) * (radius * 0.65) - 10);
-        ctx.font = 'bold 14px Arial';
+        ctx.font = 'bold 14px Inter, Arial';
         ctx.fillText(`${((reporte.totalCostos / total) * 100).toFixed(1)}%`, centerX + Math.cos(cMid) * (radius * 0.65), centerY + Math.sin(cMid) * (radius * 0.65) + 8);
-        ctx.font = '12px Arial';
+        ctx.font = '12px Inter, Arial';
         ctx.fillText(`$${reporte.totalCostos.toFixed(2)}`, centerX + Math.cos(cMid) * (radius * 0.65), centerY + Math.sin(cMid) * (radius * 0.65) + 24);
         ctx.shadowBlur = 0; currentAngle += costoAngulo;
 
         ctx.beginPath(); ctx.moveTo(centerX, centerY);
         ctx.arc(centerX, centerY, radius, currentAngle, currentAngle + gananciaAngulo); ctx.closePath();
         const gradG = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
-        gradG.addColorStop(0, '#81e6d9'); gradG.addColorStop(1, getComputedStyle(document.documentElement).getPropertyValue('--color-exito').trim() || '#48bb78');
+        const colorGanancia = leerColor('--color-exito', '#48bb78');
+        gradG.addColorStop(0, mezclar(colorGanancia, '#ffffff', 0.25)); gradG.addColorStop(1, colorGanancia);
         ctx.fillStyle = gradG; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
         const gMid = currentAngle + gananciaAngulo / 2;
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Arial'; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4;
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Inter, Arial'; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4;
         ctx.fillText('Ganancia', centerX + Math.cos(gMid) * (radius * 0.65), centerY + Math.sin(gMid) * (radius * 0.65) - 10);
-        ctx.font = 'bold 14px Arial';
+        ctx.font = 'bold 14px Inter, Arial';
         ctx.fillText(`${((reporte.ganancia / total) * 100).toFixed(1)}%`, centerX + Math.cos(gMid) * (radius * 0.65), centerY + Math.sin(gMid) * (radius * 0.65) + 8);
-        ctx.font = '12px Arial';
+        ctx.font = '12px Inter, Arial';
         ctx.fillText(`$${reporte.ganancia.toFixed(2)}`, centerX + Math.cos(gMid) * (radius * 0.65), centerY + Math.sin(gMid) * (radius * 0.65) + 24);
         ctx.shadowBlur = 0;
 
-        ctx.fillStyle = '#2d3748'; ctx.font = 'bold 20px Arial'; ctx.textAlign = 'center';
+        ctx.fillStyle = leerColor('--ink', '#23213a'); ctx.font = 'bold 20px Sora, Inter, Arial'; ctx.textAlign = 'center';
         ctx.fillText('Distribución de Ingresos', centerX, 30);
-        ctx.font = 'bold 16px Arial';
-        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--color-primario').trim() || '#667eea';
+        ctx.font = 'bold 16px Inter, Arial';
+        ctx.fillStyle = leerColor('--color-primario-ink', '#576bc7');
         ctx.fillText(`Total: $${total.toFixed(2)}`, centerX, height - 20);
     }
 
@@ -622,20 +630,20 @@ export class UIManager {
 
         if (!itemsResueltos || itemsResueltos.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:24px;color:#718096;background:#f7fafc;border-radius:10px;">
-                    <span style="font-size:32px;">📋</span>
-                    <p style="margin-top:8px;">Aún no hay productos vinculados a este proveedor.</p>
-                    <p style="font-size:13px;margin-top:4px;">Agrega productos para armar pedidos con un solo toque.</p>
+                <div class="empty-state empty-state-box">
+                    <span class="empty-state-icon">📋</span>
+                    <p>Aún no hay productos vinculados a este proveedor.</p>
+                    <p class="text-sm">Agrega productos para armar pedidos con un solo toque.</p>
                 </div>`;
             return;
         }
 
         contenedor.innerHTML = `
-            <p style="font-size:12px;color:#a0aec0;margin-bottom:8px;">
+            <p class="field-hint">
                 💡 El precio de compra siempre es el mismo registrado en <strong>Productos</strong> —
                 si lo actualizas ahí, se refleja aquí automáticamente.
             </p>
-            <table style="margin-top:6px;">
+            <div class="table-wrap"><table>
                 <thead>
                     <tr>
                         <th>Clave</th>
@@ -646,17 +654,17 @@ export class UIManager {
                 </thead>
                 <tbody>
                     ${itemsResueltos.map(p => `
-                        <tr ${!p.existe ? 'style="opacity:0.55;"' : ''}>
+                        <tr class="${!p.existe ? 'is-dimmed' : ''}">
                             <td>${p.productoClave}</td>
-                            <td>${p.existe ? p.productoNombre : `${p.productoNombre} <small style="color:#f56565;">(eliminado de Productos)</small>`}</td>
+                            <td>${p.existe ? p.productoNombre : `${p.productoNombre} <small class="text-danger">(eliminado de Productos)</small>`}</td>
                             <td>${p.existe ? `$${p.precioCompra.toFixed(2)}` : '-'}</td>
                             <td>
-                                <button class="btn btn-danger" data-accion="quitar-producto-catalogo" data-clave="${p.productoClave}">🗑️ Quitar</button>
+                                <button class="btn btn-danger btn-sm" data-accion="quitar-producto-catalogo" data-clave="${p.productoClave}">🗑️ Quitar</button>
                             </td>
                         </tr>
                     `).join('')}
                 </tbody>
-            </table>
+            </table></div>
         `;
     }
 
@@ -668,27 +676,25 @@ export class UIManager {
 
         if (disponibles.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:20px;color:#718096;">
+                <div class="empty-state">
                     Este proveedor todavía no tiene productos disponibles en su catálogo.
                 </div>`;
             return;
         }
 
         contenedor.innerHTML = `
-            <div style="max-height:340px;overflow-y:auto;">
+            <div class="scroll-area">
                 ${disponibles.map(p => `
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;
-                                background:#f7fafc;border:1px solid #e2e8f0;border-radius:8px;
-                                padding:10px 14px;margin-bottom:8px;">
-                        <div style="flex:1;">
+                    <div class="list-item list-item-row">
+                        <div class="list-item-main">
                             <strong>${p.productoNombre}</strong>
-                            <br><small style="color:#718096;">Clave: ${p.productoClave} — $${p.precioCompra.toFixed(2)} c/u (precio de Productos)</small>
+                            <br><small class="text-muted">Clave: ${p.productoClave} — $${p.precioCompra.toFixed(2)} c/u (precio de Productos)</small>
                         </div>
-                        <input type="number" min="0" value="${p.cantidadInicial || 0}" style="width:90px;padding:8px;"
+                        <input type="number" min="0" value="${p.cantidadInicial || 0}"
                                data-clave-catalogo="${p.productoClave}"
                                data-nombre-catalogo="${p.productoNombre}"
                                data-precio-catalogo="${p.precioCompra}"
-                               class="input-cantidad-catalogo">
+                               class="field input-cantidad-catalogo">
                     </div>
                 `).join('')}
             </div>
@@ -703,37 +709,37 @@ export class UIManager {
         if (!contenedor) return;
 
         const encabezado = `
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-                <p style="font-size:13px;color:#718096;margin:0;">
+            <div class="block-header">
+                <p class="text-muted text-sm">
                     Cada lista queda disponible como acceso rápido en Proveedores y en el Dashboard
                     mientras este proveedor tenga una visita programada.
                 </p>
-                <button class="btn btn-primary" id="btnNuevaListaFrecuente" style="white-space:nowrap;">➕ Nueva Lista</button>
+                <button class="btn btn-primary btn-sm" id="btnNuevaListaFrecuente">➕ Nueva Lista</button>
             </div>
         `;
 
         if (!listas || listas.length === 0) {
             contenedor.innerHTML = encabezado + `
-                <div style="text-align:center;padding:24px;color:#718096;">
-                    <span style="font-size:32px;">⭐</span>
-                    <p style="margin-top:8px;">Este proveedor no tiene listas frecuentes guardadas todavía.</p>
+                <div class="empty-state">
+                    <span class="empty-state-icon">⭐</span>
+                    <p>Este proveedor no tiene listas frecuentes guardadas todavía.</p>
                 </div>`;
             return;
         }
 
         contenedor.innerHTML = encabezado + listas.map(lista => `
-            <div style="background:#f7fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin-bottom:12px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div class="list-item">
+                <div class="list-item-header">
                     <strong>⭐ ${lista.nombre}</strong>
-                    <span style="font-size:12px;color:#718096;">${lista.items.length} producto(s)</span>
+                    <span class="text-muted text-sm">${lista.items.length} producto(s)</span>
                 </div>
-                <div style="font-size:13px;color:#4a5568;margin-bottom:10px;">
-                    ${lista.items.map(i => `${i.existe ? i.productoNombre : `${i.productoNombre} <small style="color:#f56565;">(eliminado)</small>`} ×${i.cantidad}`).join(', ')}
+                <div class="list-item-body">
+                    ${lista.items.map(i => `${i.existe ? i.productoNombre : `${i.productoNombre} <small class="text-danger">(eliminado)</small>`} ×${i.cantidad}`).join(', ')}
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                    <button class="btn btn-success" style="padding:6px 12px;font-size:12px;" data-accion="pedido-lista-frecuente" data-lista-id="${lista.id}">🛒 Crear Pedido</button>
-                    <button class="btn btn-primary" style="padding:6px 12px;font-size:12px;" data-accion="editar-lista-frecuente" data-lista-id="${lista.id}">✏️ Editar</button>
-                    <button class="btn btn-danger" style="padding:6px 12px;font-size:12px;" data-accion="eliminar-lista-frecuente" data-lista-id="${lista.id}">🗑️ Eliminar</button>
+                <div class="btn-row">
+                    <button class="btn btn-success btn-sm" data-accion="pedido-lista-frecuente" data-lista-id="${lista.id}">🛒 Crear Pedido</button>
+                    <button class="btn btn-primary btn-sm" data-accion="editar-lista-frecuente" data-lista-id="${lista.id}">✏️ Editar</button>
+                    <button class="btn btn-danger btn-sm" data-accion="eliminar-lista-frecuente" data-lista-id="${lista.id}">🗑️ Eliminar</button>
                 </div>
             </div>
         `).join('');
@@ -748,28 +754,26 @@ export class UIManager {
 
         if (!visitas || visitas.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:24px;color:#718096;">
-                    <span style="font-size:32px;">📭</span>
-                    <p style="margin-top:8px;">Todavía no hay visitas registradas para este proveedor.</p>
+                <div class="empty-state">
+                    <span class="empty-state-icon">📭</span>
+                    <p>Todavía no hay visitas registradas para este proveedor.</p>
                 </div>`;
             return;
         }
 
         contenedor.innerHTML = `
-            <div style="max-height:320px;overflow-y:auto;">
+            <div class="scroll-area">
                 ${visitas.map(v => {
                     const fecha = new Date(v.fechaRealizada);
                     return `
-                        <div style="display:flex;align-items:center;justify-content:space-between;
-                                    background:#f7fafc;border:1px solid #e2e8f0;border-radius:8px;
-                                    padding:10px 14px;margin-bottom:8px;">
+                        <div class="list-item list-item-row">
                             <div>
                                 <strong>✅ Visita realizada</strong>
-                                ${v.fechaProgramada ? `<br><small style="color:#718096;">Programada: ${v.fechaProgramada}</small>` : ''}
+                                ${v.fechaProgramada ? `<br><small class="text-muted">Programada: ${v.fechaProgramada}</small>` : ''}
                             </div>
-                            <div style="text-align:right;">
-                                <div style="font-weight:600;color:#2d3748;">${fecha.toLocaleDateString()}</div>
-                                <small style="color:#718096;">${fecha.toLocaleTimeString()}</small>
+                            <div class="list-item-side">
+                                <div class="text-bold">${fecha.toLocaleDateString()}</div>
+                                <small class="text-muted">${fecha.toLocaleTimeString()}</small>
                             </div>
                         </div>`;
                 }).join('')}
@@ -786,9 +790,9 @@ export class UIManager {
 
         if (!pedidos || pedidos.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:30px;color:#718096;">
-                    <span style="font-size:40px;">🛒</span>
-                    <p style="margin-top:10px;">No hay pedidos pendientes.</p>
+                <div class="empty-state">
+                    <span class="empty-state-icon">🛒</span>
+                    <p>No hay pedidos pendientes.</p>
                 </div>`;
             return;
         }
@@ -799,26 +803,21 @@ export class UIManager {
                 .map(i => `${i.productoNombre} ×${i.cantidad}`)
                 .join(', ');
             return `
-                <div style="background:white;border:2px solid #e2e8f0;border-radius:12px;
-                            padding:16px 20px;margin-bottom:12px;">
-                    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
+                <div class="list-item">
+                    <div class="list-item-header">
                         <div>
-                            <strong style="font-size:16px;">${p.proveedorNombre}</strong>
-                            <br><small style="color:#718096;">${fecha.toLocaleDateString()} — ${p.items.length} producto(s)</small>
+                            <strong>${p.proveedorNombre}</strong>
+                            <br><small class="text-muted">${fecha.toLocaleDateString()} — ${p.items.length} producto(s)</small>
                         </div>
-                        <div style="text-align:right;">
-                            <strong style="font-size:18px;color:var(--color-primario);">$${p.total.toFixed(2)}</strong>
-                        </div>
+                        <strong class="list-item-total">$${p.total.toFixed(2)}</strong>
                     </div>
-                    <div style="font-size:13px;color:#4a5568;margin-top:8px;background:#f7fafc;border-radius:6px;padding:8px 10px;">
-                        📝 ${descripcionItems}
-                    </div>
-                    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-                        <button class="btn btn-success" data-accion="completar-pedido" data-id="${p.id}">✅ Recibir Pedido</button>
-                        <button class="btn btn-primary" data-accion="editar-pedido" data-id="${p.id}">✏️ Editar</button>
-                        <button class="btn btn-secondary" data-accion="descargar-pedido" data-id="${p.id}">📥 Descargar</button>
-                        <button class="btn btn-secondary" data-accion="guardar-frecuente-pedido" data-id="${p.id}">⭐ Guardar como Lista Frecuente</button>
-                        <button class="btn btn-danger" data-accion="eliminar-pedido" data-id="${p.id}">🗑️ Eliminar</button>
+                    <div class="list-item-note">📝 ${descripcionItems}</div>
+                    <div class="btn-row">
+                        <button class="btn btn-success btn-sm" data-accion="completar-pedido" data-id="${p.id}">✅ Recibir Pedido</button>
+                        <button class="btn btn-primary btn-sm" data-accion="editar-pedido" data-id="${p.id}">✏️ Editar</button>
+                        <button class="btn btn-secondary btn-sm" data-accion="descargar-pedido" data-id="${p.id}">📥 Descargar</button>
+                        <button class="btn btn-secondary btn-sm" data-accion="guardar-frecuente-pedido" data-id="${p.id}">⭐ Guardar como Lista Frecuente</button>
+                        <button class="btn btn-danger btn-sm btn-push" data-accion="eliminar-pedido" data-id="${p.id}">🗑️ Eliminar</button>
                     </div>
                 </div>`;
         }).join('');
@@ -832,33 +831,29 @@ export class UIManager {
         if (!contenedor) return;
 
         contenedor.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;">
-                    <input type="checkbox" id="chkMarcarTodoRecibido" checked style="width:20px;height:20px;">
-                    Marcar todo como recibido
-                </label>
-            </div>
-            <div style="max-height:360px;overflow-y:auto;">
+            <label class="check-label check-all">
+                <input type="checkbox" id="chkMarcarTodoRecibido" checked>
+                Marcar todo como recibido
+            </label>
+            <div class="scroll-area">
                 ${pedido.items.map((item, index) => `
-                    <div class="recepcion-item-row"
-                         data-index="${index}"
-                         style="background:#f7fafc;border:2px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
-                        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-                            <input type="checkbox" class="chk-item-recibido" checked style="width:20px;height:20px;flex-shrink:0;">
-                            <strong style="flex:1;">${item.productoNombre}</strong>
-                        </div>
-                        <div class="form-row" style="margin-bottom:0;">
-                            <div class="form-group" style="margin-bottom:0;">
-                                <label style="font-size:12px;">Cantidad recibida</label>
+                    <div class="list-item recepcion-item-row" data-index="${index}">
+                        <label class="check-label recepcion-item-title">
+                            <input type="checkbox" class="chk-item-recibido" checked>
+                            <strong>${item.productoNombre}</strong>
+                        </label>
+                        <div class="form-row form-row-compact">
+                            <div class="form-group">
+                                <label>Cantidad recibida</label>
                                 <input type="number" min="0" class="input-cantidad-recibida"
                                        value="${item.cantidad}" data-clave="${item.productoClave}"
                                        data-nombre="${item.productoNombre}">
                             </div>
-                            <div class="form-group" style="margin-bottom:0;">
-                                <label style="font-size:12px;">Precio de compra real</label>
+                            <div class="form-group">
+                                <label>Precio de compra real</label>
                                 <input type="number" step="0.01" min="0" class="input-precio-recibido"
                                        value="${item.precioCompra}">
-                                <small style="color:#a0aec0;">Solo aplica a este pedido, no cambia el precio en Productos.</small>
+                                <small class="field-hint">Solo aplica a este pedido, no cambia el precio en Productos.</small>
                             </div>
                         </div>
                     </div>
@@ -876,9 +871,9 @@ export class UIManager {
 
         if (!pedidos || pedidos.length === 0) {
             contenedor.innerHTML = `
-                <div style="text-align:center;padding:24px;color:#718096;">
-                    <span style="font-size:32px;">🧾</span>
-                    <p style="margin-top:8px;">Sin compras registradas con este proveedor todavía.</p>
+                <div class="empty-state">
+                    <span class="empty-state-icon">🧾</span>
+                    <p>Sin compras registradas con este proveedor todavía.</p>
                 </div>`;
             return;
         }
@@ -886,20 +881,20 @@ export class UIManager {
         const totalGastado = pedidos.reduce((sum, p) => sum + p.total, 0);
 
         contenedor.innerHTML = `
-            <div style="background:#f0fff4;border:1px solid #9ae6b4;border-radius:8px;padding:12px 16px;margin-bottom:14px;">
+            <div class="info-panel is-success">
                 <strong>Total histórico con este proveedor:</strong>
-                <span style="font-size:18px;color:#276749;font-weight:700;margin-left:8px;">$${totalGastado.toFixed(2)}</span>
+                <span class="info-panel-total text-success">$${totalGastado.toFixed(2)}</span>
             </div>
-            <div style="max-height:360px;overflow-y:auto;">
+            <div class="scroll-area">
                 ${pedidos.map(p => {
                     const fecha = new Date(p.fechaCompletado || p.fechaCreacion);
                     return `
-                        <div style="background:white;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;margin-bottom:8px;">
-                            <div style="display:flex;justify-content:space-between;align-items:center;">
-                                <small style="color:#718096;">${fecha.toLocaleDateString()}</small>
-                                <strong style="color:var(--color-primario);">$${p.total.toFixed(2)}</strong>
+                        <div class="list-item">
+                            <div class="list-item-header">
+                                <small class="text-muted">${fecha.toLocaleDateString()}</small>
+                                <strong class="text-primary">$${p.total.toFixed(2)}</strong>
                             </div>
-                            <div style="font-size:13px;color:#4a5568;margin-top:4px;">
+                            <div class="list-item-body">
                                 ${p.items.map(i => `${i.productoNombre} ×${i.cantidad}`).join(', ')}
                             </div>
                         </div>`;
@@ -921,11 +916,11 @@ export class UIManager {
                     <h4>Pedidos</h4>
                     <div class="stat-value">${reporte.cantidadPedidos}</div>
                 </div>
-                <div class="stat-card" style="background:linear-gradient(135deg,#009ee3 0%,#0066cc 100%);">
+                <div class="stat-card is-info">
                     <h4>Productos Comprados</h4>
                     <div class="stat-value">${reporte.cantidadProductos}</div>
                 </div>
-                <div class="stat-card" style="background:linear-gradient(135deg,#ed8936 0%,#dd6b20 100%);">
+                <div class="stat-card is-warning">
                     <h4>Total Gastado</h4>
                     <div class="stat-value">$${reporte.totalCompras.toFixed(2)}</div>
                 </div>
@@ -933,8 +928,8 @@ export class UIManager {
         `;
 
         const htmlLista = reporte.pedidos.length > 0 ? `
-            <h4 style="margin-top:20px;">${reporte.titulo}</h4>
-            <table style="margin-top:10px;">
+            <h4 class="block-title">${reporte.titulo}</h4>
+            <div class="table-wrap"><table>
                 <thead>
                     <tr>
                         <th>Fecha</th>
@@ -954,15 +949,15 @@ export class UIManager {
                                 <td>${p.items.length} producto(s)</td>
                                 <td>$${p.total.toFixed(2)}</td>
                                 <td>
-                                    <button class="btn btn-secondary" data-accion="descargar-pedido-reporte" data-index="${index}">
+                                    <button class="btn btn-secondary btn-sm" data-accion="descargar-pedido-reporte" data-index="${index}">
                                         📥 Ticket
                                     </button>
                                 </td>
                             </tr>`;
                     }).join('')}
                 </tbody>
-            </table>
-        ` : '<p style="text-align:center;padding:20px;">No hay compras para este periodo</p>';
+            </table></div>
+        ` : '<p class="empty-state">No hay compras para este periodo</p>';
 
         contenedor.innerHTML = htmlStats + htmlLista;
     }
@@ -974,53 +969,49 @@ export class UIManager {
     renderizarReporteFlujo(reporte, contenedor) {
         if (!contenedor) return;
 
-        const netoColor     = reporte.neto >= 0 ? '#48bb78' : '#f56565';
-        const gananciaColor = reporte.gananciaNeta >= 0 ? '#48bb78' : '#f56565';
+        const netoPositivo  = reporte.neto >= 0;
+        const gananciaClase = reporte.gananciaNeta >= 0 ? 'text-success' : 'text-danger';
 
         contenedor.innerHTML = `
             <div class="stats-grid">
-                <div class="stat-card" style="background:linear-gradient(135deg,#48bb78 0%,#38a169 100%);">
+                <div class="stat-card is-success">
                     <h4>🟢 Entradas (Ventas)</h4>
                     <div class="stat-value">$${reporte.entradas.toFixed(2)}</div>
                     <small>${reporte.cantidadVentas} venta(s)</small>
                 </div>
-                <div class="stat-card" style="background:linear-gradient(135deg,#f56565 0%,#c53030 100%);">
+                <div class="stat-card is-danger">
                     <h4>🔴 Salidas (Proveedores)</h4>
                     <div class="stat-value">$${reporte.salidasProveedor.toFixed(2)}</div>
                     <small>${reporte.cantidadCompras} compra(s)</small>
                 </div>
-                <div class="stat-card" style="background:linear-gradient(135deg,#ed8936 0%,#dd6b20 100%);">
+                <div class="stat-card is-warning">
                     <h4>🔴 Salidas (Cambio a clientes)</h4>
                     <div class="stat-value">$${reporte.salidasCambio.toFixed(2)}</div>
                 </div>
-                <div class="stat-card" style="background:linear-gradient(135deg,${netoColor} 0%,${netoColor}cc 100%);">
+                <div class="stat-card ${netoPositivo ? 'is-success' : 'is-danger'}">
                     <h4>${reporte.neto >= 0 ? '📈' : '📉'} Flujo Neto (Caja)</h4>
                     <div class="stat-value">$${reporte.neto.toFixed(2)}</div>
                 </div>
             </div>
 
-            <div style="background:white;padding:20px;border-radius:12px;margin-top:20px;box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                <h4 style="margin-bottom:14px;">Resumen — ${reporte.titulo}</h4>
-                <table>
+            <div class="glass-panel">
+                <h4 class="block-title">Resumen — ${reporte.titulo}</h4>
+                <div class="table-wrap"><table class="table-summary">
                     <tbody>
-                        <tr><td><strong>Total Entradas</strong></td><td style="text-align:right;color:#276749;font-weight:700;">$${reporte.entradas.toFixed(2)}</td></tr>
-                        <tr><td>&nbsp;&nbsp;— Cambio entregado a clientes</td><td style="text-align:right;color:#c53030;">-$${reporte.salidasCambio.toFixed(2)}</td></tr>
-                        <tr><td>&nbsp;&nbsp;— Pagos a proveedores</td><td style="text-align:right;color:#c53030;">-$${reporte.salidasProveedor.toFixed(2)}</td></tr>
-                        <tr style="border-top:2px solid #e2e8f0;"><td><strong>Flujo Neto (dinero que entró/salió de caja)</strong></td><td style="text-align:right;font-weight:800;color:${netoColor};">$${reporte.neto.toFixed(2)}</td></tr>
+                        <tr><td><strong>Total Entradas</strong></td><td class="text-right text-success text-bold">$${reporte.entradas.toFixed(2)}</td></tr>
+                        <tr><td>&nbsp;&nbsp;— Cambio entregado a clientes</td><td class="text-right text-danger">-$${reporte.salidasCambio.toFixed(2)}</td></tr>
+                        <tr><td>&nbsp;&nbsp;— Pagos a proveedores</td><td class="text-right text-danger">-$${reporte.salidasProveedor.toFixed(2)}</td></tr>
+                        <tr class="table-total-row"><td><strong>Flujo Neto (dinero que entró/salió de caja)</strong></td><td class="text-right text-bold ${netoPositivo ? 'text-success' : 'text-danger'}">$${reporte.neto.toFixed(2)}</td></tr>
                     </tbody>
-                </table>
+                </table></div>
             </div>
 
-            <div style="background:#f7fafc;border:2px dashed #cbd5e0;padding:18px 20px;border-radius:12px;margin-top:16px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-                    <div>
-                        <strong style="color:#2d3748;">💹 Ganancia Neta (margen contable) de este periodo</strong>
-                        <div style="font-size:22px;font-weight:800;color:${gananciaColor};margin-top:4px;">
-                            $${reporte.gananciaNeta.toFixed(2)}
-                        </div>
-                    </div>
+            <div class="note-panel">
+                <strong>💹 Ganancia Neta (margen contable) de este periodo</strong>
+                <div class="note-panel-value ${gananciaClase}">
+                    $${reporte.gananciaNeta.toFixed(2)}
                 </div>
-                <p style="font-size:12px;color:#718096;margin-top:10px;line-height:1.6;">
+                <p class="note-panel-text">
                     <strong>¿Por qué puede ser distinto al Flujo Neto?</strong> El Flujo Neto es el dinero que
                     realmente entró y salió de caja en este periodo. La Ganancia Neta es el margen de lo que
                     <em>vendiste</em> (ingresos menos costo de esa mercancía), sin importar cuándo se le pagó
