@@ -65,6 +65,7 @@ export const TIPOS_OPERACION = {
     // ── Configuración ──
     CONFIG_COLORES:             { label: 'Cambió colores de la interfaz',  icono: '🎨✏️', categoria: 'Configuración' },
     CONFIG_COLORES_RESET:       { label: 'Restableció colores predeterminados', icono: '🎨↩️', categoria: 'Configuración' },
+    CONFIG_MODO_OSCURO:         { label: 'Cambió el modo oscuro',          icono: '🌙✏️', categoria: 'Configuración' },
     CONFIG_META_VENTAS:         { label: 'Cambió meta de ventas diaria',   icono: '🎯✏️', categoria: 'Configuración' },
 };
 

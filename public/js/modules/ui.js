@@ -44,6 +44,12 @@ export class UIManager {
         }
         this.actualizarMenuActivo(seccionId);
 
+        // El canvas no cambia solo con el tema: se redibuja al volver a Reportes
+        if (seccionId === 'reportes' && this._graficoActual) {
+            const { reporte, tipo } = this._graficoActual;
+            this.dibujarGraficoComparativo(reporte, tipo);
+        }
+
         if (seccionId === 'ventas') {
             setTimeout(() => {
                 const claveInput = document.getElementById('buscarClaveVenta');
@@ -498,6 +504,7 @@ export class UIManager {
 
     // === DIBUJAR GRÁFICO COMPARATIVO ===
     dibujarGraficoComparativo(reporte, tipo = 'barras') {
+        this._graficoActual = { reporte, tipo };
         const canvas = document.getElementById('graficoComparativo');
         if (!canvas) return;
         const contenedor = document.getElementById('contenedorGrafico');
@@ -582,7 +589,7 @@ export class UIManager {
         const gradC = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
         const colorCostos = leerColor('--color-peligro', '#f56565');
         gradC.addColorStop(0, mezclar(colorCostos, '#ffffff', 0.25)); gradC.addColorStop(1, colorCostos);
-        ctx.fillStyle = gradC; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = gradC; ctx.fill(); ctx.strokeStyle = leerColor('--panel', '#ffffff'); ctx.lineWidth = 3; ctx.stroke();
         const cMid = currentAngle + costoAngulo / 2;
         ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Inter, Arial'; ctx.textAlign = 'center';
         ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4;
@@ -598,7 +605,7 @@ export class UIManager {
         const gradG = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
         const colorGanancia = leerColor('--color-exito', '#48bb78');
         gradG.addColorStop(0, mezclar(colorGanancia, '#ffffff', 0.25)); gradG.addColorStop(1, colorGanancia);
-        ctx.fillStyle = gradG; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = gradG; ctx.fill(); ctx.strokeStyle = leerColor('--panel', '#ffffff'); ctx.lineWidth = 3; ctx.stroke();
         const gMid = currentAngle + gananciaAngulo / 2;
         ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Inter, Arial'; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4;
         ctx.fillText('Ganancia', centerX + Math.cos(gMid) * (radius * 0.65), centerY + Math.sin(gMid) * (radius * 0.65) - 10);

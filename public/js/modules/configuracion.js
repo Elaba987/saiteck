@@ -1,9 +1,24 @@
 // configuracion.js - Modulo para gestion de configuracion y colores
-import { COLORES_DEFAULT, aplicarTema, normalizarColores } from './tema.js';
+import { COLORES_DEFAULT, aplicarTema, normalizarTema } from './tema.js';
+
+// Cada color configurable y el id de su selector (el texto hex usa id + "Text")
+const SELECTORES_COLOR = Object.freeze({
+    primario:      'colorPrimario',
+    secundario:    'colorSecundario',
+    sidebar:       'colorSidebar',
+    exito:         'colorExito',
+    peligro:       'colorPeligro',
+    advertencia:   'colorAdvertencia',
+    paneles:       'colorPaneles',
+    panelesOscuro: 'colorPanelesOscuro'
+});
 
 export class ConfiguracionManager {
     constructor() {
         this.coloresDefault = { ...COLORES_DEFAULT };
+
+        // Apariencia aplicada en este momento (colores + modo oscuro)
+        this.temaActual = normalizarTema();
 
         // Meta de ventas diaria en memoria (se carga desde Firestore)
         this.metaVentasDiaria = 0;
@@ -32,7 +47,7 @@ export class ConfiguracionManager {
 
             if (doc.exists) {
                 // Completa con predeterminados si el documento está incompleto
-                const colores = normalizarColores(doc.data());
+                const colores = normalizarTema(doc.data());
                 this.aplicarColores(colores);
                 this.actualizarInputsColores(colores);
             } else {
@@ -48,23 +63,55 @@ export class ConfiguracionManager {
     aplicarColores(colores) {
         // El fondo, el vidrio y los botones se resuelven en CSS a partir de
         // estas variables; ya no se escriben estilos directos sobre el body.
-        aplicarTema(colores);
+        this.temaActual = aplicarTema(colores);
+        this.actualizarInterruptorModo();
+    }
+
+    actualizarInterruptorModo() {
+        const interruptor = document.getElementById('toggleModoOscuro');
+        if (interruptor) interruptor.checked = this.temaActual.modoOscuro;
+    }
+
+    // === MODO OSCURO ===
+    // Se aplica y se guarda al instante, sin tocar los colores: `merge` conserva
+    // el resto del documento y no guarda selectores que no se hayan aplicado.
+    async cambiarModoOscuro(activo) {
+        if (!window.currentUser) {
+            alert('No hay usuario autenticado');
+            return false;
+        }
+
+        const anterior = this.temaActual;
+        this.aplicarColores({ ...anterior, modoOscuro: activo });
+
+        try {
+            await window.db
+                .collection('users')
+                .doc(window.currentUser.uid)
+                .collection('configuracion')
+                .doc('colores')
+                .set({
+                    modoOscuro: activo,
+                    updatedAt:  firebase.firestore.FieldValue.serverTimestamp()
+                }, { merge: true });
+
+            this._auditoria?.registrar('CONFIG_MODO_OSCURO', {
+                accion: activo ? 'Modo oscuro activado' : 'Modo oscuro desactivado'
+            });
+            return true;
+        } catch (error) {
+            console.error('Error al guardar el modo oscuro:', error);
+            this.aplicarColores(anterior);
+            alert('No se pudo guardar el modo oscuro');
+            return false;
+        }
     }
 
     actualizarInputsColores(colores) {
         setTimeout(() => {
-            const inputs = {
-                'colorPrimario':    colores.primario,
-                'colorSecundario':  colores.secundario,
-                'colorSidebar':     colores.sidebar,
-                'colorExito':       colores.exito,
-                'colorPeligro':     colores.peligro,
-                'colorAdvertencia': colores.advertencia
-            };
-
-            for (const [id, valor] of Object.entries(inputs)) {
+            for (const [nombre, id] of Object.entries(SELECTORES_COLOR)) {
                 const input = document.getElementById(id);
-                if (input) input.value = valor;
+                if (input) input.value = colores[nombre];
             }
 
             this.actualizarTextosColores();
@@ -85,16 +132,19 @@ export class ConfiguracionManager {
                 .doc('colores')
                 .set({
                     ...colores,
+                    // set() reemplaza el documento: hay que conservar el modo
+                    modoOscuro: this.temaActual.modoOscuro,
                     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                 });
 
-            this.aplicarColores(colores);
+            this.aplicarColores({ ...colores, modoOscuro: this.temaActual.modoOscuro });
 
             // ── Auditoría ──
             this._auditoria?.registrar('CONFIG_COLORES', {
                 primario:   colores.primario,
                 secundario: colores.secundario,
-                sidebar:    colores.sidebar
+                sidebar:    colores.sidebar,
+                paneles:    this.temaActual.modoOscuro ? colores.panelesOscuro : colores.paneles
             });
 
             return true;
@@ -121,18 +171,9 @@ export class ConfiguracionManager {
     }
 
     actualizarTextosColores() {
-        const textos = {
-            'colorPrimarioText':    'colorPrimario',
-            'colorSecundarioText':  'colorSecundario',
-            'colorSidebarText':     'colorSidebar',
-            'colorExitoText':       'colorExito',
-            'colorPeligroText':     'colorPeligro',
-            'colorAdvertenciaText': 'colorAdvertencia'
-        };
-
-        for (const [textId, inputId] of Object.entries(textos)) {
-            const textElement  = document.getElementById(textId);
-            const inputElement = document.getElementById(inputId);
+        for (const id of Object.values(SELECTORES_COLOR)) {
+            const textElement  = document.getElementById(`${id}Text`);
+            const inputElement = document.getElementById(id);
             if (textElement && inputElement) {
                 textElement.textContent = inputElement.value;
             }
@@ -207,11 +248,7 @@ export class ConfiguracionManager {
         if (auditoriaManager) this._auditoria = auditoriaManager;
 
         // Event listeners para cambio de colores en tiempo real
-        const colorInputs = [
-            'colorPrimario', 'colorSecundario', 'colorSidebar',
-            'colorExito', 'colorPeligro', 'colorAdvertencia'
-        ];
-        colorInputs.forEach(inputId => {
+        Object.values(SELECTORES_COLOR).forEach(inputId => {
             const input = document.getElementById(inputId);
             if (input) {
                 input.addEventListener('input', () => {
@@ -219,6 +256,23 @@ export class ConfiguracionManager {
                 });
             }
         });
+
+        // Interruptor de modo oscuro (mismo permiso que los colores)
+        const toggleModo = document.getElementById('toggleModoOscuro');
+        if (toggleModo) {
+            this.actualizarInterruptorModo();
+            toggleModo.addEventListener('change', async () => {
+                if (window.appInstance && !window.appInstance.usuariosManager.tienePermiso('configuracion_colores')) {
+                    alert('No tienes permiso para modificar la apariencia');
+                    this.actualizarInterruptorModo();
+                    return;
+                }
+
+                toggleModo.disabled = true;
+                await this.cambiarModoOscuro(toggleModo.checked);
+                toggleModo.disabled = false;
+            });
+        }
 
         // Botón aplicar colores
         const btnAplicar = document.getElementById('btnAplicarColores');
@@ -229,14 +283,10 @@ export class ConfiguracionManager {
                     return;
                 }
 
-                const colores = {
-                    primario:    document.getElementById('colorPrimario').value,
-                    secundario:  document.getElementById('colorSecundario').value,
-                    sidebar:     document.getElementById('colorSidebar').value,
-                    exito:       document.getElementById('colorExito').value,
-                    peligro:     document.getElementById('colorPeligro').value,
-                    advertencia: document.getElementById('colorAdvertencia').value
-                };
+                const colores = Object.fromEntries(
+                    Object.entries(SELECTORES_COLOR)
+                        .map(([nombre, id]) => [nombre, document.getElementById(id).value])
+                );
 
                 btnAplicar.disabled     = true;
                 btnAplicar.textContent  = 'Guardando...';

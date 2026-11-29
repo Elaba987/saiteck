@@ -598,6 +598,23 @@
                         <div id="listaUsuarios"></div>
                     </div>
 
+                    <!-- Apariencia -->
+                    <div class="config-section">
+                        <h4>Apariencia</h4>
+                        <div class="config-item config-switch-row">
+                            <div>
+                                <label for="toggleModoOscuro"><strong>🌙 Modo oscuro</strong></label>
+                                <p class="field-hint" id="modoOscuroAyuda">
+                                    Se aplica al instante y se sincroniza en todos tus dispositivos.
+                                </p>
+                            </div>
+                            <div class="switch">
+                                <input type="checkbox" id="toggleModoOscuro" role="switch" aria-describedby="modoOscuroAyuda">
+                                <span class="switch-track" aria-hidden="true"></span>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Personalización de Colores -->
                     <div class="config-section">
                         <h4>Personalización de Colores</h4>
@@ -649,6 +666,28 @@
                                 <div class="color-picker-group">
                                     <input type="color" id="colorAdvertencia" value="#ed8936">
                                     <span id="colorAdvertenciaText">#ed8936</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <h4 class="block-title">Color de paneles</h4>
+                        <p class="section-desc">
+                            Se usa en tarjetas, paneles desplegables, ventanas emergentes y listas de selección.
+                            El color del texto se ajusta automáticamente. Pulsa "Aplicar Colores" para guardarlo.
+                        </p>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="colorPaneles">Paneles en modo claro</label>
+                                <div class="color-picker-group">
+                                    <input type="color" id="colorPaneles" value="#ffffff">
+                                    <span id="colorPanelesText">#ffffff</span>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="colorPanelesOscuro">Paneles en modo oscuro</label>
+                                <div class="color-picker-group">
+                                    <input type="color" id="colorPanelesOscuro" value="#1e2133">
+                                    <span id="colorPanelesOscuroText">#1e2133</span>
                                 </div>
                             </div>
                         </div>

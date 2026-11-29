@@ -379,6 +379,10 @@ class TiendaApp {
     // GESTIÓN DE PERFILES
     // ============================================================
     async cargarPantallaPerfil() {
+        // La cuenta ya se conoce: la apariencia (modo oscuro y colores) se aplica
+        // desde la selección de perfil, sin esperar al NIP. No bloquea la lista.
+        this.configuracionManager.cargarColoresDesdeFirestore();
+
         await this.usuariosManager.inicializar();
         const perfiles   = this.usuariosManager.obtenerTodos();
         const contenedor = document.getElementById('profilesList');

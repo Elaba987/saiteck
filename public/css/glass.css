@@ -34,14 +34,20 @@
 
     --grad-brand: linear-gradient(135deg, var(--color-primario) 0%, var(--color-secundario) 100%);
 
+    /* Paneles: tema.js sustituye estos valores según el color y el modo */
+    --panel: #ffffff;
+    --panel-rgb: 255, 255, 255;
+    --elev-rgb: 255, 255, 255;
+
     --ink: #23213a;
+    --ink-rgb: 35, 33, 58;
     --ink-soft: rgba(35, 33, 58, 0.74);
     --ink-mute: rgba(35, 33, 58, 0.58);
 
     /* Superficies de vidrio */
-    --glass-bg: rgba(255, 255, 255, 0.84);
-    --glass-bg-strong: rgba(255, 255, 255, 0.94);
-    --glass-sub-bg: rgba(255, 255, 255, 0.52);
+    --glass-bg: rgba(var(--panel-rgb), 0.84);
+    --glass-bg-strong: rgba(var(--panel-rgb), 0.94);
+    --glass-sub-bg: rgba(var(--elev-rgb), 0.52);
     --glass-border: rgba(255, 255, 255, 0.55);
     --glass-line: rgba(var(--color-primario-rgb), 0.2);
     --glass-shadow: 0 16px 44px -14px rgba(20, 14, 45, 0.45);
@@ -49,10 +55,10 @@
     /* Brillo del vidrio: fijo y casi invisible */
     --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 
-    --input-bg: rgba(255, 255, 255, 0.62);
-    --input-bg-focus: rgba(255, 255, 255, 0.96);
-    --table-td-bg: rgba(255, 255, 255, 0.42);
-    --table-td-bg-hover: rgba(255, 255, 255, 0.72);
+    --input-bg: rgba(var(--elev-rgb), 0.62);
+    --input-bg-focus: rgba(var(--elev-rgb), 0.96);
+    --table-td-bg: rgba(var(--elev-rgb), 0.42);
+    --table-td-bg-hover: rgba(var(--elev-rgb), 0.72);
 
     --font-display: 'Sora', 'Segoe UI', sans-serif;
     --font-body: 'Inter', 'Segoe UI', sans-serif;
@@ -64,12 +70,12 @@
 }
 
 /* ===================== BASE ===================== */
-html { background: var(--color-secundario); }
+html { background: var(--fondo-b, var(--color-secundario)); }
 
 body {
     font-family: var(--font-body);
     color: var(--ink);
-    background: var(--grad-brand);
+    background: linear-gradient(135deg, var(--fondo-a, var(--color-primario)) 0%, var(--fondo-b, var(--color-secundario)) 100%);
     background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
 }
@@ -274,7 +280,7 @@ h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; }
 
 /* Neutro: vidrio claro con borde del color principal */
 .btn-secondary {
-    background: rgba(255, 255, 255, 0.7);
+    background: rgba(var(--elev-rgb), 0.7);
     color: var(--ink);
     border-color: rgba(var(--color-primario-rgb), 0.4);
 }
@@ -285,7 +291,7 @@ h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; }
 }
 
 .btn-mp-cancelar {
-    background: rgba(255, 255, 255, 0.7);
+    background: rgba(var(--elev-rgb), 0.7);
     color: var(--color-peligro-ink);
     border-color: rgba(var(--color-peligro-rgb), 0.45);
 }
@@ -298,8 +304,8 @@ h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; }
     color: #fff;
     box-shadow: 0 10px 22px -10px rgba(0, 102, 204, 0.75), var(--glass-highlight);
 }
-.btn-mp-sync { background: rgba(255, 255, 255, 0.7); color: #0066a8; border-color: rgba(0, 126, 214, 0.5); }
-.btn-mp-sync:hover { background: #fff; }
+.btn-mp-sync { background: rgba(var(--elev-rgb), 0.7); color: #0066a8; border-color: rgba(0, 126, 214, 0.5); }
+.btn-mp-sync:hover { background: var(--input-bg-focus); }
 
 /* Tamaños */
 .btn.btn-sm, .btn-mp-add.btn-sm { min-height: 36px; padding: 7px 14px; font-size: 13px; }
@@ -449,6 +455,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-primario
     border-radius: var(--radius-sm);
 }
 .color-picker-group input[type="color"] { background: transparent; cursor: pointer; }
+/* Borde en la muestra: que un color igual al del panel siga viéndose */
+.color-picker-group input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(var(--ink-rgb), 0.45); border-radius: 4px; }
+.color-picker-group input[type="color"]::-moz-color-swatch { border: 1px solid rgba(var(--ink-rgb), 0.45); border-radius: 4px; }
 .color-picker-group span { font-family: var(--font-mono); color: var(--ink-soft); }
 
 .field-narrow { max-width: 320px; }
@@ -642,7 +651,7 @@ tr.is-dimmed td { opacity: 0.6; }
 .badge-success { background: rgba(var(--color-exito-rgb), 0.16); color: var(--color-exito-ink); border-color: rgba(var(--color-exito-rgb), 0.45); }
 .badge-danger { background: rgba(var(--color-peligro-rgb), 0.14); color: var(--color-peligro-ink); border-color: rgba(var(--color-peligro-rgb), 0.4); }
 
-.info-tag { display: block; width: fit-content; margin-top: 5px; padding: 4px 10px; border-radius: 8px; font-size: 12px; background: rgba(35, 33, 58, 0.06); }
+.info-tag { display: block; width: fit-content; margin-top: 5px; padding: 4px 10px; border-radius: 8px; font-size: 12px; background: rgba(var(--ink-rgb), 0.06); }
 .info-tag strong { white-space: nowrap; }
 td .info-tag { min-width: 140px; }
 .info-tag.is-primary { background: rgba(var(--color-primario-rgb), 0.12); }
@@ -680,7 +689,7 @@ td .info-tag { min-width: 140px; }
 .meta-progress-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .meta-progress-header .text-muted { margin-left: 10px; }
 .meta-progress-status { font-size: 14px; font-weight: 700; color: var(--nivel-ink); }
-.meta-progress-track { position: relative; height: 18px; overflow: hidden; border-radius: 999px; background: rgba(35, 33, 58, 0.1); }
+.meta-progress-track { position: relative; height: 18px; overflow: hidden; border-radius: 999px; background: rgba(var(--ink-rgb), 0.1); }
 .meta-progress-fill { position: relative; height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgb(var(--nivel-rgb)), rgba(var(--nivel-rgb), 0.78)); transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
 .meta-progress-label { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; font-weight: 700; color: #fff; white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
 .meta-progress-label.is-outside { right: auto; left: 40%; color: var(--ink-soft); text-shadow: none; }
@@ -738,7 +747,7 @@ td .info-tag { min-width: 140px; }
 /* ===================== NIP ===================== */
 .nip-modal-header h3 { color: var(--color-primario-ink); }
 .nip-digit { background: var(--input-bg); border: 2px solid rgba(var(--color-primario-rgb), 0.28); color: var(--ink); }
-.nip-key { display: flex; align-items: center; justify-content: center; min-height: 58px; color: var(--ink); background: rgba(255, 255, 255, 0.7); border: 1px solid rgba(var(--color-primario-rgb), 0.3); box-shadow: var(--glass-highlight); }
+.nip-key { display: flex; align-items: center; justify-content: center; min-height: 58px; color: var(--ink); background: rgba(var(--elev-rgb), 0.7); border: 1px solid rgba(var(--color-primario-rgb), 0.3); box-shadow: var(--glass-highlight); }
 .nip-key:hover { background: var(--grad-brand); color: var(--color-on-brand); border-color: transparent; }
 .nip-key.delete { background: rgba(var(--color-peligro-rgb), 0.13); color: var(--color-peligro-ink); border-color: rgba(var(--color-peligro-rgb), 0.45); }
 .nip-key.delete:hover { background: var(--color-peligro); color: var(--color-on-peligro); }
@@ -825,7 +834,7 @@ td .info-tag { min-width: 140px; }
 .admin-resultados-card .table-wrap { margin-top: 0; border-radius: 0; }
 .admin-resultados-card table { border-radius: 0; }
 
-.admin-chip { min-height: 34px; background: rgba(255, 255, 255, 0.66); border: 1px solid rgba(var(--color-primario-rgb), 0.28); color: var(--ink-soft); }
+.admin-chip { min-height: 34px; background: rgba(var(--elev-rgb), 0.66); border: 1px solid rgba(var(--color-primario-rgb), 0.28); color: var(--ink-soft); }
 .admin-chip:hover { border-color: var(--color-primario); color: var(--color-primario-ink); background: var(--input-bg-focus); }
 .admin-chip.active { background: var(--grad-brand); border-color: transparent; color: var(--color-on-brand); box-shadow: 0 8px 16px -10px rgba(var(--color-primario-rgb), 0.9); }
 .admin-chip-sm { min-height: 30px; }
@@ -843,7 +852,7 @@ td .info-tag { min-width: 140px; }
 .admin-tabla .col-usuario { width: 170px; }
 .admin-tabla .col-categoria { width: 130px; }
 .admin-op-icon { font-size: 16px; margin-right: 6px; }
-.admin-detalle-tag { background: rgba(255, 255, 255, 0.6); border: 1px solid var(--glass-line); color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
+.admin-detalle-tag { background: rgba(var(--elev-rgb), 0.6); border: 1px solid var(--glass-line); color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .admin-usuario-chip.administrador { background: rgba(var(--color-primario-rgb), 0.14); color: var(--color-primario-ink); }
 .admin-usuario-chip.empleado { background: rgba(var(--color-exito-rgb), 0.15); color: var(--color-exito-ink); }
 .admin-timeline-day-dot { background: var(--color-primario); box-shadow: 0 0 0 4px rgba(var(--color-primario-rgb), 0.18); }
@@ -930,3 +939,87 @@ td .info-tag { min-width: 140px; }
 @media (max-width: 600px) {
     #btnExportarReporteCompras.mt-sm { margin: 10px 0 0; }
 }
+
+/* ===================== LISTAS DE SELECCIÓN =====================
+   El desplegable lo dibuja el sistema: Chrome, Edge y Firefox en
+   computadora respetan estos colores; los selectores nativos de
+   iPhone, Android y macOS usan su propio diseño (claro u oscuro). */
+select option,
+select optgroup { background-color: var(--panel); color: var(--ink); }
+
+/* ===================== APARIENCIA: INTERRUPTOR ===================== */
+.config-item.config-switch-row { flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 16px; }
+.config-switch-row .field-hint { margin-bottom: 0; }
+.switch { position: relative; flex-shrink: 0; width: 60px; height: 34px; }
+.switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch input:disabled { cursor: wait; }
+.switch-track {
+    position: absolute; inset: 0;
+    border-radius: 999px;
+    background: rgba(var(--ink-rgb), 0.24);
+    border: 1px solid rgba(var(--ink-rgb), 0.28);
+    transition: background 0.25s;
+}
+.switch-track::after {
+    content: '';
+    position: absolute; top: 3px; left: 3px;
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    transition: transform 0.25s;
+}
+.switch input:checked + .switch-track { background: var(--grad-brand); border-color: transparent; }
+.switch input:checked + .switch-track::after { transform: translateX(26px); }
+.switch input:focus-visible + .switch-track { outline: 3px solid var(--color-primario); outline-offset: 2px; }
+
+/* ===================== COLORES FIJOS DE styles.css =====================
+   styles.css trae textos y fondos claros que no salen de la configuración.
+   Estos siguen al color de los paneles en cualquier modo...            */
+.profile-card-role, .user-card-permissions h5, .nip-modal-header p,
+.admin-timeline-item-hora, .mp-total-label, .mp-steps-list li, .mp-api-terminal-id { color: var(--ink-soft); }
+.legal-links span { color: var(--ink-mute); }
+.nip-digit:focus { background: var(--input-bg-focus); }
+.btn-scan:not(.btn-scan-primary) { background: rgba(var(--elev-rgb), 0.7); }
+.permission-tag { background: var(--glass-sub-bg); border-color: var(--glass-line); color: var(--ink-soft); }
+.admin-tabla-row, .mp-api-terminal-item { border-bottom-color: var(--glass-line); }
+.admin-usuario-chip.sistema, .admin-timeline-day-count { background: rgba(var(--ink-rgb), 0.1); color: var(--ink-soft); }
+.admin-timeline-item::before { background: rgba(var(--ink-rgb), 0.35); border-color: var(--panel); }
+.mp-order-id-badge { background: var(--glass-sub-bg); border-color: var(--glass-line); color: var(--ink-soft); }
+.mp-progress-bar { background: rgba(var(--ink-rgb), 0.14); }
+
+/* ...y estos son etiquetas de color propio que, con paneles oscuros,
+   cambian a fondo translúcido y texto claro del mismo tono.            */
+:root[data-panel="oscuro"] {
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --glass-line: rgba(var(--ink-rgb), 0.15);
+    --glass-shadow: 0 18px 46px -16px rgba(0, 0, 0, 0.75);
+}
+:root[data-panel="oscuro"] .btn-mp-sync { color: #8fd3ff; }
+:root[data-panel="oscuro"] .mp-total-amount { color: #8fd3ff; }
+:root[data-panel="oscuro"] .terminal-card-icon,
+:root[data-panel="oscuro"] .mp-device-id-help { background: rgba(0, 158, 227, 0.14); border-color: rgba(0, 158, 227, 0.42); }
+:root[data-panel="oscuro"] .mp-device-id-help-text { color: #a9dcff; }
+
+:root[data-panel="oscuro"] .terminal-status-badge.activa,
+:root[data-panel="oscuro"] .mp-api-terminal-mode.pdv,
+:root[data-panel="oscuro"] .btn-simulate-approved { background: rgba(72, 187, 120, 0.18); border-color: rgba(72, 187, 120, 0.5); color: #9ff0c0; }
+:root[data-panel="oscuro"] .terminal-status-badge.inactiva,
+:root[data-panel="oscuro"] .btn-simulate-rejected { background: rgba(245, 101, 101, 0.18); border-color: rgba(245, 101, 101, 0.5); color: #ffbaba; }
+:root[data-panel="oscuro"] .mp-api-terminal-mode.standalone { background: rgba(66, 153, 225, 0.2); color: #a9d4ff; }
+:root[data-panel="oscuro"] .btn-simulate-cancel { background: rgba(var(--ink-rgb), 0.1); border-color: rgba(var(--ink-rgb), 0.28); color: var(--ink); }
+:root[data-panel="oscuro"] .mp-simulator-section { background: rgba(246, 173, 85, 0.1); }
+:root[data-panel="oscuro"] .mp-simulator-title { color: #ffd9a0; }
+:root[data-panel="oscuro"] .mp-test-badge { background: rgba(246, 173, 85, 0.18); color: #ffd9a0; }
+
+:root[data-panel="oscuro"] .admin-cat-productos      { background: rgba(66, 153, 225, 0.2);  color: #a9d4ff; }
+:root[data-panel="oscuro"] .admin-cat-ventas         { background: rgba(72, 187, 120, 0.2);  color: #9ff0c0; }
+:root[data-panel="oscuro"] .admin-cat-proveedores    { background: rgba(237, 137, 54, 0.2);  color: #ffc999; }
+:root[data-panel="oscuro"] .admin-cat-pedidos        { background: rgba(159, 122, 234, 0.24); color: #d3c0ff; }
+:root[data-panel="oscuro"] .admin-cat-usuarios       { background: rgba(102, 126, 234, 0.24); color: #bdcaff; }
+:root[data-panel="oscuro"] .admin-cat-sesión,
+:root[data-panel="oscuro"] .admin-cat-sesi_n         { background: rgba(var(--ink-rgb), 0.12); color: var(--ink); }
+:root[data-panel="oscuro"] .admin-cat-configuración,
+:root[data-panel="oscuro"] .admin-cat-configuraci_n  { background: rgba(236, 201, 75, 0.2);  color: #ffe39a; }
+:root[data-panel="oscuro"] .admin-cat-terminales     { background: rgba(56, 178, 172, 0.22); color: #98ece6; }
+:root[data-panel="oscuro"] .admin-cat-otro           { background: rgba(var(--ink-rgb), 0.1); color: var(--ink-soft); }
