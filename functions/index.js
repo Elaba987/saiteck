@@ -7,6 +7,10 @@ const { onRequest } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const admin = require('firebase-admin');
 const https = require('https');
+const { validarSolicitud, leerUidsPermitidos } = require('./validacion');
+
+// Tiempo máximo de espera a la API de Mercado Pago
+const TIEMPO_ESPERA_MP_MS = 20000;
 
 admin.initializeApp();
 
@@ -62,6 +66,11 @@ function mpRequest(method, path, body, idempotencyKey) {
             });
         });
 
+        req.setTimeout(TIEMPO_ESPERA_MP_MS, () => {
+            const error = new Error('Mercado Pago no respondió a tiempo');
+            error.esTiempoAgotado = true;
+            req.destroy(error);
+        });
         req.on('error', reject);
         if (bodyStr) req.write(bodyStr);
         req.end();
@@ -110,33 +119,34 @@ exports.mpPoint = onRequest(
             return;
         }
 
+        let usuario;
         try {
-            await admin.auth().verifyIdToken(idToken);
+            usuario = await admin.auth().verifyIdToken(idToken);
         } catch (_) {
             res.status(401).json({ error: 'Token de Firebase inválido' });
             return;
         }
 
+        // El token de Mercado Pago es UNO para todo el proyecto: si se define
+        // MP_UIDS_PERMITIDOS, solo esas cuentas pueden usarlo.
+        const permitidos = leerUidsPermitidos(process.env.MP_UIDS_PERMITIDOS);
+        if (!permitidos) {
+            console.warn('[mpPoint] MP_UIDS_PERMITIDOS no está configurado: cualquier cuenta autenticada del proyecto puede usar el token de Mercado Pago.');
+        } else if (!permitidos.has(usuario.uid)) {
+            res.status(403).json({ error: 'Esta cuenta no está autorizada para cobrar con terminal' });
+            return;
+        }
+
         // Parámetros de la llamada a MP
-        const { method = 'GET', path, body, idempotencyKey } = req.body;
-
-        // Validar paths permitidos (terminales y orders)
-        const allowedPaths = [
-            /^\/terminals\/v1\/list(\?.*)?$/,
-            /^\/terminals\/v1\/setup$/,
-            /^\/v1\/orders$/,
-            /^\/v1\/orders\/[A-Z0-9]+$/,
-            /^\/v1\/orders\/[A-Z0-9]+\/cancel$/,
-            /^\/v1\/orders\/[A-Z0-9]+\/events$/
-        ];
-
-        if (!path || !allowedPaths.some(r => r.test(path))) {
-            res.status(400).json({ error: 'Path inválido o no permitido', path });
+        const solicitud = validarSolicitud(req.body);
+        if (!solicitud.ok) {
+            res.status(400).json({ error: solicitud.error });
             return;
         }
 
         try {
-            const result = await mpRequest(method.toUpperCase(), path, body, idempotencyKey);
+            const { method, path, body, idempotencyKey } = solicitud;
+            const result = await mpRequest(method, path, body, idempotencyKey);
 
             // 204 sin body
             if (result.status === 204) {
@@ -146,8 +156,13 @@ exports.mpPoint = onRequest(
 
             res.status(result.status).json(result.body);
         } catch (err) {
+            // El detalle queda en los logs; al navegador no se le exponen errores internos
             console.error('[mpPoint] Error:', err);
-            res.status(500).json({ error: err.message });
+            res.status(err.esTiempoAgotado ? 504 : 500).json({
+                error: err.esTiempoAgotado
+                    ? 'Mercado Pago no respondió a tiempo'
+                    : 'Error interno al comunicarse con Mercado Pago'
+            });
         }
     }
 );

@@ -3,19 +3,46 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Cada usuario solo puede leer/escribir dentro de SU PROPIO árbol de datos:
-    // users/{uid}/productos, /proveedores, /pedidos, /visitasProveedor,
-    // /perfiles, /configuracion, /auditoria, /terminales, etc.
-    //
-    // Antes, la regla comodín (match /{document=**}) permitía a cualquier
-    // usuario autenticado leer y escribir los datos de CUALQUIER otro
-    // usuario. Con Pedidos ahora modificando stock y precios de compra
-    // directamente, se restringe el acceso a su dueño real.
+    // Cada cuenta solo accede a SU PROPIO árbol de datos: users/{uid}/...
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
 
-      match /{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+      function esDueno() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      // ── Documento raíz: plan contratado ──
+      // La app solo puede crearlo con el plan Basic. Cambiar el plan
+      // (accesoTotal, maxUsuarios) se hace desde la consola de Firebase o con
+      // el Admin SDK, que no pasan por estas reglas.
+      allow read: if esDueno();
+      allow create: if esDueno()
+        && request.resource.data.keys().hasOnly(['accesoTotal', 'maxUsuarios', 'creadoEn'])
+        && request.resource.data.accesoTotal == false
+        && request.resource.data.maxUsuarios == 5;
+
+      // ── Registros históricos: se agregan, nunca se alteran ni se borran ──
+      match /ventas/{id} {
+        allow read, create: if esDueno();
+      }
+      match /auditoria/{id} {
+        allow read, create: if esDueno();
+      }
+      match /visitasProveedor/{id} {
+        allow read, create: if esDueno();
+      }
+
+      // ── Pedidos: uno recibido ya es historial de compras ──
+      match /pedidos/{id} {
+        allow read, create: if esDueno();
+        allow update, delete: if esDueno() && resource.data.get('completado', false) != true;
+      }
+
+      // ── Resto de colecciones (productos, proveedores, perfiles, etc.) ──
+      // Las reglas se SUMAN (basta que una permita), por eso este comodín
+      // excluye expresamente las colecciones protegidas de arriba.
+      match /{coleccion}/{documento=**} {
+        allow read, write: if esDueno()
+          && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos']);
       }
     }
   }

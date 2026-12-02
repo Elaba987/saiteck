@@ -22,6 +22,7 @@ export class MercadoPagoManager {
 
         this._orderActual    = null;   // { id, terminalId, monto, status, externalRef }
         this._pollingTimer   = null;
+        this._generacionPolling = 0;  // invalida respuestas de consultas anteriores
         this._onEstadoCambia = null;
     }
 
@@ -37,13 +38,8 @@ export class MercadoPagoManager {
      * @returns {Array} Lista de objetos terminal { id, pos_id, store_id, operating_mode }
      */
     async obtenerTerminalesMP() {
-        try {
-            const resp = await this._mp('GET', '/terminals/v1/list?limit=50&offset=0');
-            return resp?.data?.terminals || [];
-        } catch (err) {
-            console.error('[MP] Error al obtener terminales:', err);
-            return [];
-        }
+        const resp = await this._mp('GET', '/terminals/v1/list?limit=50&offset=0');
+        return resp?.data?.terminals || [];
     }
 
     /**
@@ -152,37 +148,104 @@ export class MercadoPagoManager {
     }
 
     /**
-     * Cancela una order (solo si su status es "created").
+     * Cancela una order (la API solo lo permite si su status es "created").
+     *
+     * Solo responde success:true si el cobro ya NO puede realizarse. Si la
+     * cancelación falla se consulta el estado real y la order se CONSERVA:
+     *   { success:false, pagada:true }      → la terminal ya cobró
+     *   { success:false, ordenActiva:true } → todavía puede cobrar
+     *
      * @param {string} orderId - ID de la order a cancelar
      */
     async cancelarOrder(orderId) {
         if (!orderId) return { success: false, mensaje: 'Order ID requerido' };
 
-        const idempotencyKey = `SAITECK_CANCEL_${Date.now()}`;
+        const idempotencyKey = `SAITECK_CANCEL_${orderId}_${Date.now()}`;
+        let resp  = null;
+        let error = null;
 
         try {
-            const resp = await this._mp('POST', `/v1/orders/${orderId}/cancel`, null, idempotencyKey);
-
-            if (resp?.status === 'canceled' || resp?.success || resp?.noContent) {
-                this._orderActual = null;
-                this.detenerPolling();
-                return { success: true, mensaje: 'Order cancelada correctamente' };
-            }
-
-            // Si la order ya estaba en at_terminal, no se puede cancelar por API
-            if (resp?.status === 400 || (resp?.message || '').includes('at_terminal')) {
-                return {
-                    success: false,
-                    mensaje: 'La order ya está en la terminal. Cancélala directamente desde el dispositivo.'
-                };
-            }
-
-            return { success: false, mensaje: this._parsearError(resp) || 'No se pudo cancelar' };
-
+            resp = await this._mp('POST', `/v1/orders/${orderId}/cancel`, null, idempotencyKey);
         } catch (err) {
             console.error('[MP] Error al cancelar order:', err);
-            return { success: false, mensaje: this._mensajeAmigable(err) };
+            error = err;
         }
+
+        const descartar = () => {
+            if (!this._orderActual || this._orderActual.id === orderId) this.limpiarOrderActual();
+        };
+
+        if (resp?.status === 'canceled' || resp?.success || resp?.noContent) {
+            descartar();
+            return { success: true, mensaje: 'Order cancelada correctamente' };
+        }
+
+        const real = await this.obtenerEstadoOrder(orderId);
+
+        if (['canceled', 'expired', 'failed'].includes(real?.status)) {
+            descartar();
+            return { success: true, estado: real.status, mensaje: 'La order ya no está activa' };
+        }
+
+        if (real?.status === 'processed') {
+            this._registrarEstadoDelServidor(orderId, 'processed');
+            return {
+                success: false,
+                pagada:  true,
+                mensaje: 'El pago YA fue aprobado en la terminal. Confírmalo para registrar la venta.'
+            };
+        }
+
+        const motivo = (real?.status === 'at_terminal' || (resp?.message || '').includes('at_terminal'))
+            ? 'La order ya está en la terminal. Cancélala directamente desde el dispositivo.'
+            : error ? this._mensajeAmigable(error) : (this._parsearError(resp) || 'No se pudo cancelar');
+
+        return {
+            success:     false,
+            ordenActiva: true,
+            mensaje:     `${motivo}\nEl cobro todavía puede realizarse: no cobres de otra forma hasta que aparezca como cancelado.`
+        };
+    }
+
+    /**
+     * Pregunta al servidor si la order está pagada, justo antes de registrar la
+     * venta. Una order simulada solo se acepta si `permitirSimulado` es true
+     * (entorno local).
+     */
+    async verificarPagoAprobado(orderId, { permitirSimulado = false } = {}) {
+        const order = this._orderActual;
+        if (permitirSimulado && order?.id === orderId && order.simulado) {
+            return { aprobado: order.status === 'processed', estado: order.status, simulado: true };
+        }
+
+        const resp = await this.obtenerEstadoOrder(orderId);
+        if (!resp?.status) {
+            return {
+                aprobado: false, estado: null,
+                mensaje:  'No se pudo verificar el pago con Mercado Pago. Revisa tu conexión e intenta de nuevo.'
+            };
+        }
+        const aprobado = resp.status === 'processed';
+        return {
+            aprobado,
+            estado:  resp.status,
+            mensaje: aprobado ? '' : `Mercado Pago reporta la order como "${resp.status}", no como pagada.`
+        };
+    }
+
+    /** Solo para el simulador de pruebas locales: nunca cobra nada */
+    marcarSimulado(estado) {
+        this.detenerPolling();
+        if (this._orderActual) {
+            this._orderActual.status   = estado;
+            this._orderActual.simulado = true;
+        }
+    }
+
+    _registrarEstadoDelServidor(orderId, estado) {
+        if (this._orderActual?.id !== orderId) return;
+        this._orderActual.status = estado;
+        if (estado === 'processed') this._orderActual.verificadoPorServidor = true;
     }
 
     // ─── POLLING AUTOMÁTICO ───────────────────────────────────────────────────
@@ -194,27 +257,38 @@ export class MercadoPagoManager {
      */
     iniciarPolling(orderId, intervaloMs = 4000) {
         this.detenerPolling();
+        const generacion = this._generacionPolling;
+        let consultando  = false;
 
         this._pollingTimer = setInterval(async () => {
-            const resp = await this.obtenerEstadoOrder(orderId);
-            if (!resp) return;
+            if (consultando) return; // no acumular consultas con red lenta
+            consultando = true;
+            try {
+                const resp = await this.obtenerEstadoOrder(orderId);
+                // Una respuesta tardía de un cobro cerrado no debe tocar el actual
+                if (!resp || generacion !== this._generacionPolling) return;
 
-            const estadoAnterior = this._orderActual?.status;
-            const estadoNuevo    = resp.status;
+                const estadoAnterior = this._orderActual?.status;
+                const estadoNuevo    = resp.status;
 
-            if (estadoNuevo && estadoNuevo !== estadoAnterior) {
-                if (this._orderActual) this._orderActual.status = estadoNuevo;
-                if (this._onEstadoCambia) this._onEstadoCambia(estadoNuevo, resp);
-            }
+                if (estadoNuevo) this._registrarEstadoDelServidor(orderId, estadoNuevo);
+                if (estadoNuevo && estadoNuevo !== estadoAnterior) {
+                    if (this._onEstadoCambia) this._onEstadoCambia(estadoNuevo, resp);
+                }
 
-            // Detener polling en estados terminales
-            if (['processed', 'canceled', 'expired', 'failed'].includes(estadoNuevo)) {
-                this.detenerPolling();
+                // Detener polling en estados terminales
+                if (['processed', 'canceled', 'expired', 'failed'].includes(estadoNuevo)
+                    && generacion === this._generacionPolling) {
+                    this.detenerPolling();
+                }
+            } finally {
+                consultando = false;
             }
         }, intervaloMs);
     }
 
     detenerPolling() {
+        this._generacionPolling++;
         if (this._pollingTimer) {
             clearInterval(this._pollingTimer);
             this._pollingTimer = null;

@@ -1,5 +1,7 @@
 // storage.js - Módulo para manejo de datos en Firestore
 
+const aObjeto = doc => ({ ...doc.data(), id: doc.id }); // el id real siempre prevalece
+
 export const StorageManager = {
     // Obtener la colección del usuario actual
     getUserCollection(collectionName) {
@@ -11,50 +13,39 @@ export const StorageManager = {
             .collection(collectionName);
     },
 
-    // Guardar múltiples documentos (migración desde array)
-    async saveAll(collectionName, data) {
-        try {
-            const collection = this.getUserCollection(collectionName);
-            const batch = window.db.batch();
-            
-            // Eliminar documentos existentes
-            const snapshot = await collection.get();
-            snapshot.docs.forEach(doc => {
-                batch.delete(doc.ref);
-            });
-            
-            // Agregar nuevos documentos
-            data.forEach((item) => {
-                const docRef = collection.doc();
-                batch.set(docRef, {
-                    ...item,
-                    id: docRef.id,
-                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
-            });
-            
-            await batch.commit();
-            return true;
-        } catch (error) {
-            console.error('Error al guardar datos:', error);
-            return false;
-        }
+    /** Referencia a un documento. Sin docId genera un id nuevo (sin escribir nada). */
+    getDocRef(collectionName, docId = null) {
+        const collection = this.getUserCollection(collectionName);
+        return docId ? collection.doc(String(docId)) : collection.doc();
     },
 
-    // Cargar todos los documentos
+    marcaServidor() {
+        return firebase.firestore.FieldValue.serverTimestamp();
+    },
+
+    /**
+     * Ejecuta `fn(transaction)` de forma atómica: o se aplican todas las
+     * escrituras o ninguna. Si otro dispositivo cambia un documento leído,
+     * Firestore repite la función con los datos nuevos. Requiere conexión.
+     * Los errores se propagan al llamador.
+     */
+    runTransaction(fn) {
+        return window.db.runTransaction(fn);
+    },
+
+    // Cargar todos los documentos.
+    // Los errores SE PROPAGAN: devolver [] hacía que un fallo de lectura se
+    // viera igual que un inventario vacío y se operara sobre datos falsos.
     async loadAll(collectionName) {
-        try {
-            const collection = this.getUserCollection(collectionName);
-            const snapshot = await collection.orderBy('updatedAt', 'desc').get();
-            
-            return snapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data()
-            }));
-        } catch (error) {
-            console.error('Error al cargar datos:', error);
-            return [];
-        }
+        const collection = this.getUserCollection(collectionName);
+        const snapshot = await collection.orderBy('updatedAt', 'desc').get();
+        return snapshot.docs.map(aObjeto);
+    },
+
+    /** Consulta por igualdad (usada para validar dependencias). Propaga errores. */
+    async queryWhere(collectionName, campo, valor) {
+        const snapshot = await this.getUserCollection(collectionName).where(campo, '==', valor).get();
+        return snapshot.docs.map(aObjeto);
     },
 
     // Agregar un documento
@@ -63,10 +54,10 @@ export const StorageManager = {
             const collection = this.getUserCollection(collectionName);
             const docRef = await collection.add({
                 ...data,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                createdAt: this.marcaServidor(),
+                updatedAt: this.marcaServidor()
             });
-            
+
             return { success: true, id: docRef.id };
         } catch (error) {
             console.error('Error al agregar documento:', error);
@@ -80,9 +71,9 @@ export const StorageManager = {
             const collection = this.getUserCollection(collectionName);
             await collection.doc(docId).update({
                 ...data,
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                updatedAt: this.marcaServidor()
             });
-            
+
             return { success: true };
         } catch (error) {
             console.error('Error al actualizar documento:', error);
@@ -95,27 +86,11 @@ export const StorageManager = {
         try {
             const collection = this.getUserCollection(collectionName);
             await collection.doc(docId).delete();
-            
+
             return { success: true };
         } catch (error) {
             console.error('Error al eliminar documento:', error);
             return { success: false, error: error.message };
-        }
-    },
-
-    // Obtener un documento específico
-    async getOne(collectionName, docId) {
-        try {
-            const collection = this.getUserCollection(collectionName);
-            const doc = await collection.doc(docId).get();
-            
-            if (doc.exists) {
-                return { id: doc.id, ...doc.data() };
-            }
-            return null;
-        } catch (error) {
-            console.error('Error al obtener documento:', error);
-            return null;
         }
     },
 
@@ -124,44 +99,17 @@ export const StorageManager = {
         try {
             const collection = this.getUserCollection(collectionName);
             return collection.orderBy('updatedAt', 'desc').onSnapshot(
-                (snapshot) => {
-                    const data = snapshot.docs.map(doc => ({
-                        id: doc.id,
-                        ...doc.data()
-                    }));
-                    callback(data);
-                },
+                (snapshot) => callback(snapshot.docs.map(aObjeto)),
                 (error) => {
-                    console.error('Error en snapshot:', error);
-                    callback([]);
+                    // Se CONSERVAN los últimos datos conocidos (antes se
+                    // reemplazaban por una lista vacía) y se avisa a la app.
+                    console.error(`Error en snapshot de ${collectionName}:`, error);
+                    window.appInstance?.notificarErrorSincronizacion?.(collectionName, error);
                 }
             );
         } catch (error) {
             console.error('Error al escuchar cambios:', error);
             return () => {};
-        }
-    },
-
-    // Migrar datos desde localStorage (útil para primera vez)
-    async migrateFromLocalStorage() {
-        if (!window.currentUser) return;
-
-        const collections = ['productos', 'proveedores', 'ventas'];
-        
-        for (const collectionName of collections) {
-            try {
-                const localData = localStorage.getItem(collectionName);
-                if (localData) {
-                    const data = JSON.parse(localData);
-                    if (Array.isArray(data) && data.length > 0) {
-                        console.log(`Migrando ${collectionName}...`);
-                        await this.saveAll(collectionName, data);
-                        console.log(`✓ ${collectionName} migrado exitosamente`);
-                    }
-                }
-            } catch (error) {
-                console.error(`Error al migrar ${collectionName}:`, error);
-            }
         }
     }
 };
@@ -170,5 +118,7 @@ export const StorageManager = {
 export const STORAGE_KEYS = {
     PRODUCTOS: 'productos',
     PROVEEDORES: 'proveedores',
-    VENTAS: 'ventas'
+    VENTAS: 'ventas',
+    PEDIDOS: 'pedidos',
+    VISITAS: 'visitasProveedor'
 };

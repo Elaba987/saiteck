@@ -2,6 +2,64 @@
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
+import {
+    leerNumero, leerClave, redondearCantidad, errorNegocio, resultadoError, sinDuplicar
+} from './util.js';
+
+// Colección índice: clavesProducto/{clave} → { productoId }. Permite validar
+// dentro de una transacción que dos dispositivos no registren la misma clave.
+const INDICE_CLAVES = 'clavesProducto';
+
+const ETIQUETAS_CAMPO = {
+    clave: 'clave', nombre: 'nombre', precioCompra: 'precio de compra',
+    precioVenta: 'precio de venta', stock: 'stock', esGranel: 'tipo (granel)'
+};
+
+const aBooleano = v => v === true || v === 'true';
+
+/** ¿Una referencia guardada (catálogo, lista o pedido) apunta a este producto? */
+export function referenciaApuntaA(ref, producto) {
+    return ref.productoId
+        ? ref.productoId === producto.id
+        : Number(ref.productoClave) === Number(producto.clave);
+}
+
+/** Valida y convierte SOLO los campos presentes en `datos` */
+function convertirCampos(datos) {
+    const campos = {};
+    if (datos.clave !== undefined) {
+        const clave = leerClave(datos.clave);
+        if (clave === null) throw errorNegocio('La clave debe ser un número entero (máximo 15 dígitos)');
+        campos.clave = clave;
+    }
+    if (datos.nombre !== undefined) campos.nombre = String(datos.nombre).trim();
+    for (const campo of ['precioCompra', 'precioVenta', 'stock']) {
+        if (datos[campo] !== undefined) campos[campo] = leerNumero(datos[campo]);
+    }
+    if (datos.esGranel !== undefined) campos.esGranel = aBooleano(datos.esGranel);
+    return campos;
+}
+
+/**
+ * Reglas de negocio. `revisar` indica qué campos se validan: al editar solo se
+ * validan los modificados, para no bloquear la corrección de registros antiguos.
+ */
+function validarProducto(p, revisar) {
+    if (revisar.includes('nombre') && !p.nombre) throw errorNegocio('El nombre es obligatorio');
+    if (revisar.includes('precioCompra') && !(p.precioCompra >= 0)) {
+        throw errorNegocio('El precio de compra debe ser un número mayor o igual a 0');
+    }
+    if (revisar.includes('precioVenta') || revisar.includes('esGranel')) {
+        if (!(p.precioVenta >= 0)) throw errorNegocio('El precio de venta debe ser un número mayor o igual a 0');
+        if (p.esGranel && !(p.precioVenta > 0)) throw errorNegocio('El precio por kilo debe ser mayor a 0');
+    }
+    if (revisar.includes('stock') || revisar.includes('esGranel')) {
+        if (!(p.stock >= 0)) throw errorNegocio('El stock debe ser un número mayor o igual a 0');
+        if (!p.esGranel && !Number.isInteger(p.stock)) {
+            throw errorNegocio('El stock de un producto por unidad debe ser un número entero');
+        }
+    }
+}
 
 export class ProductosManager {
     constructor() {
@@ -9,6 +67,7 @@ export class ProductosManager {
         this.unsubscribe = null;
         // Referencia al manager de auditoría (se inyecta desde app.js)
         this._auditoria = null;
+        this._enCurso   = new Set();
     }
 
     // Permite inyectar el AuditoriaManager después de construir
@@ -33,160 +92,314 @@ export class ProductosManager {
     }
 
     obtenerTodos()        { return this.productos; }
-    obtenerPorClave(clave){ return this.productos.find(p => p.clave === parseInt(clave)); }
+    obtenerPorClave(clave){ const n = leerClave(clave); return n === null ? undefined : this.productos.find(p => p.clave === n); }
     obtenerPorId(id)      { return this.productos.find(p => p.id === id); }
 
+    /**
+     * Resuelve una referencia { productoId?, productoClave }. Si tiene id se usa
+     * SOLO el id: así, reutilizar la clave de un producto eliminado no hace que
+     * catálogos o pedidos antiguos apunten al producto nuevo.
+     */
+    obtenerPorReferencia(ref) {
+        return ref.productoId ? this.obtenerPorId(ref.productoId) : this.obtenerPorClave(ref.productoClave);
+    }
+
     existeClave(clave, excluirId = null) {
-        return this.productos.some(p =>
-            p.clave === parseInt(clave) && p.id !== excluirId
-        );
+        const n = leerClave(clave);
+        return this.productos.some(p => p.clave === n && p.id !== excluirId);
+    }
+
+    /** Dentro de una transacción: falla si otro producto existente ya usa la clave */
+    async _comprobarClaveLibre(tx, clave, productoId) {
+        const indiceRef  = StorageManager.getDocRef(INDICE_CLAVES, clave);
+        const indiceSnap = await tx.get(indiceRef);
+        if (indiceSnap.exists && indiceSnap.data().productoId !== productoId) {
+            const otro = await tx.get(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, indiceSnap.data().productoId));
+            if (otro.exists && otro.data().clave === clave) throw errorNegocio('Clave en uso');
+        }
+        return indiceRef;
     }
 
     async agregar(producto) {
-        if (this.existeClave(producto.clave)) {
+        let nuevoProducto;
+        try {
+            nuevoProducto = convertirCampos({
+                clave:        producto.clave ?? '',
+                nombre:       producto.nombre ?? '',
+                precioCompra: producto.precioCompra ?? '',
+                precioVenta:  producto.precioVenta ?? '',
+                stock:        producto.stock ?? '',
+                esGranel:     producto.esGranel ?? false
+            });
+            validarProducto(nuevoProducto, ['nombre', 'precioCompra', 'precioVenta', 'stock', 'esGranel']);
+        } catch (error) {
+            return resultadoError(error, 'Error al registrar producto');
+        }
+
+        if (this.existeClave(nuevoProducto.clave)) {
             return { success: false, message: 'Clave en uso' };
         }
 
-        const esGranel = producto.esGranel === true || producto.esGranel === 'true';
+        const esGranel = nuevoProducto.esGranel;
+        nuevoProducto.stock = redondearCantidad(nuevoProducto.stock);
+        if (esGranel) nuevoProducto.precioKilo = nuevoProducto.precioVenta;
 
-        const nuevoProducto = {
-            clave:        parseInt(producto.clave),
-            nombre:       producto.nombre,
-            precioCompra: parseFloat(producto.precioCompra),
-            precioVenta:  parseFloat(producto.precioVenta),
-            stock:        parseFloat(producto.stock),
-            esGranel
-        };
+        return sinDuplicar(this._enCurso, `crear:${nuevoProducto.clave}`, async () => {
+            try {
+                const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS);
+                await StorageManager.runTransaction(async tx => {
+                    const indiceRef = await this._comprobarClaveLibre(tx, nuevoProducto.clave, ref.id);
+                    tx.set(ref, {
+                        ...nuevoProducto,
+                        createdAt: StorageManager.marcaServidor(),
+                        updatedAt: StorageManager.marcaServidor()
+                    });
+                    tx.set(indiceRef, { productoId: ref.id });
+                });
 
-        if (esGranel) {
-            nuevoProducto.precioKilo = parseFloat(producto.precioVenta);
-        }
-
-        const resultado = await StorageManager.add(STORAGE_KEYS.PRODUCTOS, nuevoProducto);
-
-        if (resultado.success) {
-            // ── Auditoría ──
-            this._auditoria?.registrar('PRODUCTO_CREAR', {
-                clave:        nuevoProducto.clave,
-                nombre:       nuevoProducto.nombre,
-                precioCompra: `$${nuevoProducto.precioCompra.toFixed(2)}`,
-                precioVenta:  `$${nuevoProducto.precioVenta.toFixed(2)}`,
-                stock:        `${nuevoProducto.stock}${esGranel ? ' kg' : ' uds'}`,
-                tipo:         esGranel ? 'Granel' : 'Normal'
-            });
-            return { success: true, message: 'Producto registrado exitosamente' };
-        }
-
-        return { success: false, message: 'Error al registrar producto' };
+                // ── Auditoría ──
+                this._auditoria?.registrar('PRODUCTO_CREAR', {
+                    clave:        nuevoProducto.clave,
+                    nombre:       nuevoProducto.nombre,
+                    precioCompra: `$${nuevoProducto.precioCompra.toFixed(2)}`,
+                    precioVenta:  `$${nuevoProducto.precioVenta.toFixed(2)}`,
+                    stock:        `${nuevoProducto.stock}${esGranel ? ' kg' : ' uds'}`,
+                    tipo:         esGranel ? 'Granel' : 'Normal'
+                });
+                return { success: true, message: 'Producto registrado exitosamente', id: ref.id };
+            } catch (error) {
+                return resultadoError(error, 'Error al registrar producto');
+            }
+        });
     }
 
-    async actualizar(productoId, datos) {
+    /**
+     * Actualiza un producto escribiendo SOLO lo que el usuario modificó.
+     *
+     * @param {string} productoId
+     * @param {object} datos      valores del formulario
+     * @param {object} [original] copia del producto tal como estaba al ABRIR el
+     *   formulario. Si en el servidor cambió un campo que el usuario también
+     *   modificó (ej. se vendió stock mientras editaba), se rechaza.
+     */
+    async actualizar(productoId, datos, original = null) {
+        const base = original || this.obtenerPorId(productoId);
+        if (!base) {
+            return { success: false, message: 'Producto no encontrado' };
+        }
+
+        let cambiosPedidos;
+        try {
+            const campos = convertirCampos(datos);
+            cambiosPedidos = Object.fromEntries(Object.entries(campos).filter(([k, v]) =>
+                v !== (k === 'esGranel' ? aBooleano(base.esGranel) : base[k])
+            ));
+        } catch (error) {
+            return resultadoError(error, 'Error al actualizar producto');
+        }
+
+        if (Object.keys(cambiosPedidos).length === 0) {
+            return { success: true, message: 'Sin cambios que guardar' };
+        }
+
+        const claveNueva = cambiosPedidos.clave;
+        if (claveNueva !== undefined && this.existeClave(claveNueva, productoId)) {
+            return { success: false, message: 'La nueva clave ya está en uso por otro producto' };
+        }
+
+        return sinDuplicar(this._enCurso, `editar:${productoId}`, async () => {
+            try {
+                // Si cambia la clave hay que actualizar las referencias guardadas
+                const dependencias = claveNueva !== undefined
+                    ? await this._buscarDependencias({ ...base, id: productoId })
+                    : { proveedores: [], pedidos: [] };
+
+                const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
+                const { antes, despues } = await StorageManager.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) throw errorNegocio('El producto ya no existe');
+                    const actual = snap.data();
+
+                    for (const [campo, valor] of Object.entries(cambiosPedidos)) {
+                        const deBase   = campo === 'esGranel' ? aBooleano(base[campo])   : base[campo];
+                        const deServer = campo === 'esGranel' ? aBooleano(actual[campo]) : actual[campo];
+                        if (deServer !== deBase && deServer !== valor) {
+                            throw errorNegocio(
+                                `El ${ETIQUETAS_CAMPO[campo]} cambió mientras editabas (ahora es ${actual[campo]}). ` +
+                                'Cierra el formulario, vuelve a abrirlo y repite el cambio.'
+                            );
+                        }
+                    }
+
+                    const resultado = { ...actual, esGranel: aBooleano(actual.esGranel), ...cambiosPedidos };
+                    validarProducto(resultado, Object.keys(cambiosPedidos));
+
+                    const escritura = { ...cambiosPedidos, updatedAt: StorageManager.marcaServidor() };
+                    if (cambiosPedidos.stock !== undefined) escritura.stock = redondearCantidad(cambiosPedidos.stock);
+                    if (resultado.esGranel) escritura.precioKilo = resultado.precioVenta;
+
+                    let indiceNuevo = null, indiceViejo = null, borrarIndiceViejo = false;
+                    let referencias = [];
+                    if (claveNueva !== undefined) {
+                        indiceNuevo = await this._comprobarClaveLibre(tx, claveNueva, productoId);
+                        indiceViejo = StorageManager.getDocRef(INDICE_CLAVES, actual.clave);
+                        const viejoSnap = await tx.get(indiceViejo);
+                        borrarIndiceViejo = viejoSnap.exists && viejoSnap.data().productoId === productoId;
+                        referencias = await this._prepararReferencias(
+                            tx, dependencias, { ...actual, id: productoId }, claveNueva);
+                    }
+
+                    // ── A partir de aquí solo escrituras ──
+                    tx.update(ref, escritura);
+                    if (indiceNuevo) {
+                        if (borrarIndiceViejo) tx.delete(indiceViejo);
+                        tx.set(indiceNuevo, { productoId });
+                        referencias.forEach(r => tx.update(r.ref, r.datos));
+                    }
+                    return { antes: actual, despues: { ...actual, ...escritura } };
+                });
+
+                this._auditarEdicion(antes, despues, cambiosPedidos);
+                return { success: true, message: 'Producto actualizado' };
+            } catch (error) {
+                return resultadoError(error, 'Error al actualizar producto');
+            }
+        });
+    }
+
+    _auditarEdicion(antes, despues, cambiosPedidos) {
+        const dinero = v => `$${(Number(v) || 0).toFixed(2)}`;
+        const cambios = {};
+        for (const campo of Object.keys(cambiosPedidos)) {
+            const esPrecio = campo === 'precioVenta' || campo === 'precioCompra';
+            cambios[`${campo}Antes`]   = esPrecio ? dinero(antes[campo])   : `${antes[campo]}`;
+            cambios[`${campo}Despues`] = esPrecio ? dinero(despues[campo]) : `${despues[campo]}`;
+        }
+
+        // Decidir tipo específico según qué cambió
+        let tipo = 'PRODUCTO_EDITAR';
+        if (cambios.precioVentaAntes || cambios.precioCompraAntes) tipo = 'PRODUCTO_EDITAR_PRECIO';
+        else if (cambios.stockAntes) tipo = 'PRODUCTO_EDITAR_STOCK';
+
+        this._auditoria?.registrar(tipo, { clave: antes.clave, nombre: antes.nombre, ...cambios });
+    }
+
+    // ─── DEPENDENCIAS (catálogos, listas frecuentes y pedidos pendientes) ───
+
+    async _buscarDependencias(producto) {
+        const [proveedores, pendientes] = await Promise.all([
+            StorageManager.loadAll(STORAGE_KEYS.PROVEEDORES),
+            StorageManager.queryWhere(STORAGE_KEYS.PEDIDOS, 'completado', false)
+        ]);
+        const apunta = r => referenciaApuntaA(r, producto);
+        return {
+            proveedores: proveedores.filter(p =>
+                (p.productosAsociados || []).some(apunta) ||
+                (p.listasFrecuentes || []).some(l => (l.items || []).some(apunta))),
+            pedidos: pendientes.filter(p => (p.items || []).some(apunta))
+        };
+    }
+
+    /**
+     * Lee dentro de la transacción los documentos dependientes y calcula cómo
+     * deben quedar: cada referencia queda ligada al id del producto y con su
+     * clave vigente. No borra ninguna entrada.
+     */
+    async _prepararReferencias(tx, dependencias, producto, clave) {
+        const sellar = r => referenciaApuntaA(r, producto)
+            ? { ...r, productoId: producto.id, productoClave: clave }
+            : r;
+        const escrituras = [];
+
+        for (const { id } of dependencias.proveedores) {
+            const ref  = StorageManager.getDocRef(STORAGE_KEYS.PROVEEDORES, id);
+            const snap = await tx.get(ref);
+            if (!snap.exists) continue;
+            const datos = snap.data();
+            escrituras.push({ ref, datos: {
+                productosAsociados: (datos.productosAsociados || []).map(sellar),
+                listasFrecuentes:   (datos.listasFrecuentes || []).map(l => ({ ...l, items: (l.items || []).map(sellar) })),
+                updatedAt:          StorageManager.marcaServidor()
+            } });
+        }
+
+        for (const { id } of dependencias.pedidos) {
+            const ref  = StorageManager.getDocRef(STORAGE_KEYS.PEDIDOS, id);
+            const snap = await tx.get(ref);
+            if (!snap.exists || snap.data().completado) continue; // el historial no se toca
+            escrituras.push({ ref, datos: {
+                items:     (snap.data().items || []).map(sellar),
+                updatedAt: StorageManager.marcaServidor()
+            } });
+        }
+        return escrituras;
+    }
+
+    async eliminar(productoId) {
         const producto = this.obtenerPorId(productoId);
         if (!producto) {
             return { success: false, message: 'Producto no encontrado' };
         }
 
-        const claveNueva = datos.clave ? parseInt(datos.clave) : producto.clave;
+        return sinDuplicar(this._enCurso, `eliminar:${productoId}`, async () => {
+            try {
+                const dependencias = await this._buscarDependencias(producto);
+                if (dependencias.pedidos.length > 0) {
+                    const nombres = [...new Set(dependencias.pedidos.map(p => p.proveedorNombre))].join(', ');
+                    return {
+                        success: false,
+                        message: `No se puede eliminar "${producto.nombre}": está en ${dependencias.pedidos.length} pedido(s) pendiente(s) (${nombres}). Recíbelos, edítalos o elimínalos primero.`
+                    };
+                }
 
-        if (claveNueva !== producto.clave && this.existeClave(claveNueva, productoId)) {
-            return { success: false, message: 'La nueva clave ya está en uso por otro producto' };
-        }
+                const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
+                const eliminado = await StorageManager.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) throw errorNegocio('El producto ya había sido eliminado');
+                    const actual = { ...snap.data(), id: productoId };
 
-        const esGranel = datos.esGranel === true || datos.esGranel === 'true';
+                    const indiceRef  = StorageManager.getDocRef(INDICE_CLAVES, actual.clave);
+                    const indiceSnap = await tx.get(indiceRef);
+                    const referencias = await this._prepararReferencias(tx, dependencias, actual, actual.clave);
 
-        const datosActualizados = {
-            clave:        claveNueva,
-            nombre:       datos.nombre       || producto.nombre,
-            precioCompra: datos.precioCompra !== undefined ? parseFloat(datos.precioCompra) : producto.precioCompra,
-            precioVenta:  datos.precioVenta  !== undefined ? parseFloat(datos.precioVenta)  : producto.precioVenta,
-            stock:        datos.stock        !== undefined ? parseFloat(datos.stock)        : producto.stock,
-            esGranel
-        };
-
-        if (esGranel) {
-            datosActualizados.precioKilo = parseFloat(datos.precioVenta || producto.precioVenta);
-        }
-
-        const resultado = await StorageManager.update(STORAGE_KEYS.PRODUCTOS, productoId, datosActualizados);
-
-        if (resultado.success) {
-            // ── Auditoría: detectar qué cambió ──
-            const cambios = {};
-
-            if (datosActualizados.precioVenta !== producto.precioVenta) {
-                cambios.precioVentaAntes   = `$${producto.precioVenta.toFixed(2)}`;
-                cambios.precioVentaDespues = `$${datosActualizados.precioVenta.toFixed(2)}`;
-            }
-            if (datosActualizados.precioCompra !== producto.precioCompra) {
-                cambios.precioCompraAntes   = `$${producto.precioCompra.toFixed(2)}`;
-                cambios.precioCompraDespues = `$${datosActualizados.precioCompra.toFixed(2)}`;
-            }
-            if (datosActualizados.stock !== producto.stock) {
-                cambios.stockAntes   = `${producto.stock}`;
-                cambios.stockDespues = `${datosActualizados.stock}`;
-            }
-            if (datosActualizados.nombre !== producto.nombre) {
-                cambios.nombreAntes   = producto.nombre;
-                cambios.nombreDespues = datosActualizados.nombre;
-            }
-
-            // Decidir tipo específico según qué cambió
-            let tipoAudit = 'PRODUCTO_EDITAR';
-            if (cambios.precioVentaAntes || cambios.precioCompraAntes) {
-                tipoAudit = 'PRODUCTO_EDITAR_PRECIO';
-            } else if (cambios.stockAntes) {
-                tipoAudit = 'PRODUCTO_EDITAR_STOCK';
-            }
-
-            this._auditoria?.registrar(tipoAudit, {
-                clave:  producto.clave,
-                nombre: producto.nombre,
-                ...cambios
-            });
-
-            return { success: true, message: 'Producto actualizado' };
-        }
-
-        return { success: false, message: 'Error al actualizar producto' };
-    }
-
-    async eliminar(productoId) {
-        const producto = this.obtenerPorId(productoId);
-        const resultado = await StorageManager.delete(STORAGE_KEYS.PRODUCTOS, productoId);
-
-        if (resultado.success) {
-            // ── Auditoría ──
-            if (producto) {
-                this._auditoria?.registrar('PRODUCTO_ELIMINAR', {
-                    clave:  producto.clave,
-                    nombre: producto.nombre,
-                    stock:  `${producto.stock}${producto.esGranel ? ' kg' : ' uds'}`
+                    tx.delete(ref);
+                    if (indiceSnap.exists && indiceSnap.data().productoId === productoId) tx.delete(indiceRef);
+                    referencias.forEach(r => tx.update(r.ref, r.datos));
+                    return actual;
                 });
-            }
-            return { success: true, message: 'Producto eliminado' };
-        }
 
-        return { success: false, message: 'Error al eliminar producto' };
+                // ── Auditoría ──
+                this._auditoria?.registrar('PRODUCTO_ELIMINAR', {
+                    clave:  eliminado.clave,
+                    nombre: eliminado.nombre,
+                    stock:  `${eliminado.stock}${eliminado.esGranel ? ' kg' : ' uds'}`
+                });
+                return { success: true, message: 'Producto eliminado' };
+            } catch (error) {
+                return resultadoError(error, 'Error al eliminar producto');
+            }
+        });
     }
 
     buscar(termino) {
-        const busqueda = termino.toLowerCase();
+        const busqueda = String(termino ?? '').toLowerCase();
         return this.productos.filter(p =>
-            p.nombre.toLowerCase().includes(busqueda) ||
-            p.clave.toString().includes(busqueda)
+            String(p.nombre ?? '').toLowerCase().includes(busqueda) ||
+            String(p.clave ?? '').includes(busqueda)
         );
     }
 
-    ordenar(criterio) {
+    /** Ordena la lista indicada (ej. un resultado de búsqueda) sin modificarla */
+    ordenar(criterio, lista = this.productos) {
         const ordenadores = {
             'mayor': (a, b) => b.stock - a.stock,
             'menor': (a, b) => a.stock - b.stock,
-            'az':    (a, b) => a.nombre.localeCompare(b.nombre),
-            'za':    (a, b) => b.nombre.localeCompare(a.nombre)
+            'az':    (a, b) => String(a.nombre ?? '').localeCompare(String(b.nombre ?? '')),
+            'za':    (a, b) => String(b.nombre ?? '').localeCompare(String(a.nombre ?? ''))
         };
         return ordenadores[criterio]
-            ? [...this.productos].sort(ordenadores[criterio])
-            : [...this.productos];
+            ? [...lista].sort(ordenadores[criterio])
+            : [...lista];
     }
 
     obtenerBajoStock(umbral = 5) {
@@ -194,64 +407,6 @@ export class ProductosManager {
             if (p.esGranel) return p.stock < 1;
             return p.stock < umbral;
         });
-    }
-
-    async reducirStock(clave, cantidad) {
-        const producto = this.obtenerPorClave(clave);
-        if (!producto) {
-            return { success: false, message: 'Producto no encontrado' };
-        }
-
-        const reduccion  = producto.esGranel ? (cantidad / 1000) : cantidad;
-
-        if (producto.stock < reduccion) {
-            return { success: false, message: 'Stock insuficiente' };
-        }
-
-        const nuevoStock = parseFloat((producto.stock - reduccion).toFixed(3));
-        const resultado  = await StorageManager.update(STORAGE_KEYS.PRODUCTOS, producto.id, {
-            stock: nuevoStock
-        });
-
-        if (resultado.success) {
-            // ── Auditoría (silenciosa, la registra la venta) ──
-            // No duplicamos con PRODUCTO_STOCK_REDUCIDO aquí; se delega a ventas.js
-            return { success: true, producto: { ...producto, stock: nuevoStock } };
-        }
-
-        return { success: false, message: 'Error al actualizar stock' };
-    }
-
-    /**
-     * NUEVO — Aumenta el stock de un producto (usado al recibir un pedido
-     * de proveedor). Complemento de reducirStock().
-     *
-     * @param {number|string} clave    - clave del producto
-     * @param {number}        cantidad - cantidad a sumar (unidades o kg si es granel;
-     *                                   pedidos.js siempre trabaja con unidades/kg enteros,
-     *                                   no con gramos, así que aquí se suma tal cual)
-     */
-    async aumentarStock(clave, cantidad) {
-        const producto = this.obtenerPorClave(clave);
-        if (!producto) {
-            return { success: false, message: 'Producto no encontrado' };
-        }
-
-        const incremento = parseFloat(cantidad) || 0;
-        if (incremento <= 0) {
-            return { success: false, message: 'Cantidad inválida' };
-        }
-
-        const nuevoStock = parseFloat((producto.stock + incremento).toFixed(3));
-        const resultado  = await StorageManager.update(STORAGE_KEYS.PRODUCTOS, producto.id, {
-            stock: nuevoStock
-        });
-
-        if (resultado.success) {
-            return { success: true, producto: { ...producto, stock: nuevoStock } };
-        }
-
-        return { success: false, message: 'Error al actualizar stock' };
     }
 
     generarArchivoAlmacen() {

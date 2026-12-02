@@ -2,12 +2,14 @@
 // Ahora soporta sincronización con la API de MP para obtener el terminal ID real.
 
 import { StorageManager } from './storage.js';
+import { sinDuplicar } from './util.js';
 
 export class TerminalesManager {
     constructor() {
         this.terminales  = [];
         this.unsubscribe = null;
         this._auditoria  = null;
+        this._enCurso    = new Set();
     }
 
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
@@ -65,17 +67,19 @@ export class TerminalesManager {
             fechaCreacion: new Date().toISOString()
         };
 
-        const resultado = await StorageManager.add('terminales', nueva);
+        return sinDuplicar(this._enCurso, `crear:${nueva.terminalId}`, async () => {
+            const resultado = await StorageManager.add('terminales', nueva);
 
-        if (resultado.success) {
-            this._auditoria?.registrar('TERMINAL_CREAR', {
-                nombre:     nueva.nombre,
-                terminalId: nueva.terminalId
-            });
-            return { success: true, message: 'Terminal registrada correctamente', id: resultado.id };
-        }
+            if (resultado.success) {
+                this._auditoria?.registrar('TERMINAL_CREAR', {
+                    nombre:     nueva.nombre,
+                    terminalId: nueva.terminalId
+                });
+                return { success: true, message: 'Terminal registrada correctamente', id: resultado.id };
+            }
 
-        return { success: false, message: 'Error al registrar la terminal' };
+            return { success: false, message: 'Error al registrar la terminal' };
+        });
     }
 
     async actualizar(id, datos) {
@@ -86,6 +90,9 @@ export class TerminalesManager {
 
         if (nombre !== undefined && !nombre.trim()) {
             return { success: false, message: 'El nombre no puede estar vacío' };
+        }
+        if (terminalId !== undefined && !String(terminalId).trim()) {
+            return { success: false, message: 'El Terminal ID no puede estar vacío' };
         }
 
         // Validar que el nuevo terminalId no esté en uso por otra terminal
@@ -147,13 +154,8 @@ export class TerminalesManager {
      * @returns {Array} Terminales de MP: [{ id, operating_mode, store_id, ... }]
      */
     async obtenerTerminalesDeMP(mpManager) {
-        try {
-            const terminalesMP = await mpManager.obtenerTerminalesMP();
-            return terminalesMP;
-        } catch (err) {
-            console.error('[Terminales] Error al obtener terminales de MP:', err);
-            return [];
-        }
+        // El error llega a la vista: una falla no debe verse como "no hay terminales"
+        return mpManager.obtenerTerminalesMP();
     }
 
     /**

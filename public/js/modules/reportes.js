@@ -1,6 +1,7 @@
 // reportes.js - Módulo optimizado para generación de reportes
 
 import { filtrarPorPeriodo, tituloPeriodo } from './fechasUtil.js';
+import { fechaLocalDesdeISO, redondearMoneda, redondearCantidad } from './util.js';
 
 export class ReportesManager {
     constructor(ventasManager, pedidosManager = null) {
@@ -73,20 +74,21 @@ export class ReportesManager {
     }
 
     generarReporteFechaEspecifica(fecha) {
-        const ventasFiltradas = this.ventasManager.obtenerVentasPorFecha(new Date(fecha));
+        const dia = fechaLocalDesdeISO(fecha);
+        const ventasFiltradas = this.ventasManager.obtenerVentasPorFecha(dia);
         return this.crearReporte(
-            `Ventas del ${new Date(fecha).toLocaleDateString()}`,
+            `Ventas del ${dia.toLocaleDateString()}`,
             ventasFiltradas
         );
     }
 
     generarReporteRango(fechaInicio, fechaFin) {
-        const ventasFiltradas = this.ventasManager.obtenerVentasPorRango(
-            new Date(fechaInicio),
-            new Date(fechaFin)
-        );
+        const inicio = fechaLocalDesdeISO(fechaInicio);
+        const final  = fechaLocalDesdeISO(fechaFin);
+        final.setHours(23, 59, 59, 999); // el último día se incluye completo
+        const ventasFiltradas = this.ventasManager.obtenerVentasPorRango(inicio, final);
         return this.crearReporte(
-            `Ventas del ${new Date(fechaInicio).toLocaleDateString()} al ${new Date(fechaFin).toLocaleDateString()}`,
+            `Ventas del ${inicio.toLocaleDateString()} al ${final.toLocaleDateString()}`,
             ventasFiltradas
         );
     }
@@ -113,7 +115,7 @@ export class ReportesManager {
     // ─── CÁLCULOS FINANCIEROS ─────────────────────────────────────────────
 
     calcularTotal(ventas) {
-        return ventas.reduce((sum, v) => sum + v.total, 0);
+        return redondearMoneda(ventas.reduce((sum, v) => sum + v.total, 0));
     }
 
     /**
@@ -126,7 +128,7 @@ export class ReportesManager {
      * Para productos normales: precioCompra × cantidad (sin cambios).
      */
     calcularCostos(ventas) {
-        return ventas.reduce((sum, v) => {
+        return redondearMoneda(ventas.reduce((sum, v) => {
             const costoVenta = v.items.reduce((itemSum, item) => {
                 if (item.esGranel) {
                     const costo = (item.costoGranel != null)
@@ -137,25 +139,30 @@ export class ReportesManager {
                 return itemSum + ((item.producto.precioCompra || 0) * item.cantidad);
             }, 0);
             return sum + costoVenta;
-        }, 0);
+        }, 0));
     }
 
     calcularGanancia(ventas) {
-        return this.calcularTotal(ventas) - this.calcularCostos(ventas);
+        return redondearMoneda(this.calcularTotal(ventas) - this.calcularCostos(ventas));
     }
 
     /**
      * Desglose de ganancia por producto.
      * Para granel acumula gramos en cantidadVendida y usa costoGranel proporcional.
+     * `unidad` dice en qué está cantidadVendida; `cantidadComparable` (kg o
+     * unidades) sirve para ordenar sin comparar gramos contra piezas.
+     * Se agrupa por clave + nombre: una clave reutilizada por otro producto no
+     * mezcla sus ventas.
      */
     obtenerGananciaPorProducto(ventas) {
         const productos = {};
 
         ventas.forEach(venta => {
             venta.items.forEach(item => {
-                const clave = item.producto.clave;
-                if (!productos[clave]) {
-                    productos[clave] = {
+                const { clave } = item.producto;
+                const grupo = `${clave}|${item.producto.nombre}|${item.esGranel ? 'g' : 'u'}`;
+                if (!productos[grupo]) {
+                    productos[grupo] = {
                         clave,
                         nombre:          item.producto.nombre,
                         cantidadVendida: 0,
@@ -166,21 +173,29 @@ export class ReportesManager {
                     };
                 }
 
+                const fila = productos[grupo];
                 if (item.esGranel) {
-                    productos[clave].cantidadVendida += item.gramos || 0;
+                    fila.cantidadVendida += item.gramos || 0;
                     const costo = (item.costoGranel != null)
                         ? item.costoGranel
                         : (item.producto.precioCompra || 0) * ((item.gramos || 0) / 1000);
-                    productos[clave].totalCostos += costo;
+                    fila.totalCostos += costo;
                 } else {
-                    productos[clave].cantidadVendida += item.cantidad;
-                    productos[clave].totalCostos += (item.producto.precioCompra || 0) * item.cantidad;
+                    fila.cantidadVendida += item.cantidad;
+                    fila.totalCostos += (item.producto.precioCompra || 0) * item.cantidad;
                 }
 
-                productos[clave].totalVentas += item.subtotal;
-                productos[clave].ganancia =
-                    productos[clave].totalVentas - productos[clave].totalCostos;
+                fila.totalVentas += item.subtotal;
             });
+        });
+
+        Object.values(productos).forEach(fila => {
+            fila.unidad             = fila.esGranel ? 'g' : 'unidades';
+            fila.cantidadComparable = redondearCantidad(
+                fila.esGranel ? fila.cantidadVendida / 1000 : fila.cantidadVendida);
+            fila.totalVentas = redondearMoneda(fila.totalVentas);
+            fila.totalCostos = redondearMoneda(fila.totalCostos);
+            fila.ganancia    = redondearMoneda(fila.totalVentas - fila.totalCostos);
         });
 
         return Object.values(productos);
@@ -189,8 +204,8 @@ export class ReportesManager {
     ordenarProductosPorVentas(ventas, orden = 'mayor') {
         const productos  = this.obtenerGananciaPorProducto(ventas);
         const comparador = orden === 'mayor'
-            ? (a, b) => b.cantidadVendida - a.cantidadVendida
-            : (a, b) => a.cantidadVendida - b.cantidadVendida;
+            ? (a, b) => b.cantidadComparable - a.cantidadComparable
+            : (a, b) => a.cantidadComparable - b.cantidadComparable;
         return productos.sort(comparador);
     }
 
@@ -245,20 +260,20 @@ export class ReportesManager {
         const salidasCambio    = ventas.reduce((sum, v) =>
             sum + (v.metodoPago === 'efectivo' ? (v.cambio || 0) : 0), 0);
         const salidasProveedor = compras.reduce((sum, p) => sum + p.total, 0);
-        const salidas = salidasCambio + salidasProveedor;
+        const salidas = redondearMoneda(salidasCambio + salidasProveedor);
 
         // Para contexto: ganancia neta (margen contable) del mismo periodo.
         const totalVentas  = this.calcularTotal(ventas);
         const costoVentas   = this.calcularCostos(ventas);
-        const gananciaNeta  = totalVentas - costoVentas;
+        const gananciaNeta  = redondearMoneda(totalVentas - costoVentas);
 
         return {
             titulo:  `Entradas y Salidas — ${tituloPeriodo(tipo, parametros)}`,
-            entradas,
-            salidasProveedor,
-            salidasCambio,
+            entradas:         redondearMoneda(entradas),
+            salidasProveedor: redondearMoneda(salidasProveedor),
+            salidasCambio:    redondearMoneda(salidasCambio),
             salidas,
-            neto: entradas - salidas,
+            neto: redondearMoneda(entradas - salidas),
             totalVentas,
             gananciaNeta,
             cantidadVentas:  ventas.length,

@@ -14,8 +14,18 @@ import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
 import { MercadoPagoManager }  from './modules/mercadopago.js';
 import { PedidosManager }      from './modules/pedidos.js';
+import { escaparHTML as esc, aFechaISOLocal, redondearMoneda, leerNumero } from './modules/util.js';
 
-const MP_IS_TEST_MODE = true; // Cambiar a false en producción
+// El simulador de pagos aprueba cobros SIN cobrar nada: solo existe cuando la
+// app se sirve desde la propia computadora (desarrollo).
+const MP_IS_TEST_MODE = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+const SECCIONES = ['dashboard', 'productos', 'ventas', 'proveedores', 'reportes', 'configuracion'];
+
+const NOMBRES_COLECCION = {
+    productos: 'Productos', ventas: 'Ventas', proveedores: 'Proveedores', pedidos: 'Pedidos',
+    visitasProveedor: 'Historial de visitas', terminales: 'Terminales'
+};
 
 class TiendaApp {
     constructor() {
@@ -41,8 +51,20 @@ class TiendaApp {
         this.productoSeleccionado = null;
         this.datosInicializados   = false;
 
-        this._pagoTarjetaActivo    = false;
-        this._terminalSeleccionada = null;
+        // Cobro con tarjeta en curso (null = ninguno). Se conserva hasta que el
+        // cobro se descarta con certeza o la venta queda guardada.
+        this._cobro = null;
+
+        this._cargandoDatos        = false;
+        this._solicitandoPerfil    = false;
+        this._cancelarNIP          = null;
+        this._coleccionesSinSync   = new Set();
+
+        // Copias tomadas al ABRIR un formulario de edición: permiten detectar si
+        // el registro cambió mientras tanto.
+        this._productoEnEdicion  = null;
+        this._proveedorEnEdicion = null;
+        this._itemsPedidoAlAbrir = null;
 
         // ── Detalle de proveedor (catálogo / listas frecuentes / historiales) ──
         this._proveedorDetalleActual = null;
@@ -61,6 +83,7 @@ class TiendaApp {
 
     init() {
         window.appInstance = this;
+        this.ventasManager.setProductosManager(this.productosManager);
         this.renderizarMenu();
         this.inicializarEventListeners();
         this.inicializarModales();
@@ -73,10 +96,39 @@ class TiendaApp {
         this.inicializarDetalleProveedor();
         this.inicializarPedidos();
         this.inicializarRecepcionPedido();
+        this._inicializarAniosReporte();
+
+        // Recargar con un cobro en curso haría olvidar la order de la terminal
+        window.addEventListener('beforeunload', (e) => {
+            if (this._cobro) { e.preventDefault(); e.returnValue = ''; }
+        });
 
         setTimeout(() => {
             this.configuracionManager.inicializar(this.auditoriaManager);
         }, 500);
+
+        // Firebase puede confirmar la sesión ANTES de que exista la app
+        if (window.seleccionPerfilPendiente) {
+            window.seleccionPerfilPendiente = false;
+            this.cargarPantallaPerfil();
+        }
+    }
+
+    _inicializarAniosReporte() {
+        const anio = String(new Date().getFullYear());
+        ['añoMesEspecifico', 'añoEspecifico'].forEach(id => {
+            const input = document.getElementById(id);
+            if (input) input.value = anio;
+        });
+    }
+
+    /** Lo llama StorageManager cuando una escucha en tiempo real falla */
+    notificarErrorSincronizacion(coleccion) {
+        if (!window.currentUser || this._coleccionesSinSync.has(coleccion)) return;
+        this._coleccionesSinSync.add(coleccion);
+        this.uiManager.alerta(
+            `⚠️ Se perdió la sincronización de "${NOMBRES_COLECCION[coleccion] || coleccion}". ` +
+            'Lo que ves puede estar desactualizado. Revisa tu conexión y recarga la página.');
     }
 
     // ============================================================
@@ -132,8 +184,20 @@ class TiendaApp {
     // ============================================================
     // AUTENTICACIÓN / CARGA DE DATOS
     // ============================================================
+    _detenerEscuchas() {
+        this.productosManager.detenerEscucha();
+        this.ventasManager.detenerEscucha();
+        this.proveedoresManager.detenerEscucha();
+        this.proveedoresManager.detenerEscuchaVisitas();
+        this.terminalesManager.detenerEscucha();
+        this.pedidosManager.detenerEscucha();
+        this.adminPanelManager?.desactivar();
+    }
+
     async onUserAuthenticated() {
-        if (this.datosInicializados) return;
+        if (this.datosInicializados || this._cargandoDatos) return;
+        this._cargandoDatos = true;
+        this._coleccionesSinSync.clear();
 
         try {
             this.uiManager.mostrarCargando();
@@ -156,13 +220,7 @@ class TiendaApp {
             // perfil dejaba una suscripción en tiempo real "huérfana" activa
             // y abría otra encima, acumulando listeners duplicados (más
             // lecturas de Firestore de las necesarias y renders repetidos).
-            this.productosManager.detenerEscucha();
-            this.ventasManager.detenerEscucha();
-            this.proveedoresManager.detenerEscucha();
-            this.proveedoresManager.detenerEscuchaVisitas();
-            this.terminalesManager.detenerEscucha();
-            this.pedidosManager.detenerEscucha();
-            this.adminPanelManager?.desactivar();
+            this._detenerEscuchas();
 
             this.adminPanelManager = new AdminPanelManager(
                 this.auditoriaManager,
@@ -197,6 +255,10 @@ class TiendaApp {
             this.proveedoresManager.iniciarEscucha(() => {
                 this.actualizarVistaProveedores();
                 this.actualizarDashboard();
+                if (this._proveedorDetalleActual) {
+                    this._refrescarCatalogoDetalle();
+                    this._refrescarListasFrecuentesDetalle();
+                }
             });
             this.ventasManager.iniciarEscucha(() => {
                 this.actualizarDashboard();
@@ -223,9 +285,17 @@ class TiendaApp {
             this.actualizarInfoUsuarioEnConfiguracion();
             this.datosInicializados = true;
             this.uiManager.ocultarCargando();
+            // Cada perfil entra en la primera sección que SÍ puede usar
+            this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
         } catch (error) {
+            // No se opera con datos a medias: se vuelve a la pantalla de perfiles
             console.error('Error al inicializar datos:', error);
-            this.uiManager.alerta('Error al cargar los datos. Por favor recarga la página.');
+            this._detenerEscuchas();
+            this.usuariosManager.cerrarSesionPerfil();
+            this.uiManager.alerta('No se pudieron cargar los datos. Revisa tu conexión y vuelve a elegir tu perfil.');
+            window.mostrarSeleccionPerfil();
+        } finally {
+            this._cargandoDatos = false;
         }
     }
 
@@ -241,6 +311,8 @@ class TiendaApp {
     }
 
     cerrarModalNIP() {
+        // Cerrar por el fondo también debe retirar el listener de teclado
+        if (this._cancelarNIP) { this._cancelarNIP(); return; }
         const modal = document.getElementById('modalNIP');
         if (modal) { modal.classList.add('hidden'); modal.style.display = 'none'; }
     }
@@ -294,6 +366,7 @@ class TiendaApp {
     // NIP — SELECCIONAR PERFIL
     // ============================================================
     async solicitarNIP(perfilId) {
+        this._cancelarNIP?.();
         return new Promise((resolve) => {
             const perfil = this.usuariosManager.obtenerPorId(perfilId);
             if (!perfil) { this.uiManager.alerta('Perfil no encontrado'); resolve(false); return; }
@@ -321,7 +394,10 @@ class TiendaApp {
                         modal.style.display = 'none';
                         resolve(true);
                     } else {
-                        errorElement.textContent = '❌ NIP incorrecto';
+                        const espera = this.usuariosManager.segundosBloqueo(perfilId);
+                        errorElement.textContent = espera > 0
+                            ? `⏳ Demasiados intentos. Espera ${espera} s.`
+                            : '❌ NIP incorrecto';
                         nipActual = '';
                         actualizarDisplay();
                         const content = modal.querySelector('.nip-modal-content');
@@ -366,7 +442,12 @@ class TiendaApp {
             const originalResolve = resolve;
             resolve = (value) => {
                 document.removeEventListener('keydown', handleKeyPress);
+                this._cancelarNIP = null;
                 originalResolve(value);
+            };
+            this._cancelarNIP = () => {
+                modal.classList.add('hidden'); modal.style.display = 'none';
+                resolve(false);
             };
 
             modal.classList.remove('hidden');
@@ -383,9 +464,21 @@ class TiendaApp {
         // desde la selección de perfil, sin esperar al NIP. No bloquea la lista.
         this.configuracionManager.cargarColoresDesdeFirestore();
 
-        await this.usuariosManager.inicializar();
-        const perfiles   = this.usuariosManager.obtenerTodos();
         const contenedor = document.getElementById('profilesList');
+        try {
+            await this.usuariosManager.inicializar();
+        } catch (error) {
+            console.error('Error al cargar perfiles:', error);
+            contenedor.innerHTML = `
+                <div class="empty-state grid-full">
+                    <p>No se pudieron cargar los perfiles. Revisa tu conexión.</p>
+                    <button type="button" class="btn btn-primary" id="btnReintentarPerfiles">Reintentar</button>
+                </div>`;
+            document.getElementById('btnReintentarPerfiles')
+                ?.addEventListener('click', () => this.cargarPantallaPerfil());
+            return;
+        }
+        const perfiles = this.usuariosManager.obtenerTodos();
 
         const emailElement = document.getElementById('profileUserEmail');
         if (emailElement && window.currentUser) emailElement.textContent = window.currentUser.email;
@@ -400,9 +493,9 @@ class TiendaApp {
             const clase    = perfil.rol === 'administrador' ? 'admin' : 'employee';
             const rolTexto = perfil.rol === 'administrador' ? 'Administrador' : 'Empleado';
             return `
-                <div class="profile-card-item ${clase}" data-id="${perfil.id}">
+                <div class="profile-card-item ${clase}" data-id="${esc(perfil.id)}">
                     <span class="profile-card-icon">${icono}</span>
-                    <div class="profile-card-name">${perfil.nombre}</div>
+                    <div class="profile-card-name">${esc(perfil.nombre)}</div>
                     <div class="profile-card-role">${rolTexto}</div>
                 </div>
             `;
@@ -417,7 +510,14 @@ class TiendaApp {
         const perfil = this.usuariosManager.obtenerPorId(perfilId);
         if (!perfil) { this.uiManager.alerta('Perfil no encontrado'); return; }
 
-        const nipValido = await this.solicitarNIP(perfilId);
+        if (this._solicitandoPerfil) return;
+        this._solicitandoPerfil = true;
+        let nipValido = false;
+        try {
+            nipValido = await this.solicitarNIP(perfilId);
+        } finally {
+            this._solicitandoPerfil = false;
+        }
         if (!nipValido) return;
 
         this.usuariosManager.establecerUsuarioActual(perfil);
@@ -425,8 +525,7 @@ class TiendaApp {
 
         if (this.datosInicializados) {
             this.datosInicializados = false;
-            this.ventasManager.ventaActual = [];
-            this.uiManager.mostrarSeccion('dashboard');
+            this.ventasManager.vaciarCarrito();
         }
 
         window.mostrarApp();
@@ -448,7 +547,6 @@ class TiendaApp {
             { id: 'modalEditarProveedor', cerrarId: 'cerrarModalEditarProveedor' },
             { id: 'modalSiguienteVisita', cerrarId: 'cerrarModalSiguienteVisita' },
             { id: 'modalTerminal',        cerrarId: 'cerrarModalTerminal' },
-            { id: 'modalCobrarTarjeta',   cerrarId: 'cerrarModalCobrarTarjeta' },
             { id: 'modalDetalleProveedor', cerrarId: 'cerrarModalDetalleProveedor' },
             { id: 'modalPedidoCatalogo',   cerrarId: 'cerrarModalPedidoCatalogo' },
             { id: 'modalRecepcionPedido',  cerrarId: 'cerrarModalRecepcionPedido' }
@@ -482,21 +580,23 @@ class TiendaApp {
         this.uiManager.renderizarMenu(menuContainer);
         menuContainer.addEventListener('click', (e) => {
             const menuItem = e.target.closest('.menu-item');
-            if (menuItem) {
-                const seccion = menuItem.dataset.section;
-                this.uiManager.mostrarSeccion(seccion);
-                if (seccion === 'dashboard')      this.actualizarDashboard();
-                if (seccion === 'reportes')       this.mostrarOpcionesReporte();
-                if (seccion === 'administracion') this._activarAdminPanel();
-                else                               this.adminPanelManager?.desactivar();
-                if (seccion === 'configuracion')  this._actualizarVistaTerminales();
-                if (seccion === 'proveedores')    this.actualizarVistaPedidos();
-            }
+            if (menuItem) this._navegarA(menuItem.dataset.section);
         });
         document.getElementById('statsGrid').addEventListener('click', (e) => {
             const statCard = e.target.closest('.stat-card');
             if (statCard?.dataset.section) this.uiManager.mostrarSeccion(statCard.dataset.section);
         });
+    }
+
+    _navegarA(seccion) {
+        this.uiManager.mostrarSeccion(seccion);
+        if (this.uiManager.currentSection !== seccion) return; // sin permiso
+        if (seccion === 'dashboard')      this.actualizarDashboard();
+        if (seccion === 'reportes')       this.mostrarOpcionesReporte();
+        if (seccion === 'administracion') this._activarAdminPanel();
+        else                               this.adminPanelManager?.desactivar();
+        if (seccion === 'configuracion')  this._actualizarVistaTerminales();
+        if (seccion === 'proveedores')    this.actualizarVistaPedidos();
     }
 
     async _activarAdminPanel() {
@@ -592,6 +692,7 @@ class TiendaApp {
             esGranel
         };
         const resultado = await this.productosManager.agregar(producto);
+        if (resultado.enProceso) return;
         if (resultado.success) {
             this.uiManager.mostrarMensaje('mensajeProductos', `✓ ${resultado.message}`, 'success');
             this.uiManager.limpiarFormulario(document.getElementById('formProducto'));
@@ -615,6 +716,7 @@ class TiendaApp {
         }
         const producto = this.productosManager.obtenerPorId(id);
         if (!producto) return;
+        this._productoEnEdicion = { ...producto };
         document.getElementById('editProductoId').value   = producto.id;
         document.getElementById('editClave').value        = producto.clave;
         document.getElementById('editNombre').value       = producto.nombre;
@@ -640,10 +742,12 @@ class TiendaApp {
             stock:        document.getElementById('editStock').value,
             esGranel
         };
-        const resultado = await this.productosManager.actualizar(productoId, datos);
+        const original  = this._productoEnEdicion?.id === productoId ? this._productoEnEdicion : null;
+        const resultado = await this.productosManager.actualizar(productoId, datos, original);
+        if (resultado.enProceso) return;
         if (resultado.success) {
             this.cerrarModal('modalEditarProducto');
-            this.uiManager.alerta('Producto actualizado exitosamente. Los cambios de nombre/precio se reflejan automáticamente en Catálogos, Listas Frecuentes y Pedidos.');
+            this.uiManager.alerta('Producto actualizado exitosamente. Los Catálogos y Listas Frecuentes muestran el nombre y precio nuevos; los pedidos ya creados conservan los que tenían.');
         } else {
             this.uiManager.alerta(resultado.message);
         }
@@ -655,7 +759,8 @@ class TiendaApp {
             return;
         }
         if (this.uiManager.confirmar('¿Eliminar este producto?')) {
-            await this.productosManager.eliminar(id);
+            const resultado = await this.productosManager.eliminar(id);
+            if (!resultado.success && !resultado.enProceso) this.uiManager.alerta(resultado.message);
         }
     }
 
@@ -663,7 +768,7 @@ class TiendaApp {
         const busqueda = document.getElementById('buscarProducto').value;
         const ordenar  = document.getElementById('ordenarStock').value;
         let productos  = this.productosManager.buscar(busqueda);
-        productos      = ordenar ? this.productosManager.ordenar(ordenar) : productos;
+        productos      = ordenar ? this.productosManager.ordenar(ordenar, productos) : productos;
         const tbody    = document.querySelector('#tablaProductos tbody');
         this.uiManager.renderizarTablaProductos(productos, tbody);
     }
@@ -765,8 +870,17 @@ class TiendaApp {
         if (productos.length === 1) {
             this.productoSeleccionado = productos[0];
             this.mostrarInfoProductoVenta();
+        } else {
+            // No dejar seleccionado un producto que ya no corresponde a lo escrito
+            this._limpiarSeleccionVenta();
         }
         this.uiManager.actualizarSelectProductos(productos, document.getElementById('selectProductoVenta'));
+    }
+
+    _limpiarSeleccionVenta() {
+        this.productoSeleccionado = null;
+        document.getElementById('infoProductoVenta').innerHTML = '';
+        this._ocultarGranel();
     }
 
     seleccionarProductoPorNombre() {
@@ -798,10 +912,10 @@ class TiendaApp {
 
         contenedor.innerHTML = `
             <div class="info-panel is-success">
-                <strong>${producto.nombre}</strong>
+                <strong>${esc(producto.nombre)}</strong>
                 ${producto.esGranel ? '<span class="badge badge-primary">⚖ Granel</span>' : ''}
                 <br>
-                <small>Precio: ${precioTexto} | Stock disponible: ${stockTexto}</small>
+                <small>Precio: ${precioTexto} | Stock disponible: ${esc(stockTexto)}</small>
             </div>
         `;
 
@@ -834,46 +948,61 @@ class TiendaApp {
     agregarAVenta() {
         if (!this.productoSeleccionado) { this.uiManager.alerta('Seleccione un producto'); return; }
 
-        if (this.productoSeleccionado.esGranel) {
+        // Usar los datos vigentes: el precio o el stock pudieron cambiar desde la selección
+        const idElegido = this.productoSeleccionado.id;
+        const producto  = idElegido ? this.productosManager.obtenerPorId(idElegido) : this.productoSeleccionado;
+        if (!producto) {
+            this.uiManager.alerta('Ese producto ya no existe en Productos');
+            this._limpiarSeleccionVenta();
+            return;
+        }
+        let resultado;
+
+        if (producto.esGranel) {
             const gramosInput = parseFloat(document.getElementById('granelGramos').value) || 0;
             const precioInput = parseFloat(document.getElementById('granelPrecio').value) || 0;
 
-            if (gramosInput <= 0 && precioInput <= 0) {
-                this.uiManager.alerta('Ingrese los gramos o el precio a cobrar');
+            if (gramosInput < 0 || precioInput < 0 || (gramosInput === 0 && precioInput === 0)) {
+                this.uiManager.alerta('Ingrese los gramos o el precio a cobrar (mayores a 0)');
                 return;
             }
 
-            const precioKilo   = this.productoSeleccionado.precioVenta;
+            const precioKilo   = producto.precioVenta;
             const gramos       = gramosInput > 0 ? gramosInput : (precioInput / precioKilo) * 1000;
             const precio       = precioInput > 0 ? precioInput : (gramos / 1000) * precioKilo;
-            const kgEnCarrito  = this.ventasManager.obtenerStockEnCarrito(this.productoSeleccionado.clave) / 1000;
-            const kgDisponible = this.productoSeleccionado.stock - kgEnCarrito;
+            const kgEnCarrito  = this.ventasManager.obtenerStockEnCarrito(producto.clave) / 1000;
+            const kgDisponible = producto.stock - kgEnCarrito;
 
-            if (gramos / 1000 > kgDisponible) {
+            if (gramos / 1000 > kgDisponible + 1e-9) {
                 this.uiManager.alerta(`Stock insuficiente. Solo quedan ${(kgDisponible * 1000).toFixed(0)} g disponibles.`);
                 return;
             }
-            this.ventasManager.agregarItemGranel(this.productoSeleccionado, gramos, precio);
+            resultado = this.ventasManager.agregarItemGranel(producto, gramos, precio);
 
         } else {
-            const cantidad        = parseInt(document.getElementById('cantidadVenta').value) || 1;
-            const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(this.productoSeleccionado.clave);
-            const stockDisponible = this.productoSeleccionado.stock - stockEnCarrito;
+            const texto    = document.getElementById('cantidadVenta').value.trim();
+            const cantidad = texto === '' ? 1 : leerNumero(texto);
+            if (!Number.isInteger(cantidad) || cantidad <= 0) {
+                this.uiManager.alerta('La cantidad debe ser un número entero mayor a 0');
+                return;
+            }
+            const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(producto.clave);
+            const stockDisponible = producto.stock - stockEnCarrito;
 
             if (cantidad > stockDisponible) {
                 this.uiManager.alerta(`Stock insuficiente. Solo quedan ${stockDisponible} unidades disponibles.`);
                 return;
             }
-            this.ventasManager.agregarItemVenta(this.productoSeleccionado, cantidad);
+            resultado = this.ventasManager.agregarItemVenta(producto, cantidad);
         }
+
+        if (!resultado.success) { this.uiManager.alerta(resultado.message); return; }
 
         document.getElementById('cantidadVenta').value         = '';
         document.getElementById('buscarClaveVenta').value      = '';
         document.getElementById('buscarNombreVenta').value     = '';
         document.getElementById('selectProductoVenta').value   = '';
-        document.getElementById('infoProductoVenta').innerHTML = '';
-        this.productoSeleccionado = null;
-        this._ocultarGranel();
+        this._limpiarSeleccionVenta();
         this.actualizarVistaVentaActual();
         setTimeout(() => { document.getElementById('buscarClaveVenta')?.focus(); }, 50);
     }
@@ -887,44 +1016,44 @@ class TiendaApp {
         this.calcularCambio();
     }
 
+    _aplicarCambioCarrito(resultado) {
+        if (!resultado.success) this.uiManager.alerta(resultado.message);
+        this.actualizarVistaVentaActual();
+    }
+
     aumentarCantidadCarrito(index) {
         const item = this.ventasManager.obtenerVentaActual()[index];
         if (!item) return;
+        const vigente         = (item.producto.id && this.productosManager.obtenerPorId(item.producto.id)) || item.producto;
         const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(item.producto.clave);
-        const stockDisponible = item.producto.stock - (stockEnCarrito - item.cantidad);
+        const stockDisponible = vigente.stock - (stockEnCarrito - item.cantidad);
         if (item.cantidad >= stockDisponible) {
             this.uiManager.alerta(`Stock insuficiente. Máximo disponible: ${stockDisponible}`);
             return;
         }
-        this.ventasManager.modificarCantidadItem(index, 1);
-        this.actualizarVistaVentaActual();
+        this._aplicarCambioCarrito(this.ventasManager.modificarCantidadItem(index, 1));
     }
 
     disminuirCantidadCarrito(index) {
         const item = this.ventasManager.obtenerVentaActual()[index];
         if (!item) return;
         if (item.cantidad <= 1) {
-            if (this.uiManager.confirmar('¿Eliminar este producto del carrito?')) {
-                this.ventasManager.quitarItemVenta(index);
-                this.actualizarVistaVentaActual();
-            }
+            this.eliminarDelCarrito(index);
             return;
         }
-        this.ventasManager.modificarCantidadItem(index, -1);
-        this.actualizarVistaVentaActual();
+        this._aplicarCambioCarrito(this.ventasManager.modificarCantidadItem(index, -1));
     }
 
     eliminarDelCarrito(index) {
         if (this.uiManager.confirmar('¿Eliminar este producto del carrito?')) {
-            this.ventasManager.quitarItemVenta(index);
-            this.actualizarVistaVentaActual();
+            this._aplicarCambioCarrito(this.ventasManager.quitarItemVenta(index));
         }
     }
 
     calcularCambio() {
         const total       = this.ventasManager.calcularTotal();
-        const pago        = parseFloat(document.getElementById('pagoCliente').value) || 0;
-        const cambio      = pago - total;
+        const pago        = redondearMoneda(parseFloat(document.getElementById('pagoCliente').value) || 0);
+        const cambio      = redondearMoneda(pago - total);
         const cambioInput = document.getElementById('cambioVenta');
         const suficiente = pago >= total && total > 0;
         const falta      = !suficiente && pago > 0;
@@ -940,49 +1069,82 @@ class TiendaApp {
         this.calcularCambio();
     }
 
+    _bloquearBotonesCobro(bloquear) {
+        ['btnFinalizarVenta', 'btnCobrarTarjeta'].forEach(id => {
+            const btn = document.getElementById(id);
+            if (btn) btn.disabled = bloquear;
+        });
+    }
+
+    /**
+     * Registra la venta. ventasManager guarda venta, stock y número de ticket en
+     * una sola operación; aquí solo se validan datos y se informa el resultado.
+     */
     async finalizarVenta(opcionesPago = {}) {
         const items = this.ventasManager.obtenerVentaActual();
-        if (items.length === 0) { this.uiManager.alerta('No hay productos en la venta'); return; }
+        if (items.length === 0) {
+            this.uiManager.alerta('No hay productos en la venta');
+            return { success: false };
+        }
 
         const total      = this.ventasManager.calcularTotal();
         const metodoPago = opcionesPago.metodoPago || 'efectivo';
 
         if (metodoPago === 'efectivo') {
-            const pago = parseFloat(document.getElementById('pagoCliente').value) || 0;
-            if (pago < total) { this.uiManager.alerta('El pago es insuficiente'); return; }
-            opcionesPago.pago   = pago;
-            opcionesPago.cambio = pago - total;
+            if (this._cobro) {
+                this.uiManager.alerta('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cobrar en efectivo.');
+                return { success: false };
+            }
+            const pago = redondearMoneda(parseFloat(document.getElementById('pagoCliente').value) || 0);
+            if (pago < total) {
+                this.uiManager.alerta('El pago es insuficiente');
+                return { success: false };
+            }
+            opcionesPago = { ...opcionesPago, pago };
         }
 
-        // NOTA: pago/cambio ahora quedan persistidos dentro del propio
-        // documento de venta (ver ventas.js) — resultado.venta ya trae
-        // esos valores correctos, no hace falta reasignarlos aquí.
-        const resultado = await this.ventasManager.finalizarVenta(opcionesPago);
-        if (!resultado.success) { this.uiManager.alerta(resultado.message); return; }
-
-        for (const item of resultado.venta.items) {
-            const cantidadReducir = item.esGranel ? item.gramos : item.cantidad;
-            await this.productosManager.reducirStock(item.producto.clave, cantidadReducir);
+        this._bloquearBotonesCobro(true);
+        let resultado;
+        try {
+            resultado = await this.ventasManager.finalizarVenta(opcionesPago);
+        } finally {
+            this._bloquearBotonesCobro(false);
+        }
+        if (!resultado.success) {
+            if (!resultado.enProceso) this.uiManager.alerta(resultado.message);
+            return resultado;
         }
 
-        const usuarioNombre  = resultado.venta.usuario?.nombre || 'Sistema';
-        const metodoPagoText = metodoPago === 'tarjeta'
-            ? `Tarjeta MP — ${opcionesPago.infoTarjeta?.terminalNombre || 'terminal'}`
-            : 'Efectivo';
-
-        this.uiManager.alerta(
-            `✅ Venta realizada exitosamente.\nAtendido por: ${usuarioNombre}\nMétodo: ${metodoPagoText}\nTotal: $${total.toFixed(2)}`
-            + (metodoPago === 'efectivo' ? `\nPago: $${resultado.venta.pago.toFixed(2)}\nCambio: $${resultado.venta.cambio.toFixed(2)}` : '')
-        );
-
-        if (this.uiManager.confirmar('¿Descargar ticket de venta?')) {
-            this.ventasManager.descargarTicket(resultado.venta, resultado.venta.numeroTicket);
+        // La venta ya está guardada: se cierra el cobro con tarjeta si lo había
+        if (metodoPago === 'tarjeta') {
+            this._finalizarCobro();
+            this.cerrarModal('modalCobrarTarjeta');
         }
-
         document.getElementById('pagoCliente').value = '';
         document.getElementById('cambioVenta').value = '';
         this.actualizarVistaVentaActual();
+
+        const venta          = resultado.venta;
+        const usuarioNombre  = venta.usuario?.nombre || 'Sistema';
+        const metodoPagoText = metodoPago === 'tarjeta'
+            ? `Tarjeta MP — ${venta.infoTarjeta?.terminalNombre || 'terminal'}`
+            : 'Efectivo';
+        const avisoInventario = venta.incidencias?.length
+            ? `\n\n⚠️ La venta quedó registrada porque la tarjeta ya se cobró, pero revisa el inventario:\n- ${venta.incidencias.join('\n- ')}`
+            : '';
+
+        this.uiManager.alerta(
+            `✅ Venta realizada exitosamente.\nTicket #${venta.numeroTicket}\nAtendido por: ${usuarioNombre}\nMétodo: ${metodoPagoText}\nTotal: $${venta.total.toFixed(2)}`
+            + (metodoPago === 'efectivo' ? `\nPago: $${venta.pago.toFixed(2)}\nCambio: $${venta.cambio.toFixed(2)}` : '')
+            + avisoInventario
+        );
+
+        if (this.uiManager.confirmar('¿Descargar ticket de venta?')) {
+            this.ventasManager.descargarTicket(venta, venta.numeroTicket);
+        }
+
         setTimeout(() => { document.getElementById('buscarClaveVenta')?.focus(); }, 50);
+        return resultado;
     }
 
     // ============================================================
@@ -990,6 +1152,9 @@ class TiendaApp {
     // ============================================================
 
     abrirModalCobrarTarjeta() {
+        // Cobro en curso: volver a mostrarlo, sin olvidar su order
+        if (this._cobro) { this.abrirModal('modalCobrarTarjeta'); return; }
+
         const items = this.ventasManager.obtenerVentaActual();
         if (items.length === 0) {
             this.uiManager.alerta('Agrega productos a la venta antes de cobrar con tarjeta');
@@ -1007,8 +1172,6 @@ class TiendaApp {
         if (!contenedor) return;
 
         this.mercadoPagoManager.limpiarOrderActual();
-        this._pagoTarjetaActivo    = false;
-        this._terminalSeleccionada = null;
 
         const testBadge = MP_IS_TEST_MODE
             ? '<span class="mp-test-badge">🧪 Modo prueba</span>'
@@ -1028,10 +1191,10 @@ class TiendaApp {
                     <select id="mpSelectTerminal" class="mp-terminal-select">
                         <option value="">-- Elige una terminal --</option>
                         ${terminales.map(t => `
-                            <option value="${t.id}"
-                                    data-terminal-id="${t.terminalId}"
-                                    data-nombre="${t.nombre}">
-                                ${t.nombre} (${t.terminalId})
+                            <option value="${esc(t.id)}"
+                                    data-terminal-id="${esc(t.terminalId)}"
+                                    data-nombre="${esc(t.nombre)}">
+                                ${esc(t.nombre)} (${esc(t.terminalId)})
                             </option>
                         `).join('')}
                     </select>
@@ -1093,7 +1256,7 @@ class TiendaApp {
         `;
 
         document.getElementById('btnMPEnviar')?.addEventListener('click',       () => this._enviarCobroATerminal());
-        document.getElementById('btnMPCancelarPaso1')?.addEventListener('click', () => this.cerrarModal('modalCobrarTarjeta'));
+        document.getElementById('btnMPCancelarPaso1')?.addEventListener('click', () => this._cancelarCobroTarjeta());
         document.getElementById('btnMPCancelarIntent')?.addEventListener('click', () => this._cancelarCobroTarjeta());
         document.getElementById('btnMPConfirmar')?.addEventListener('click',     () => this._confirmarPagoTarjeta());
 
@@ -1106,7 +1269,23 @@ class TiendaApp {
         this.abrirModal('modalCobrarTarjeta');
     }
 
+    /** Olvida el cobro. Llamar SOLO cuando ya no puede cobrar o la venta se guardó */
+    _finalizarCobro() {
+        this.mercadoPagoManager.limpiarOrderActual();
+        this.ventasManager.bloquearPorCobro(false);
+        this._cobro = null;
+    }
+
+    _volverAPaso1(mensaje) {
+        this._finalizarCobro();
+        document.getElementById('mpPaso2')?.classList.add('hidden');
+        document.getElementById('mpPaso1')?.classList.remove('hidden');
+        this.uiManager.alerta(mensaje);
+    }
+
     async _enviarCobroATerminal() {
+        if (this._cobro) return; // doble clic
+
         const select    = document.getElementById('mpSelectTerminal');
         const option    = select?.selectedOptions[0];
         const firestoreId = select?.value;
@@ -1118,10 +1297,24 @@ class TiendaApp {
             return;
         }
 
-        this._terminalSeleccionada = { id: firestoreId, terminalId, nombre };
+        const items = this.ventasManager.obtenerVentaActual();
+        if (items.length === 0) { this.uiManager.alerta('No hay productos en la venta'); return; }
 
-        const total       = this.ventasManager.calcularTotal();
-        const items       = this.ventasManager.obtenerVentaActual();
+        // Desde aquí el carrito no puede cambiar: es lo que se va a cobrar
+        const cobro = {
+            terminal: { id: firestoreId, terminalId, nombre },
+            total:    this.ventasManager.calcularTotal(),
+            orderId:  null,
+            creando:  true,
+            cancelarSolicitado: false,
+            cancelando: false,
+            pagado:     false,
+            simulado:   false,
+            registrando: false
+        };
+        this._cobro = cobro;
+        this.ventasManager.bloquearPorCobro(true);
+
         const descripcion = items.length === 1
             ? items[0].producto.nombre
             : `Venta de ${items.length} productos`;
@@ -1135,16 +1328,27 @@ class TiendaApp {
 
         this._actualizarEstadoMP('created');
 
-        const resultado = await this.mercadoPagoManager.crearOrder(terminalId, total, descripcion);
-
-        if (!resultado.success) {
-            document.getElementById('mpPaso2').classList.add('hidden');
-            document.getElementById('mpPaso1').classList.remove('hidden');
-            this.uiManager.alerta(`❌ No se pudo crear la order:\n${resultado.mensaje}`);
+        // Comprobar existencias ANTES de cobrar al cliente
+        const disponibilidad = await this.ventasManager.verificarDisponibilidad();
+        if (!disponibilidad.success) {
+            this._volverAPaso1(`❌ ${disponibilidad.message}\nNo se envió ningún cobro.`);
+            return;
+        }
+        if (cobro.cancelarSolicitado) {
+            this._finalizarCobro();
+            this.cerrarModal('modalCobrarTarjeta');
             return;
         }
 
-        this._pagoTarjetaActivo = true;
+        const resultado = await this.mercadoPagoManager.crearOrder(terminalId, cobro.total, descripcion);
+
+        if (!resultado.success) {
+            this._volverAPaso1(`❌ No se pudo crear la order:\n${resultado.mensaje}\n\nAntes de reintentar, confirma que la terminal no muestre un cobro pendiente.`);
+            return;
+        }
+
+        cobro.orderId = resultado.orderId;
+        cobro.creando = false;
 
         const orderBadge = document.getElementById('mpOrderIdBadge');
         if (orderBadge) {
@@ -1160,13 +1364,16 @@ class TiendaApp {
             terminal: nombre,
             terminalId,
             orderId:  resultado.orderId,
-            monto:    `$${total.toFixed(2)}`
+            monto:    `$${cobro.total.toFixed(2)}`
         });
 
         this.mercadoPagoManager.setOnEstadoCambia((estado) => {
             this._actualizarEstadoMP(estado);
         });
         this.mercadoPagoManager.iniciarPolling(resultado.orderId);
+
+        // El usuario pidió cancelar mientras la order se estaba creando
+        if (cobro.cancelarSolicitado) await this._cancelarCobroTarjeta();
     }
 
     _actualizarEstadoMP(estado) {
@@ -1206,9 +1413,12 @@ class TiendaApp {
         }
 
         if (btnCancel) {
-            if (['processed', 'canceled', 'expired', 'failed'].includes(estado)) {
+            if (estado === 'processed') {
                 btnCancel.disabled    = true;
-                btnCancel.textContent = estado === 'processed' ? '✅ Pago exitoso' : '❌ Finalizado';
+                btnCancel.textContent = '✅ Pago exitoso';
+            } else if (['canceled', 'expired', 'failed'].includes(estado)) {
+                btnCancel.disabled    = false;
+                btnCancel.textContent = 'Cerrar';
             }
         }
 
@@ -1218,9 +1428,8 @@ class TiendaApp {
     }
 
     _simularEstado(estado) {
-        this.mercadoPagoManager.detenerPolling();
-        const order = this.mercadoPagoManager.obtenerOrderActual();
-        if (order) order.status = estado;
+        if (!MP_IS_TEST_MODE || !this._cobro?.orderId) return;
+        this.mercadoPagoManager.marcarSimulado(estado);
         this._actualizarEstadoMP(estado);
 
         if (estado === 'failed' || estado === 'canceled' || estado === 'expired') {
@@ -1228,66 +1437,112 @@ class TiendaApp {
                        : estado === 'expired'  ? 'PAGO_TARJETA_EXPIRADO'
                        : 'PAGO_TARJETA_FALLIDO';
             this.auditoriaManager.registrar(tipo, {
-                terminal: this._terminalSeleccionada?.nombre || '-',
+                terminal: this._cobro.terminal.nombre || '-',
                 motivo:   `Simulado: ${estado}`
             });
         }
     }
 
+    /**
+     * Cierra la ventana de cobro. Solo la cierra si es seguro que la terminal ya
+     * no puede cobrar; si no, la conserva para no cobrar dos veces ni perder
+     * un pago.
+     */
     async _cancelarCobroTarjeta() {
-        if (!this._pagoTarjetaActivo) {
-            this.cerrarModal('modalCobrarTarjeta');
+        const cobro = this._cobro;
+        if (!cobro) { this.cerrarModal('modalCobrarTarjeta'); return; }
+        if (cobro.registrando || cobro.cancelando) return;
+
+        if (cobro.pagado) {
+            this.uiManager.alerta('⚠️ El pago ya fue aprobado. Pulsa el botón para registrar la venta; no la cobres otra vez.');
+            return;
+        }
+        if (cobro.creando) {
+            cobro.cancelarSolicitado = true;
+            const sub = document.getElementById('mpEstadoSub');
+            if (sub) sub.textContent = 'Se cancelará en cuanto la order termine de crearse…';
             return;
         }
 
         const order = this.mercadoPagoManager.obtenerOrderActual();
+        const yaInactiva = ['canceled', 'expired', 'failed'].includes(order?.status);
 
-        if (order?.id) {
-            const resultado = await this.mercadoPagoManager.cancelarOrder(order.id);
-
-            this.auditoriaManager.registrar('PAGO_TARJETA_CANCELADO', {
-                terminal: this._terminalSeleccionada?.nombre || '-',
-                orderId:  order.id,
-                monto:    `$${order.monto?.toFixed(2) || '0.00'}`
-            });
+        if (!yaInactiva) {
+            cobro.cancelando = true;
+            const resultado = await this.mercadoPagoManager.cancelarOrder(cobro.orderId);
+            cobro.cancelando = false;
 
             if (!resultado.success) {
+                if (resultado.pagada) {
+                    cobro.pagado = true;
+                    this._actualizarEstadoMP('processed');
+                }
                 this.uiManager.alerta(`ℹ️ ${resultado.mensaje}`);
+                return;
             }
+
+            this.auditoriaManager.registrar('PAGO_TARJETA_CANCELADO', {
+                terminal: cobro.terminal.nombre || '-',
+                orderId:  cobro.orderId,
+                monto:    `$${cobro.total.toFixed(2)}`
+            });
         }
 
-        this.mercadoPagoManager.limpiarOrderActual();
-        this._pagoTarjetaActivo    = false;
-        this._terminalSeleccionada = null;
+        this._finalizarCobro();
         this.cerrarModal('modalCobrarTarjeta');
     }
 
     async _confirmarPagoTarjeta() {
-        if (!this._terminalSeleccionada) return;
+        const cobro = this._cobro;
+        if (!cobro?.orderId || cobro.registrando) return;
+        cobro.registrando = true;
 
-        const total = this.ventasManager.calcularTotal();
-        const order = this.mercadoPagoManager.obtenerOrderActual();
+        const boton = document.getElementById('btnMPConfirmar');
+        if (boton) boton.disabled = true;
+        const permitirReintento = () => {
+            cobro.registrando = false;
+            if (boton) boton.disabled = false;
+        };
 
-        this.auditoriaManager.registrar('PAGO_TARJETA_CONFIRMADO', {
-            terminal: this._terminalSeleccionada.nombre,
-            orderId:  order?.id || '-',
-            monto:    `$${total.toFixed(2)}`
-        });
+        if (!cobro.pagado) {
+            // Se vuelve a preguntar a Mercado Pago: la pantalla no es prueba de pago
+            const verificacion = await this.mercadoPagoManager.verificarPagoAprobado(
+                cobro.orderId, { permitirSimulado: MP_IS_TEST_MODE });
+            if (!verificacion.aprobado) {
+                permitirReintento();
+                this.uiManager.alerta(`❌ ${verificacion.mensaje || 'El pago no está aprobado.'}`);
+                return;
+            }
+            cobro.pagado   = true;
+            cobro.simulado = !!verificacion.simulado;
+            this.auditoriaManager.registrar('PAGO_TARJETA_CONFIRMADO', {
+                terminal: cobro.terminal.nombre,
+                orderId:  cobro.orderId,
+                monto:    `$${cobro.total.toFixed(2)}`,
+                ...(cobro.simulado && { simulado: 'Sí (prueba local)' })
+            });
+        }
 
-        this.mercadoPagoManager.limpiarOrderActual();
-        this._pagoTarjetaActivo = false;
-        this.cerrarModal('modalCobrarTarjeta');
-
-        await this.finalizarVenta({
+        // La order se conserva hasta que la venta quede guardada
+        const resultado = await this.finalizarVenta({
             metodoPago: 'tarjeta',
+            cobroConfirmado: true,
             infoTarjeta: {
-                terminalNombre: this._terminalSeleccionada.nombre,
-                terminalId:     this._terminalSeleccionada.terminalId,
-                orderId:        order?.id || ''
+                terminalNombre: cobro.terminal.nombre,
+                terminalId:     cobro.terminal.terminalId,
+                orderId:        cobro.orderId,
+                montoCobrado:   cobro.total,
+                ...(cobro.simulado && { simulado: true })
             }
         });
 
-        this._terminalSeleccionada = null;
+        if (!resultado.success) {
+            permitirReintento();
+            if (boton) {
+                boton.textContent = '🔁 Reintentar registrar la venta';
+                boton.classList.remove('hidden');
+            }
+        }
     }
 
     // ============================================================
@@ -1323,7 +1578,7 @@ class TiendaApp {
     establecerFechasMinimas() {
         const hoy      = new Date();
         const fechaHoy = `${hoy.getFullYear()}-${String(hoy.getMonth()+1).padStart(2,'0')}-${String(hoy.getDate()).padStart(2,'0')}`;
-        ['fechaVisita','editFechaVisita','siguienteVisitaFecha'].forEach(id => {
+        ['fechaVisita','siguienteVisitaFecha'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.setAttribute('min', fechaHoy);
         });
@@ -1367,6 +1622,7 @@ class TiendaApp {
         }
 
         const resultado = await this.proveedoresManager.agregar(proveedor);
+        if (resultado.enProceso) return;
         if (resultado.success) {
             this.uiManager.alerta(resultado.message);
             document.getElementById('formProveedor').reset();
@@ -1387,27 +1643,33 @@ class TiendaApp {
     async marcarVisita(id) {
         const proveedor = this.proveedoresManager.obtenerPorId(id);
         if (!proveedor) { this.uiManager.alerta('Error: Proveedor no encontrado'); return; }
-        if (this.uiManager.confirmar(`¿Marcar visita de "${proveedor.nombre}" como realizada?`)) {
-            const resultado = await this.proveedoresManager.marcarVisitaRealizada(id);
-            if (resultado.success) {
-                if (proveedor.tipoReparto === 'constante' && proveedor.diasReparto?.length > 0) {
-                    await this.proveedoresManager.programarSiguienteVisita(id, null);
-                    this.uiManager.alerta('Visita marcada. Próxima visita programada automáticamente.');
-                } else {
-                    document.getElementById('siguienteVisitaId').value = id;
-                    const manana = new Date();
-                    manana.setDate(manana.getDate() + 1);
-                    document.getElementById('siguienteVisitaFecha').value = manana.toISOString().split('T')[0];
-                    this.abrirModal('modalSiguienteVisita');
-                }
-            }
+        const fechaVista = proveedor.fechaVisita;
+        if (!this.uiManager.confirmar(`¿Marcar visita de "${proveedor.nombre}" como realizada?`)) return;
+
+        const resultado = await this.proveedoresManager.marcarVisitaRealizada(id, fechaVista);
+        if (!resultado.success) {
+            if (!resultado.enProceso) this.uiManager.alerta(resultado.message);
+            return;
         }
+        if (resultado.proximaFecha) {
+            // Reparto constante: la siguiente ya quedó programada en la misma operación
+            this.uiManager.alerta(`Visita marcada. Próxima visita programada automáticamente: ${resultado.proximaFecha}`);
+            return;
+        }
+        document.getElementById('siguienteVisitaId').value = id;
+        const manana = new Date();
+        manana.setDate(manana.getDate() + 1);
+        document.getElementById('siguienteVisitaFecha').value = aFechaISOLocal(manana);
+        this.abrirModal('modalSiguienteVisita');
     }
 
     async confirmarSiguienteVisita() {
         const proveedorId = document.getElementById('siguienteVisitaId').value;
         const nuevaFecha  = document.getElementById('siguienteVisitaFecha').value;
-        if (nuevaFecha) await this.proveedoresManager.programarSiguienteVisita(proveedorId, nuevaFecha);
+        if (nuevaFecha) {
+            const resultado = await this.proveedoresManager.programarSiguienteVisita(proveedorId, nuevaFecha);
+            if (!resultado.success) { this.uiManager.alerta(resultado.message); return; }
+        }
         this.cerrarModal('modalSiguienteVisita');
     }
 
@@ -1419,6 +1681,7 @@ class TiendaApp {
         const proveedor = this.proveedoresManager.obtenerPorId(id);
         if (!proveedor) { this.uiManager.alerta('Error: Proveedor no encontrado'); return; }
 
+        this._proveedorEnEdicion = { ...proveedor, diasReparto: [...(proveedor.diasReparto || [])] };
         document.getElementById('editProveedorId').value          = proveedor.id;
         document.getElementById('editTipoRepartoProveedor').value = proveedor.tipoReparto;
         document.getElementById('editNombreProveedor').value      = proveedor.nombre;
@@ -1435,7 +1698,12 @@ class TiendaApp {
         } else {
             document.getElementById('editGrupoFechaManual').classList.remove('hidden');
             document.getElementById('editGrupoDiasConstantes').classList.add('hidden');
-            document.getElementById('editFechaVisita').value = proveedor.fechaVisita || '';
+            const campoFecha = document.getElementById('editFechaVisita');
+            const hoy        = aFechaISOLocal(new Date());
+            const actual     = proveedor.fechaVisita || '';
+            // Permite conservar una fecha atrasada; una fecha NUEVA la valida el módulo
+            campoFecha.setAttribute('min', actual && actual < hoy ? actual : hoy);
+            campoFecha.value = actual;
         }
         this.abrirModal('modalEditarProveedor');
     }
@@ -1457,7 +1725,9 @@ class TiendaApp {
         } else {
             datos.fechaVisita = document.getElementById('editFechaVisita').value;
         }
-        const resultado = await this.proveedoresManager.actualizar(proveedorId, datos);
+        const original  = this._proveedorEnEdicion?.id === proveedorId ? this._proveedorEnEdicion : null;
+        const resultado = await this.proveedoresManager.actualizar(proveedorId, datos, original);
+        if (resultado.enProceso) return;
         if (resultado.success) {
             this.cerrarModal('modalEditarProveedor');
             this.uiManager.alerta('Proveedor actualizado exitosamente');
@@ -1472,7 +1742,8 @@ class TiendaApp {
             return;
         }
         if (this.uiManager.confirmar('¿Eliminar este proveedor?')) {
-            await this.proveedoresManager.eliminar(id);
+            const resultado = await this.proveedoresManager.eliminar(id);
+            if (!resultado.success && !resultado.enProceso) this.uiManager.alerta(resultado.message);
         }
     }
 
@@ -1501,8 +1772,8 @@ class TiendaApp {
         document.getElementById('tablaCatalogoProveedor')?.addEventListener('click', (e) => {
             const btn = e.target.closest('button');
             if (!btn) return;
-            const { accion, clave } = btn.dataset;
-            if (accion === 'quitar-producto-catalogo') this._quitarProductoDelCatalogo(clave);
+            const { accion, clave, productoId } = btn.dataset;
+            if (accion === 'quitar-producto-catalogo') this._quitarProductoDelCatalogo(clave, productoId || null);
         });
 
         document.getElementById('btnCrearPedidoDesdeDetalle')?.addEventListener('click', () => {
@@ -1564,38 +1835,38 @@ class TiendaApp {
         if (!select) return;
         const productos = this.productosManager.obtenerTodos();
         select.innerHTML = '<option value="">-- Seleccione un producto --</option>' +
-            productos.map(p => `<option value="${p.clave}">${p.nombre} (Clave: ${p.clave})</option>`).join('');
+            productos.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)} (Clave: ${esc(p.clave)})</option>`).join('');
     }
 
-    /** Resuelve el catálogo crudo (solo claves) del proveedor contra Productos EN VIVO */
+    /**
+     * Resuelve una referencia guardada contra Productos EN VIVO. productoId es
+     * el de la referencia guardada: identifica la entrada que se edita o quita.
+     */
+    _resolverReferencia(ref) {
+        const producto = this.productosManager.obtenerPorReferencia(ref);
+        return {
+            productoId:     ref.productoId || null,
+            idVigente:      producto?.id || null,
+            productoClave:  producto ? producto.clave : ref.productoClave,
+            productoNombre: producto ? producto.nombre : `Producto #${ref.productoClave}`,
+            precioCompra:   producto ? producto.precioCompra : 0,
+            esGranel:       !!producto?.esGranel,
+            existe:         !!producto
+        };
+    }
+
+    /** Resuelve el catálogo del proveedor contra Productos EN VIVO */
     _resolverCatalogo(proveedorId) {
-        const claves = this.proveedoresManager.obtenerProductosAsociados(proveedorId);
-        return claves.map(c => {
-            const producto = this.productosManager.obtenerPorClave(c.productoClave);
-            return {
-                productoClave:  c.productoClave,
-                productoNombre: producto ? producto.nombre : `Producto #${c.productoClave}`,
-                precioCompra:   producto ? producto.precioCompra : 0,
-                existe:         !!producto
-            };
-        });
+        return this.proveedoresManager.obtenerProductosAsociados(proveedorId)
+            .map(ref => this._resolverReferencia(ref));
     }
 
     /** Resuelve TODAS las listas frecuentes del proveedor contra Productos EN VIVO */
     _resolverListasFrecuentes(proveedorId) {
-        const listas = this.proveedoresManager.obtenerListasFrecuentes(proveedorId);
-        return listas.map(lista => ({
+        return this.proveedoresManager.obtenerListasFrecuentes(proveedorId).map(lista => ({
             id:     lista.id,
             nombre: lista.nombre,
-            items:  lista.items.map(i => {
-                const producto = this.productosManager.obtenerPorClave(i.productoClave);
-                return {
-                    productoClave:  i.productoClave,
-                    productoNombre: producto ? producto.nombre : `Producto #${i.productoClave}`,
-                    cantidad:       i.cantidad,
-                    existe:         !!producto
-                };
-            })
+            items:  lista.items.map(i => ({ ...this._resolverReferencia(i), cantidad: i.cantidad }))
         }));
     }
 
@@ -1630,12 +1901,14 @@ class TiendaApp {
     async _agregarProductoAlCatalogo() {
         if (!this._proveedorDetalleActual) return;
 
-        const clave    = document.getElementById('catalogoProductoSelect').value;
-        const producto = this.productosManager.obtenerPorClave(clave);
+        const productoId = document.getElementById('catalogoProductoSelect').value;
+        const producto   = this.productosManager.obtenerPorId(productoId);
 
         if (!producto) { this.uiManager.alerta('Selecciona un producto válido'); return; }
 
-        const resultado = await this.proveedoresManager.agregarProductoAsociado(this._proveedorDetalleActual.id, producto.clave);
+        const resultado = await this.proveedoresManager.agregarProductoAsociado(
+            this._proveedorDetalleActual.id, producto.clave, producto.id);
+        if (resultado.enProceso) return;
 
         if (resultado.success) {
             document.getElementById('formCatalogoProducto').reset();
@@ -1646,11 +1919,13 @@ class TiendaApp {
         }
     }
 
-    async _quitarProductoDelCatalogo(clave) {
+    async _quitarProductoDelCatalogo(clave, productoId = null) {
         if (!this._proveedorDetalleActual) return;
         if (!this.uiManager.confirmar('¿Quitar este producto del catálogo del proveedor?')) return;
 
-        const resultado = await this.proveedoresManager.eliminarProductoAsociado(this._proveedorDetalleActual.id, clave);
+        const resultado = await this.proveedoresManager.eliminarProductoAsociado(
+            this._proveedorDetalleActual.id, clave, productoId);
+        if (resultado.enProceso) return;
 
         if (resultado.success) {
             this._refrescarCatalogoDetalle();
@@ -1662,6 +1937,10 @@ class TiendaApp {
 
     async _eliminarListaFrecuenteDetalle(listaId) {
         if (!this._proveedorDetalleActual) return;
+        if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
+            this.uiManager.alerta('❌ No tienes permiso para gestionar listas frecuentes');
+            return;
+        }
         if (!this.uiManager.confirmar('¿Eliminar esta lista frecuente?')) return;
 
         const resultado = await this.proveedoresManager.eliminarListaFrecuente(this._proveedorDetalleActual.id, listaId);
@@ -1758,7 +2037,10 @@ class TiendaApp {
         const select = document.getElementById('pedidoCatalogoProveedor');
         const proveedores = this.proveedoresManager.obtenerTodos();
         select.innerHTML = '<option value="">-- Selecciona un proveedor --</option>' +
-            proveedores.map(p => `<option value="${p.id}">${p.nombre}</option>`).join('');
+            proveedores.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
+
+        const pedidoAEditar = modo === 'editar' ? this.pedidosManager.obtenerPorId(pedidoId) : null;
+        this._itemsPedidoAlAbrir = pedidoAEditar ? pedidoAEditar.items.map(i => ({ ...i })) : null;
 
         // En "editar" y "frecuente" el proveedor queda fijo
         select.disabled = (modo !== 'nuevo');
@@ -1781,23 +2063,43 @@ class TiendaApp {
             return;
         }
 
-        const catalogoResuelto = this._resolverCatalogo(proveedorId);
-
-        let cantidadesPorClave = {};
+        let lineas = [];
         if (this._modoPedidoModal === 'editar' && this._pedidoEditandoId) {
-            const pedido = this.pedidosManager.obtenerPorId(this._pedidoEditandoId);
-            if (pedido) pedido.items.forEach(i => { cantidadesPorClave[i.productoClave] = i.cantidad; });
+            lineas = this._itemsPedidoAlAbrir || [];
         } else if (this._modoPedidoModal === 'frecuente' && this._listaFrecuenteEditandoId) {
-            const lista = this.proveedoresManager.obtenerListaFrecuentePorId(proveedorId, this._listaFrecuenteEditandoId);
-            (lista?.items || []).forEach(i => { cantidadesPorClave[i.productoClave] = i.cantidad; });
+            lineas = this.proveedoresManager
+                .obtenerListaFrecuentePorId(proveedorId, this._listaFrecuenteEditandoId)?.items || [];
         }
 
-        const itemsConCantidad = catalogoResuelto.map(item => ({
-            ...item,
-            cantidadInicial: cantidadesPorClave[item.productoClave] || 0
-        }));
+        // Cada línea guardada se asigna a su producto del catálogo (por id si lo tiene)
+        const llave = ref => this.productosManager.obtenerPorReferencia(ref)?.id
+            || ref.productoId || `clave:${ref.productoClave}`;
+        const pendientes = new Map(lineas.map(l => [llave(l), l]));
 
-        this.uiManager.renderizarSelectorPedidoDesdeCatalogo(itemsConCantidad, contenedor);
+        const items = this._resolverCatalogo(proveedorId).map(item => {
+            const k     = item.idVigente || item.productoId || `clave:${item.productoClave}`;
+            const linea = pendientes.get(k);
+            pendientes.delete(k);
+            return { ...item, productoId: item.idVigente, cantidadInicial: linea?.cantidad || 0 };
+        });
+
+        // Al EDITAR un pedido no se pierden las líneas que ya no están en el catálogo
+        if (this._modoPedidoModal === 'editar') {
+            for (const linea of pendientes.values()) {
+                const producto = this.productosManager.obtenerPorReferencia(linea);
+                items.push({
+                    productoId:      linea.productoId || producto?.id || null,
+                    productoClave:   linea.productoClave,
+                    productoNombre:  linea.productoNombre,
+                    precioCompra:    Number(linea.precioCompra) || 0,
+                    esGranel:        !!producto?.esGranel,
+                    existe:          true,
+                    cantidadInicial: linea.cantidad
+                });
+            }
+        }
+
+        this.uiManager.renderizarSelectorPedidoDesdeCatalogo(items, contenedor);
     }
 
     async _confirmarModalPedidoCatalogo() {
@@ -1809,6 +2111,7 @@ class TiendaApp {
 
         const inputs = document.querySelectorAll('#pedidoCatalogoContenedor .input-cantidad-catalogo');
         const itemsCatalogo = Array.from(inputs).map(input => ({
+            productoId:     input.dataset.idCatalogo || null,
             productoClave:  input.dataset.claveCatalogo,
             productoNombre: input.dataset.nombreCatalogo,
             precioCompra:   input.dataset.precioCatalogo,
@@ -1816,19 +2119,28 @@ class TiendaApp {
         }));
 
         let resultado;
+        const boton = document.getElementById('btnCrearPedidoCatalogo');
+        if (boton) boton.disabled = true;
 
+        try {
         if (this._modoPedidoModal === 'nuevo') {
             resultado = await this.pedidosManager.crearPedidoDesdeCatalogo(proveedor, itemsCatalogo);
         } else if (this._modoPedidoModal === 'editar') {
-            resultado = await this.pedidosManager.actualizarItemsPedido(this._pedidoEditandoId, itemsCatalogo);
+            resultado = await this.pedidosManager.actualizarItemsPedido(
+                this._pedidoEditandoId, itemsCatalogo, this._itemsPedidoAlAbrir);
         } else if (this._modoPedidoModal === 'frecuente') {
             const nombre = document.getElementById('pedidoCatalogoNombreLista')?.value || '';
-            const itemsLista = itemsCatalogo.map(i => ({ productoClave: i.productoClave, cantidad: i.cantidad }));
+            const itemsLista = itemsCatalogo.map(i => (
+                { productoId: i.productoId, productoClave: i.productoClave, cantidad: i.cantidad }));
             resultado = this._listaFrecuenteEditandoId
                 ? await this.proveedoresManager.actualizarListaFrecuente(proveedorId, this._listaFrecuenteEditandoId, { nombre, items: itemsLista })
                 : await this.proveedoresManager.crearListaFrecuente(proveedorId, nombre, itemsLista);
         }
+        } finally {
+            if (boton) boton.disabled = false;
+        }
 
+        if (resultado.enProceso) return;
         if (resultado.success) {
             this.cerrarModal('modalPedidoCatalogo');
             const mensajes = {
@@ -1860,6 +2172,10 @@ class TiendaApp {
     }
 
     async _guardarPedidoComoFrecuente(id) {
+        if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
+            this.uiManager.alerta('❌ No tienes permiso para gestionar listas frecuentes');
+            return;
+        }
         const pedido = this.pedidosManager.obtenerPorId(id);
         if (!pedido) return;
 
@@ -1867,7 +2183,8 @@ class TiendaApp {
         const nombre = this.uiManager.prompt('Nombre para esta lista frecuente:', nombreSugerido);
         if (!nombre) return;
 
-        const items = pedido.items.map(i => ({ productoClave: i.productoClave, cantidad: i.cantidad }));
+        const items = pedido.items.map(i => (
+            { productoId: i.productoId || null, productoClave: i.productoClave, cantidad: i.cantidad }));
         const resultado = await this.proveedoresManager.crearListaFrecuente(pedido.proveedorId, nombre, items);
 
         if (resultado.success) {
@@ -1886,6 +2203,7 @@ class TiendaApp {
         }
         if (!this.uiManager.confirmar('¿Eliminar este pedido?')) return;
         const resultado = await this.pedidosManager.eliminarPedido(id);
+        if (resultado.enProceso) return;
         if (!resultado.success) this.uiManager.alerta(resultado.message);
         else this.actualizarVistaPedidos();
     }
@@ -1903,8 +2221,9 @@ class TiendaApp {
         if (!lista) { this.uiManager.alerta('Esta lista frecuente ya no existe'); return; }
 
         const itemsCatalogo = lista.items.map(li => {
-            const producto = this.productosManager.obtenerPorClave(li.productoClave);
+            const producto = this.productosManager.obtenerPorReferencia(li);
             return producto ? {
+                productoId:     producto.id,
                 productoClave:  producto.clave,
                 productoNombre: producto.nombre,
                 precioCompra:   producto.precioCompra,
@@ -1917,9 +2236,14 @@ class TiendaApp {
             return;
         }
 
-        if (!this.uiManager.confirmar(`¿Crear un nuevo pedido a "${proveedor.nombre}" con la lista "${lista.nombre}" (${itemsCatalogo.length} producto(s))?`)) return;
+        const omitidos = lista.items.length - itemsCatalogo.length;
+        const aviso    = omitidos > 0
+            ? `\n\n⚠️ ${omitidos} producto(s) de la lista ya no existen y NO se incluirán.`
+            : '';
+        if (!this.uiManager.confirmar(`¿Crear un nuevo pedido a "${proveedor.nombre}" con la lista "${lista.nombre}" (${itemsCatalogo.length} producto(s))?${aviso}`)) return;
 
         const resultado = await this.pedidosManager.crearPedidoDesdeCatalogo(proveedor, itemsCatalogo);
+        if (resultado.enProceso) return;
         if (resultado.success) {
             this.uiManager.alerta('✅ Pedido creado desde la lista frecuente');
             this.actualizarVistaPedidos();
@@ -1955,7 +2279,8 @@ class TiendaApp {
 
         document.getElementById('recepcionPedidoProveedor').textContent = pedido.proveedorNombre;
         const contenedor = document.getElementById('recepcionPedidoContenedor');
-        this.uiManager.renderizarChecklistRecepcion(pedido, contenedor);
+        this.uiManager.renderizarChecklistRecepcion(pedido, contenedor,
+            item => !!this.productosManager.obtenerPorReferencia(item)?.esGranel);
 
         this.abrirModal('modalRecepcionPedido');
     }
@@ -1969,6 +2294,7 @@ class TiendaApp {
             const inputPrecio   = fila.querySelector('.input-precio-recibido');
             const chkRecibido   = fila.querySelector('.chk-item-recibido');
             return {
+                productoId:     inputCantidad.dataset.productoId || null,
                 productoClave:  inputCantidad.dataset.clave,
                 productoNombre: inputCantidad.dataset.nombre,
                 cantidad:       inputCantidad.value,
@@ -1977,7 +2303,15 @@ class TiendaApp {
             };
         });
 
-        const resultado = await this.pedidosManager.completarPedido(this._pedidoRecepcionId, itemsRecibidos);
+        const boton = document.getElementById('btnConfirmarRecepcionPedido');
+        if (boton) boton.disabled = true;
+        let resultado;
+        try {
+            resultado = await this.pedidosManager.completarPedido(this._pedidoRecepcionId, itemsRecibidos);
+        } finally {
+            if (boton) boton.disabled = false;
+        }
+        if (resultado.enProceso) return;
 
         if (resultado.success) {
             this.cerrarModal('modalRecepcionPedido');
@@ -2010,7 +2344,8 @@ class TiendaApp {
     /** Si el usuario está viendo Reportes, lo refresca solo cuando cambian ventas o pedidos */
     _refrescarReporteSiVisible() {
         if (this.uiManager.currentSection === 'reportes' && this.datosInicializados) {
-            this.generarReporte();
+            // Refresco automático: nunca interrumpe con avisos
+            this.generarReporte({ silencioso: true });
         }
     }
 
@@ -2051,7 +2386,7 @@ class TiendaApp {
         const valorActual = select.value;
         const proveedores = this.proveedoresManager.obtenerTodos();
         select.innerHTML = '<option value="">Todos los proveedores</option>' +
-            proveedores.map(p => `<option value="${p.id}">${p.nombre}</option>`).join('');
+            proveedores.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
         if (valorActual && proveedores.some(p => p.id === valorActual)) select.value = valorActual;
     }
 
@@ -2071,27 +2406,40 @@ class TiendaApp {
         return parametros;
     }
 
-    generarReporte() {
+    _avisarReporte(mensaje, silencioso) {
+        if (!silencioso) this.uiManager.alerta(mensaje);
+    }
+
+    /** Periodo elegido, o null si faltan datos o el rango está invertido */
+    _periodoValido(tipo, parametros, silencioso) {
+        let falta = '';
+        if (tipo === 'fecha' && !parametros.fecha) falta = 'Seleccione una fecha';
+        else if (tipo === 'rango' && (!parametros.fechaInicio || !parametros.fechaFin)) falta = 'Seleccione ambas fechas';
+        else if (tipo === 'rango' && parametros.fechaInicio > parametros.fechaFin) falta = 'La fecha inicial no puede ser posterior a la final';
+        if (falta) this._avisarReporte(falta, silencioso);
+        return !falta;
+    }
+
+    generarReporte({ silencioso = false } = {}) {
         const tipoDato = document.getElementById('tipoDatoReporte')?.value || 'ventas';
 
-        if (tipoDato === 'compras') { this._generarReporteCompras(); return; }
+        if (tipoDato === 'compras') { this._generarReporteCompras(silencioso); return; }
 
         // No estamos en Compras: si quedó el botón de exportar de una vista anterior, se quita.
         document.getElementById('btnExportarReporteCompras')?.remove();
 
-        if (tipoDato === 'flujo') { this._generarReporteFlujo(); return; }
+        if (tipoDato === 'flujo') { this._generarReporteFlujo(silencioso); return; }
 
         if (!this.usuariosManager.tienePermiso('reportes_generar') &&
             !this.usuariosManager.tienePermiso('reportes_ventas')) {
-            this.uiManager.alerta('❌ No tienes permisos para ver reportes');
+            this._avisarReporte('❌ No tienes permisos para ver reportes', silencioso);
             return;
         }
 
         const tipo       = document.getElementById('tipoReporte').value;
         const parametros = this._leerParametrosPeriodo(tipo);
 
-        if (tipo === 'fecha' && !parametros.fecha) { this.uiManager.alerta('Seleccione una fecha'); return; }
-        if (tipo === 'rango' && (!parametros.fechaInicio || !parametros.fechaFin)) { this.uiManager.alerta('Seleccione ambas fechas'); return; }
+        if (!this._periodoValido(tipo, parametros, silencioso)) return;
 
         const reporte = this.reportesManager.generarReporte(tipo, parametros);
         if (!reporte) return;
@@ -2108,17 +2456,16 @@ class TiendaApp {
         this.inicializarEventListenersReporte(reporte, todasVentas);
     }
 
-    _generarReporteCompras() {
+    _generarReporteCompras(silencioso = false) {
         if (!this.usuariosManager.tienePermiso('pedidos_reportes')) {
-            this.uiManager.alerta('❌ No tienes permiso para ver reportes de compras');
+            this._avisarReporte('❌ No tienes permiso para ver reportes de compras', silencioso);
             return;
         }
 
         const tipo       = document.getElementById('tipoReporte').value;
         const parametros = this._leerParametrosPeriodo(tipo);
 
-        if (tipo === 'fecha' && !parametros.fecha) { this.uiManager.alerta('Seleccione una fecha'); return; }
-        if (tipo === 'rango' && (!parametros.fechaInicio || !parametros.fechaFin)) { this.uiManager.alerta('Seleccione ambas fechas'); return; }
+        if (!this._periodoValido(tipo, parametros, silencioso)) return;
 
         const proveedorId = document.getElementById('proveedorReporteSelect')?.value || null;
         const reporte      = this.pedidosManager.generarReporteCompras(tipo, parametros, proveedorId || null);
@@ -2139,17 +2486,16 @@ class TiendaApp {
         this._insertarBotonExportarReporte(contenedor, () => this.pedidosManager.descargarReporteCompras(reporte));
     }
 
-    _generarReporteFlujo() {
+    _generarReporteFlujo(silencioso = false) {
         if (!this.usuariosManager.tienePermiso('reportes_generar')) {
-            this.uiManager.alerta('❌ No tienes permiso para ver este reporte');
+            this._avisarReporte('❌ No tienes permiso para ver este reporte', silencioso);
             return;
         }
 
         const tipo       = document.getElementById('tipoReporte').value;
         const parametros = this._leerParametrosPeriodo(tipo);
 
-        if (tipo === 'fecha' && !parametros.fecha) { this.uiManager.alerta('Seleccione una fecha'); return; }
-        if (tipo === 'rango' && (!parametros.fechaInicio || !parametros.fechaFin)) { this.uiManager.alerta('Seleccione ambas fechas'); return; }
+        if (!this._periodoValido(tipo, parametros, silencioso)) return;
 
         const reporte    = this.reportesManager.generarReporteFlujo(tipo, parametros);
         const contenedor = document.getElementById('contenidoReporte');
@@ -2174,9 +2520,9 @@ class TiendaApp {
             const btn = e.target.closest('button');
             if (!btn) return;
             if (btn.dataset.accion === 'descargar-ticket') {
-                const index = parseInt(btn.dataset.index);
-                const venta = todasVentas[index];
-                this.ventasManager.descargarTicket(venta, index + 1);
+                // Por id: la posición en la lista cambia cuando llega una venta nueva
+                const venta = reporte.ventas.find(v => v.id === btn.dataset.id);
+                if (venta) this.ventasManager.descargarTicket(venta, this.ventasManager.obtenerNumeroTicket(venta));
             }
         });
 
@@ -2287,20 +2633,20 @@ class TiendaApp {
                         <span class="terminal-card-icon">🖥️</span>
                         <div class="terminal-card-details">
                             <div class="terminal-card-name">
-                                ${t.nombre}
+                                ${esc(t.nombre)}
                                 <span class="badge ${t.activa ? 'badge-success' : 'badge-danger'}">
                                     ${t.activa ? '● Activa' : '● Inactiva'}
                                 </span>
                             </div>
-                            <p class="terminal-card-device-id">Terminal ID: ${t.terminalId}</p>
+                            <p class="terminal-card-device-id">Terminal ID: ${esc(t.terminalId)}</p>
                         </div>
                     </div>
                     <div class="terminal-card-actions btn-row">
-                        <button class="btn btn-primary btn-sm"   data-accion="editar-terminal"   data-id="${t.id}">✏️ Editar</button>
-                        <button class="btn btn-secondary btn-sm" data-accion="toggle-terminal"   data-id="${t.id}">
+                        <button class="btn btn-primary btn-sm"   data-accion="editar-terminal"   data-id="${esc(t.id)}">✏️ Editar</button>
+                        <button class="btn btn-secondary btn-sm" data-accion="toggle-terminal"   data-id="${esc(t.id)}">
                             ${t.activa ? '⏸ Desactivar' : '▶ Activar'}
                         </button>
-                        <button class="btn btn-danger btn-sm"    data-accion="eliminar-terminal" data-id="${t.id}">🗑️ Eliminar</button>
+                        <button class="btn btn-danger btn-sm"    data-accion="eliminar-terminal" data-id="${esc(t.id)}">🗑️ Eliminar</button>
                     </div>
                 </div>
             `).join('')}
@@ -2348,16 +2694,16 @@ class TiendaApp {
                             ${terminalesMP.map(t => `
                                 <div class="mp-api-terminal-item">
                                     <div>
-                                        <div class="mp-api-terminal-id">${t.id}</div>
+                                        <div class="mp-api-terminal-id">${esc(t.id)}</div>
                                         <div class="text-muted text-sm">
                                             Modo: <span class="mp-api-terminal-mode ${t.operating_mode === 'PDV' ? 'pdv' : 'standalone'}">
-                                                ${t.operating_mode || 'STANDALONE'}
+                                                ${esc(t.operating_mode || 'STANDALONE')}
                                             </span>
-                                            ${t.store_id ? ` | Tienda: ${t.store_id}` : ''}
+                                            ${t.store_id ? ` | Tienda: ${esc(t.store_id)}` : ''}
                                         </div>
                                     </div>
                                     <button class="btn-mp-add btn-sm"
-                                        data-accion="usar-terminal-id" data-terminal-id="${t.id}">
+                                        data-accion="usar-terminal-id" data-terminal-id="${esc(t.id)}">
                                         ➕ Usar este ID
                                     </button>
                                 </div>
@@ -2382,7 +2728,7 @@ class TiendaApp {
             if (listDiv) {
                 listDiv.innerHTML = `
                     <div class="info-panel is-danger">
-                        <p class="text-danger">❌ Error al consultar la API de MP: ${err.message}</p>
+                        <p class="text-danger">❌ Error al consultar la API de MP: ${esc(err.message)}</p>
                     </div>`;
                 listDiv.classList.remove('hidden');
             }
@@ -2413,7 +2759,14 @@ class TiendaApp {
         this.abrirModal('modalTerminal');
     }
 
+    _puedeGestionarTerminales() {
+        if (this.usuariosManager.esAdministrador()) return true;
+        this.uiManager.alerta('❌ Solo el administrador puede gestionar las terminales');
+        return false;
+    }
+
     async _guardarTerminal() {
+        if (!this._puedeGestionarTerminales()) return;
         const id         = document.getElementById('terminalId').value;
         const nombre     = document.getElementById('terminalNombre').value;
         const terminalId = document.getElementById('terminalDeviceId').value;
@@ -2423,6 +2776,7 @@ class TiendaApp {
             ? await this.terminalesManager.actualizar(id, datos)
             : await this.terminalesManager.agregar(datos);
 
+        if (resultado.enProceso) return;
         if (resultado.success) {
             this.cerrarModal('modalTerminal');
             this._actualizarVistaTerminales();
@@ -2433,6 +2787,7 @@ class TiendaApp {
     }
 
     async _toggleTerminal(id) {
+        if (!this._puedeGestionarTerminales()) return;
         const resultado = await this.terminalesManager.toggleActiva(id);
         if (resultado.success) {
             this._actualizarVistaTerminales();
@@ -2442,6 +2797,7 @@ class TiendaApp {
     }
 
     async _eliminarTerminal(id) {
+        if (!this._puedeGestionarTerminales()) return;
         if (!this.uiManager.confirmar('¿Eliminar esta terminal? Esta acción no se puede deshacer.')) return;
         const resultado = await this.terminalesManager.eliminar(id);
         if (resultado.success) {
@@ -2554,6 +2910,10 @@ class TiendaApp {
     }
 
     async cambiarPerfil() {
+        if (this._cobro) {
+            this.uiManager.alerta('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cambiar de perfil.');
+            return;
+        }
         const usuarioSaliente = this.usuariosManager.obtenerUsuarioActual();
         if (usuarioSaliente) {
             await this.auditoriaManager.registrar('SESION_CIERRE', {
@@ -2561,8 +2921,9 @@ class TiendaApp {
                 rol:    usuarioSaliente.rol
             }, usuarioSaliente);
         }
-        this.ventasManager.ventaActual = [];
+        this.ventasManager.vaciarCarrito();
         this.actualizarVistaVentaActual();
+        this.adminPanelManager?.desactivar();
         this.usuariosManager.cerrarSesionPerfil();
         this.datosInicializados = false;
         window.mostrarSeleccionPerfil();
@@ -2708,6 +3069,7 @@ class TiendaApp {
             ? await this.usuariosManager.actualizarUsuario(usuarioId, datos)
             : await this.usuariosManager.crearUsuario(datos);
 
+        if (resultado.enProceso) return;
         if (resultado.success) {
             if (usuarioId) {
                 this.auditoriaManager.registrar('USUARIO_EDITAR', { nombre, rol, permisos: permisos.length > 0 ? `${permisos.length} permiso(s)` : 'Acceso total' });
@@ -2733,7 +3095,7 @@ class TiendaApp {
             contenedor.innerHTML = `
                 <div class="empty-state">
                     <p>No hay usuarios secundarios creados</p>
-                    <p class="text-sm">Puedes crear hasta 5 usuarios con diferentes permisos</p>
+                    <p class="text-sm">Puedes crear hasta ${this.usuariosManager.obtenerLimiteUsuarios()} usuarios con diferentes permisos</p>
                 </div>`;
             return;
         }
@@ -2754,7 +3116,7 @@ class TiendaApp {
                 permisosHtml = '<span class="text-danger text-sm">Sin permisos asignados</span>';
             } else {
                 permisosHtml = efectivos
-                    .map(p => `<span class="badge">${permisosMap[p] || p}</span>`)
+                    .map(p => `<span class="badge">${esc(permisosMap[p] || p)}</span>`)
                     .join('');
             }
 
@@ -2762,17 +3124,17 @@ class TiendaApp {
                 <div class="user-card">
                     <div class="user-card-header">
                         <div class="user-card-info">
-                            <h4>${usuario.nombre}</h4>
+                            <h4>${esc(usuario.nombre)}</h4>
                             <span class="user-card-role ${rolClase}">${rolTexto}</span>
                         </div>
                         <div class="user-card-actions">
-                            <button class="btn btn-primary btn-sm" data-accion="editar-usuario"   data-id="${usuario.id}">✏️ Editar</button>
-                            <button class="btn btn-danger  btn-sm" data-accion="eliminar-usuario" data-id="${usuario.id}">🗑️ Eliminar</button>
+                            <button class="btn btn-primary btn-sm" data-accion="editar-usuario"   data-id="${esc(usuario.id)}">✏️ Editar</button>
+                            <button class="btn btn-danger  btn-sm" data-accion="eliminar-usuario" data-id="${esc(usuario.id)}">🗑️ Eliminar</button>
                         </div>
                     </div>
                     <div class="permission-tags">${permisosHtml}</div>
                     <div class="user-card-nip">
-                        🔒 NIP: ${usuario.nip || '????'}
+                        🔒 NIP: ${esc(usuario.nip || '????')}
                     </div>
                 </div>
             `;

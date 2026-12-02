@@ -21,6 +21,10 @@ export class EscanerManager {
         // crear un contexto nuevo — y nunca cerrarlo — cada vez que se
         // escanea un código; se crea una sola vez, de forma perezosa).
         this._audioCtx = null;
+
+        // Cada apertura o cierre inicia una sesión nueva; lo que termine
+        // después para una sesión anterior se descarta.
+        this._sesion = 0;
     }
 
     // ─── API PÚBLICA ────────────────────────────────────────────────────
@@ -34,6 +38,7 @@ export class EscanerManager {
 
     /** Cierra el escáner y libera la cámara */
     cerrar() {
+        this._sesion++;
         this._detenerCamara();
         this._ocultarModal();
         this._resetControles();
@@ -59,11 +64,16 @@ export class EscanerManager {
             return;
         }
 
+        const sesion = ++this._sesion;
+        const vigente = () => sesion === this._sesion;
+
         try {
             this._setStatus('🔍 Iniciando cámara...');
 
-            this.codeReader = new ZXing.BrowserMultiFormatReader();
-            const devices   = await this.codeReader.listVideoInputDevices();
+            const lector    = new ZXing.BrowserMultiFormatReader();
+            this.codeReader = lector;
+            const devices   = await lector.listVideoInputDevices();
+            if (!vigente()) return; // se cerró mientras se buscaba la cámara
 
             if (devices.length === 0) {
                 this._setStatus('❌ No se encontró ninguna cámara', true);
@@ -77,11 +87,11 @@ export class EscanerManager {
             this.isScanning = true;
             this._setStatus('📷 Apunta al código de barras');
 
-            await this.codeReader.decodeFromVideoDevice(
+            await lector.decodeFromVideoDevice(
                 deviceId,
                 document.getElementById('escanerVideo'),
                 (result, error) => {
-                    if (result && this.isScanning) {
+                    if (result && vigente() && this.isScanning) {
                         this._alEscanear(result.getText());
                     }
                     // NotFoundException es normal cuando no hay código en el frame; ignorar
@@ -90,6 +100,11 @@ export class EscanerManager {
                     }
                 }
             );
+
+            if (!vigente()) {
+                try { lector.reset(); } catch (_) {} // no dejar la cámara encendida
+                return;
+            }
 
             // Obtener el track activo para los controles avanzados
             const video = document.getElementById('escanerVideo');
@@ -103,6 +118,7 @@ export class EscanerManager {
             }
 
         } catch (err) {
+            if (!vigente()) return;
             console.error('[Escáner] Error al abrir cámara:', err);
             const mensajes = {
                 'NotAllowedError' : '❌ Permiso de cámara denegado. Habilítalo en tu navegador.',
@@ -304,16 +320,23 @@ export class EscanerManager {
         if (!this.isScanning) return;
         this.isScanning = false; // evitar doble disparo
 
-        // Normalizar: quedarse solo con dígitos si el código es numérico (EAN/UPC)
-        const soloNumeros = rawCode.replace(/\D/g, '');
-        const codigo = soloNumeros.length > 0 ? soloNumeros : rawCode;
+        // Las claves son numéricas. Solo se quitan separadores; quitar letras
+        // convertía "ABC123" en 123, que podía ser OTRO producto.
+        const codigo = String(rawCode).replace(/[\s-]/g, '');
+        if (!/^\d+$/.test(codigo)) {
+            this._setStatus(`⚠️ "${rawCode}" no es una clave numérica. Escanea otro código.`, true);
+            this.isScanning = true; // seguir escaneando
+            return;
+        }
 
         this._setStatus(`✅ ${codigo}`, false);
         this._beep();
         if (navigator.vibrate) navigator.vibrate([40, 20, 40]);
 
         // Pequeña pausa para que el usuario vea el resultado antes de cerrar
+        const sesion = this._sesion;
         setTimeout(() => {
+            if (sesion !== this._sesion) return; // el usuario cerró el escáner
             this.cerrar();
             if (this.scanCallback) this.scanCallback(codigo);
         }, 350);

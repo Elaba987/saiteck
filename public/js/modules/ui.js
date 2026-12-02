@@ -1,5 +1,9 @@
 // ui.js - Módulo para manejo de la interfaz de usuario
 import { leerColor, mezclar } from './tema.js';
+import { escaparHTML as esc, fechaLocalDesdeISO, esFechaISOValida, redondearCantidad } from './util.js';
+//
+// Todo dato capturado por usuarios se inserta con esc(): evita inyectar código
+// y que unas comillas (ej. 1/2") corten un atributo y trunquen el valor.
 
 export class UIManager {
     constructor() {
@@ -81,7 +85,7 @@ export class UIManager {
         const contenedor = document.getElementById(contenedorId);
         if (!contenedor) return;
         const clase = tipo === 'success' ? 'alert-success' : 'alert-danger';
-        contenedor.innerHTML = `<div class="alert ${clase}">${mensaje}</div>`;
+        contenedor.innerHTML = `<div class="alert ${clase}">${esc(mensaje)}</div>`;
         setTimeout(() => {
             contenedor.innerHTML = '';
         }, 3000);
@@ -128,7 +132,7 @@ export class UIManager {
         tbody.innerHTML = productos.map((producto) => {
             const stockTexto  = producto.esGranel
                 ? `${parseFloat(producto.stock).toFixed(3)} kg`
-                : producto.stock;
+                : esc(producto.stock);
             const precioTexto = producto.esGranel
                 ? `$${producto.precioVenta.toFixed(2)}/kg`
                 : `$${producto.precioVenta.toFixed(2)}`;
@@ -139,15 +143,15 @@ export class UIManager {
 
             return `
                 <tr>
-                    <td>${producto.clave}</td>
-                    <td>${producto.nombre}${granelBadge}</td>
+                    <td>${esc(producto.clave)}</td>
+                    <td>${esc(producto.nombre)}${granelBadge}</td>
                     <td>$${producto.precioCompra.toFixed(2)}</td>
                     <td>${precioTexto}</td>
                     <td class="${stockBajo ? 'low-stock' : ''}">${stockTexto}</td>
                     <td>
                         <div class="table-actions">
-                            ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${producto.id}">✏️ Editar</button>`   : ''}
-                            ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"  data-accion="eliminar" data-id="${producto.id}">🗑️ Eliminar</button>` : ''}
+                            ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${esc(producto.id)}">✏️ Editar</button>`   : ''}
+                            ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"  data-accion="eliminar" data-id="${esc(producto.id)}">🗑️ Eliminar</button>` : ''}
                             ${!tienePermisoEditar && !tienePermisoEliminar ? '<span class="text-muted text-sm">Sin permisos</span>' : ''}
                         </div>
                     </td>
@@ -162,9 +166,9 @@ export class UIManager {
         const opciones = productos.map((producto, index) => {
             const stockTexto = producto.esGranel
                 ? `${parseFloat(producto.stock).toFixed(2)} kg`
-                : `Stock: ${producto.stock}`;
+                : `Stock: ${esc(producto.stock)}`;
             const granelTag = producto.esGranel ? ' ⚖' : '';
-            return `<option value="${index}">${producto.nombre}${granelTag} - ${stockTexto}</option>`;
+            return `<option value="${index}">${esc(producto.nombre)}${granelTag} - ${stockTexto}</option>`;
         }).join('');
         select.innerHTML = '<option value="">-- Seleccione --</option>' + opciones;
     }
@@ -180,7 +184,7 @@ export class UIManager {
 
             contenedor.innerHTML = `
                 <div class="info-panel is-primary">
-                    <strong>⚖ ${producto.nombre}</strong>
+                    <strong>⚖ ${esc(producto.nombre)}</strong>
                     <span class="badge badge-solid">GRANEL</span><br>
                     Precio: <strong>$${producto.precioVenta.toFixed(2)}/kg</strong><br>
                     Stock disponible: <span class="${stockBajo ? 'low-stock' : ''}">${kgDisponible.toFixed(3)} kg</span>
@@ -191,7 +195,7 @@ export class UIManager {
             const stockDisponible = producto.stock - stockEnCarrito;
             contenedor.innerHTML = `
                 <div class="info-panel">
-                    <strong>${producto.nombre}</strong><br>
+                    <strong>${esc(producto.nombre)}</strong><br>
                     Precio: $${producto.precioVenta.toFixed(2)}<br>
                     Stock disponible: <span class="${stockDisponible < 5 ? 'low-stock' : ''}">${stockDisponible}</span>
                     ${stockEnCarrito > 0 ? `<br><small>(${stockEnCarrito} ya en carrito)</small>` : ''}
@@ -213,10 +217,10 @@ export class UIManager {
                 return `
                     <div class="venta-item">
                         <div class="venta-item-main">
-                            <strong>${item.producto.nombre}</strong>
+                            <strong>${esc(item.producto.nombre)}</strong>
                             <span class="badge badge-solid">⚖ Granel</span>
                             <div class="venta-item-detalle">
-                                <strong class="text-primary">${item.gramos}g</strong>
+                                <strong class="text-primary">${esc(item.gramos)}g</strong>
                                 &nbsp;×&nbsp; $${item.producto.precioVenta.toFixed(2)}/kg
                             </div>
                         </div>
@@ -232,7 +236,7 @@ export class UIManager {
             return `
                 <div class="venta-item">
                     <div class="venta-item-main">
-                        <strong>${item.producto.nombre}</strong>
+                        <strong>${esc(item.producto.nombre)}</strong>
                         <div class="qty-control">
                             <button class="btn-cantidad" onclick="window.appInstance.disminuirCantidadCarrito(${index})" title="Disminuir cantidad">−</button>
                             <strong class="qty-value">${item.cantidad}</strong>
@@ -271,13 +275,15 @@ export class UIManager {
 
         tbody.innerHTML = proveedores.map((proveedor) => {
             const esHoy = proveedoresManager.esVisitaHoy(proveedor.fechaVisita);
-            const [año, mes, dia] = proveedor.fechaVisita.split('-').map(Number);
-            const fecha = new Date(año, mes - 1, dia);
+            // Un registro antiguo sin fecha no debe impedir mostrar la tabla
+            const textoFecha = esFechaISOValida(proveedor.fechaVisita)
+                ? fechaLocalDesdeISO(proveedor.fechaVisita).toLocaleDateString('es-ES')
+                : '-';
             const claseFecha = esHoy ? 'text-primary text-bold' : '';
             let infoReparto = '';
             if (proveedor.tipoReparto === 'constante' && proveedor.diasReparto && proveedor.diasReparto.length > 0) {
                 const nombresDias = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
-                const diasTexto = proveedor.diasReparto.sort((a,b)=>a-b).map(d=>nombresDias[d]).join(', ');
+                const diasTexto = [...proveedor.diasReparto].sort((a,b)=>a-b).map(d=>nombresDias[d]).join(', ');
                 const frecuencia = proveedor.frecuenciaReparto || 1;
                 let textoFrecuencia = 'Semanal';
                 if (frecuencia === 2) textoFrecuencia = 'Quincenal';
@@ -302,8 +308,8 @@ export class UIManager {
                 ? `<div class="quick-lists">
                        ${listasFrecuentes.map(l => `
                            <button class="btn btn-success btn-xs"
-                               data-accion="pedido-frecuente-rapido" data-id="${proveedor.id}" data-lista-id="${l.id}">
-                               ⭐ ${l.nombre}
+                               data-accion="pedido-frecuente-rapido" data-id="${esc(proveedor.id)}" data-lista-id="${esc(l.id)}">
+                               ⭐ ${esc(l.nombre)}
                            </button>
                        `).join('')}
                    </div>`
@@ -312,25 +318,25 @@ export class UIManager {
             return `
                 <tr class="${proveedor.visitaRealizada ? 'is-dimmed' : ''}">
                     <td>
-                        <strong>${proveedor.nombre}</strong>
+                        <strong>${esc(proveedor.nombre)}</strong>
                         ${infoReparto}
                         ${catalogoBadge}
                         ${listasFrecuentesBloque}
                     </td>
-                    <td>${proveedor.telefono || '-'}</td>
-                    <td>${proveedor.email || '-'}</td>
+                    <td>${esc(proveedor.telefono || '-')}</td>
+                    <td>${esc(proveedor.email || '-')}</td>
                     <td class="${claseFecha}">
-                        ${esHoy ? '<strong>🔵 Hoy</strong>' : fecha.toLocaleDateString('es-ES')}
+                        ${esHoy ? '<strong>🔵 Hoy</strong>' : textoFecha}
                     </td>
                     <td>
                         <div class="table-actions table-actions-grid">
                             ${!proveedor.visitaRealizada
-                                ? `<button class="btn btn-success btn-sm" data-accion="marcar-visita" data-id="${proveedor.id}">✓ Marcar</button>`
+                                ? `<button class="btn btn-success btn-sm" data-accion="marcar-visita" data-id="${esc(proveedor.id)}">✓ Marcar</button>`
                                 : '<span class="badge badge-success">✓ Visitado</span>'
                             }
-                            ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm"  data-accion="editar-proveedor"   data-id="${proveedor.id}">✏️ Editar</button>`   : ''}
-                            <button class="btn btn-secondary btn-sm" data-accion="ver-detalle-proveedor" data-id="${proveedor.id}">📋 Ver Detalle</button>
-                            ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"   data-accion="eliminar-proveedor" data-id="${proveedor.id}">🗑️ Eliminar</button>` : ''}
+                            ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm"  data-accion="editar-proveedor"   data-id="${esc(proveedor.id)}">✏️ Editar</button>`   : ''}
+                            <button class="btn btn-secondary btn-sm" data-accion="ver-detalle-proveedor" data-id="${esc(proveedor.id)}">📋 Ver Detalle</button>
+                            ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"   data-accion="eliminar-proveedor" data-id="${esc(proveedor.id)}">🗑️ Eliminar</button>` : ''}
                             ${!tienePermisoEditar && !tienePermisoEliminar && proveedor.visitaRealizada ? '<span class="text-muted text-sm">Sin permisos</span>' : ''}
                         </div>
                     </td>
@@ -407,7 +413,7 @@ export class UIManager {
 
         const htmlTickets = puedeVerVentas ? `
             <div id="seccionTickets">
-                <h4>${reporte.titulo}</h4>
+                <h4>${esc(reporte.titulo)}</h4>
                 ${reporte.ventas.length > 0 ? `
                     <div class="table-wrap"><table>
                         <thead>
@@ -422,17 +428,18 @@ export class UIManager {
                         </thead>
                         <tbody>
                             ${reporte.ventas.map((venta) => {
-                                const numeroTicket = ventas.indexOf(venta) + 1;
+                                // Mismo número que se entregó en el ticket de la venta
+                                const numeroTicket = reportesManager.ventasManager.obtenerNumeroTicket(venta);
                                 const usuarioNombre = venta.usuario?.nombre || 'Sistema';
                                 const usuarioRol    = venta.usuario?.rol    || 'sistema';
                                 const iconoRol = usuarioRol === 'administrador' ? '👑' : '👤';
                                 return `
                                     <tr>
-                                        <td>#${numeroTicket}</td>
+                                        <td>#${numeroTicket}${venta.incidencias?.length ? ` <span class="text-danger" title="${esc(venta.incidencias.join(' | '))}">⚠️</span>` : ''}</td>
                                         <td>${new Date(venta.fecha).toLocaleString()}</td>
                                         <td>
                                             <div class="ticket-usuario">
-                                                ${iconoRol} ${usuarioNombre}
+                                                ${iconoRol} ${esc(usuarioNombre)}
                                             </div>
                                         </td>
                                         <td>${venta.items.length} producto(s)</td>
@@ -440,7 +447,7 @@ export class UIManager {
                                         <td>
                                             <button class="btn btn-secondary btn-sm"
                                                 data-accion="descargar-ticket"
-                                                data-index="${ventas.indexOf(venta)}">
+                                                data-id="${esc(venta.id)}">
                                                 📥 Descargar Ticket
                                             </button>
                                         </td>
@@ -487,8 +494,8 @@ export class UIManager {
                     ${productos.map((producto, index) => `
                         <tr>
                             <td><strong>${index + 1}°</strong></td>
-                            <td>${producto.nombre}</td>
-                            <td><strong>${producto.cantidadVendida}</strong> unidades</td>
+                            <td>${esc(producto.nombre)}</td>
+                            <td><strong>${redondearCantidad(producto.cantidadVendida)}</strong> ${esc(producto.unidad || 'unidades')}</td>
                             <td>$${producto.totalVentas.toFixed(2)}</td>
                             <td>$${producto.totalCostos.toFixed(2)}</td>
                             <td class="text-bold ${producto.ganancia >= 0 ? 'text-success' : 'text-danger'}">
@@ -629,7 +636,7 @@ export class UIManager {
 
     // ═══════════════════════════════════════════════════════════════
     // CATÁLOGO DE PRODUCTOS DEL PROVEEDOR
-    // `itemsResueltos`: [{ productoClave, productoNombre, precioCompra, existe }]
+    // `itemsResueltos`: [{ productoId, productoClave, productoNombre, precioCompra, esGranel, existe }]
     // ═══════════════════════════════════════════════════════════════
 
     renderizarCatalogoProveedor(itemsResueltos, contenedor) {
@@ -662,11 +669,11 @@ export class UIManager {
                 <tbody>
                     ${itemsResueltos.map(p => `
                         <tr class="${!p.existe ? 'is-dimmed' : ''}">
-                            <td>${p.productoClave}</td>
-                            <td>${p.existe ? p.productoNombre : `${p.productoNombre} <small class="text-danger">(eliminado de Productos)</small>`}</td>
+                            <td>${esc(p.productoClave)}</td>
+                            <td>${p.existe ? esc(p.productoNombre) : `${esc(p.productoNombre)} <small class="text-danger">(eliminado de Productos)</small>`}</td>
                             <td>${p.existe ? `$${p.precioCompra.toFixed(2)}` : '-'}</td>
                             <td>
-                                <button class="btn btn-danger btn-sm" data-accion="quitar-producto-catalogo" data-clave="${p.productoClave}">🗑️ Quitar</button>
+                                <button class="btn btn-danger btn-sm" data-accion="quitar-producto-catalogo" data-clave="${esc(p.productoClave)}" data-producto-id="${esc(p.productoId || '')}">🗑️ Quitar</button>
                             </td>
                         </tr>
                     `).join('')}
@@ -694,13 +701,15 @@ export class UIManager {
                 ${disponibles.map(p => `
                     <div class="list-item list-item-row">
                         <div class="list-item-main">
-                            <strong>${p.productoNombre}</strong>
-                            <br><small class="text-muted">Clave: ${p.productoClave} — $${p.precioCompra.toFixed(2)} c/u (precio de Productos)</small>
+                            <strong>${esc(p.productoNombre)}</strong>
+                            <br><small class="text-muted">Clave: ${esc(p.productoClave)} — $${p.precioCompra.toFixed(2)} ${p.esGranel ? 'por kg' : 'c/u'} (precio de Productos)</small>
                         </div>
-                        <input type="number" min="0" value="${p.cantidadInicial || 0}"
-                               data-clave-catalogo="${p.productoClave}"
-                               data-nombre-catalogo="${p.productoNombre}"
-                               data-precio-catalogo="${p.precioCompra}"
+                        <input type="number" min="0" step="${p.esGranel ? '0.001' : '1'}"
+                               value="${esc(p.cantidadInicial || 0)}"
+                               data-id-catalogo="${esc(p.productoId || '')}"
+                               data-clave-catalogo="${esc(p.productoClave)}"
+                               data-nombre-catalogo="${esc(p.productoNombre)}"
+                               data-precio-catalogo="${esc(p.precioCompra)}"
                                class="field input-cantidad-catalogo">
                     </div>
                 `).join('')}
@@ -737,16 +746,16 @@ export class UIManager {
         contenedor.innerHTML = encabezado + listas.map(lista => `
             <div class="list-item">
                 <div class="list-item-header">
-                    <strong>⭐ ${lista.nombre}</strong>
+                    <strong>⭐ ${esc(lista.nombre)}</strong>
                     <span class="text-muted text-sm">${lista.items.length} producto(s)</span>
                 </div>
                 <div class="list-item-body">
-                    ${lista.items.map(i => `${i.existe ? i.productoNombre : `${i.productoNombre} <small class="text-danger">(eliminado)</small>`} ×${i.cantidad}`).join(', ')}
+                    ${lista.items.map(i => `${i.existe ? esc(i.productoNombre) : `${esc(i.productoNombre)} <small class="text-danger">(eliminado)</small>`} ×${esc(i.cantidad)}`).join(', ')}
                 </div>
                 <div class="btn-row">
-                    <button class="btn btn-success btn-sm" data-accion="pedido-lista-frecuente" data-lista-id="${lista.id}">🛒 Crear Pedido</button>
-                    <button class="btn btn-primary btn-sm" data-accion="editar-lista-frecuente" data-lista-id="${lista.id}">✏️ Editar</button>
-                    <button class="btn btn-danger btn-sm" data-accion="eliminar-lista-frecuente" data-lista-id="${lista.id}">🗑️ Eliminar</button>
+                    <button class="btn btn-success btn-sm" data-accion="pedido-lista-frecuente" data-lista-id="${esc(lista.id)}">🛒 Crear Pedido</button>
+                    <button class="btn btn-primary btn-sm" data-accion="editar-lista-frecuente" data-lista-id="${esc(lista.id)}">✏️ Editar</button>
+                    <button class="btn btn-danger btn-sm" data-accion="eliminar-lista-frecuente" data-lista-id="${esc(lista.id)}">🗑️ Eliminar</button>
                 </div>
             </div>
         `).join('');
@@ -776,7 +785,7 @@ export class UIManager {
                         <div class="list-item list-item-row">
                             <div>
                                 <strong>✅ Visita realizada</strong>
-                                ${v.fechaProgramada ? `<br><small class="text-muted">Programada: ${v.fechaProgramada}</small>` : ''}
+                                ${v.fechaProgramada ? `<br><small class="text-muted">Programada: ${esc(v.fechaProgramada)}</small>` : ''}
                             </div>
                             <div class="list-item-side">
                                 <div class="text-bold">${fecha.toLocaleDateString()}</div>
@@ -807,24 +816,24 @@ export class UIManager {
         contenedor.innerHTML = pedidos.map(p => {
             const fecha = new Date(p.fechaCreacion);
             const descripcionItems = p.items
-                .map(i => `${i.productoNombre} ×${i.cantidad}`)
+                .map(i => `${esc(i.productoNombre)} ×${esc(i.cantidad)}`)
                 .join(', ');
             return `
                 <div class="list-item">
                     <div class="list-item-header">
                         <div>
-                            <strong>${p.proveedorNombre}</strong>
+                            <strong>${esc(p.proveedorNombre)}</strong>
                             <br><small class="text-muted">${fecha.toLocaleDateString()} — ${p.items.length} producto(s)</small>
                         </div>
                         <strong class="list-item-total">$${p.total.toFixed(2)}</strong>
                     </div>
                     <div class="list-item-note">📝 ${descripcionItems}</div>
                     <div class="btn-row">
-                        <button class="btn btn-success btn-sm" data-accion="completar-pedido" data-id="${p.id}">✅ Recibir Pedido</button>
-                        <button class="btn btn-primary btn-sm" data-accion="editar-pedido" data-id="${p.id}">✏️ Editar</button>
-                        <button class="btn btn-secondary btn-sm" data-accion="descargar-pedido" data-id="${p.id}">📥 Descargar</button>
-                        <button class="btn btn-secondary btn-sm" data-accion="guardar-frecuente-pedido" data-id="${p.id}">⭐ Guardar como Lista Frecuente</button>
-                        <button class="btn btn-danger btn-sm btn-push" data-accion="eliminar-pedido" data-id="${p.id}">🗑️ Eliminar</button>
+                        <button class="btn btn-success btn-sm" data-accion="completar-pedido" data-id="${esc(p.id)}">✅ Recibir Pedido</button>
+                        <button class="btn btn-primary btn-sm" data-accion="editar-pedido" data-id="${esc(p.id)}">✏️ Editar</button>
+                        <button class="btn btn-secondary btn-sm" data-accion="descargar-pedido" data-id="${esc(p.id)}">📥 Descargar</button>
+                        <button class="btn btn-secondary btn-sm" data-accion="guardar-frecuente-pedido" data-id="${esc(p.id)}">⭐ Guardar como Lista Frecuente</button>
+                        <button class="btn btn-danger btn-sm btn-push" data-accion="eliminar-pedido" data-id="${esc(p.id)}">🗑️ Eliminar</button>
                     </div>
                 </div>`;
         }).join('');
@@ -834,7 +843,8 @@ export class UIManager {
     // CHECKLIST DE RECEPCIÓN DE PEDIDO
     // ═══════════════════════════════════════════════════════════════
 
-    renderizarChecklistRecepcion(pedido, contenedor) {
+    /** @param {(item) => boolean} [esGranel] indica si la línea admite decimales */
+    renderizarChecklistRecepcion(pedido, contenedor, esGranel = () => false) {
         if (!contenedor) return;
 
         contenedor.innerHTML = `
@@ -847,19 +857,21 @@ export class UIManager {
                     <div class="list-item recepcion-item-row" data-index="${index}">
                         <label class="check-label recepcion-item-title">
                             <input type="checkbox" class="chk-item-recibido" checked>
-                            <strong>${item.productoNombre}</strong>
+                            <strong>${esc(item.productoNombre)}</strong>
                         </label>
                         <div class="form-row form-row-compact">
                             <div class="form-group">
                                 <label>Cantidad recibida</label>
                                 <input type="number" min="0" class="input-cantidad-recibida"
-                                       value="${item.cantidad}" data-clave="${item.productoClave}"
-                                       data-nombre="${item.productoNombre}">
+                                       step="${esGranel(item) || !Number.isInteger(Number(item.cantidad)) ? '0.001' : '1'}"
+                                       value="${esc(item.cantidad)}" data-clave="${esc(item.productoClave)}"
+                                       data-producto-id="${esc(item.productoId || '')}"
+                                       data-nombre="${esc(item.productoNombre)}">
                             </div>
                             <div class="form-group">
                                 <label>Precio de compra real</label>
                                 <input type="number" step="0.01" min="0" class="input-precio-recibido"
-                                       value="${item.precioCompra}">
+                                       value="${esc(item.precioCompra)}">
                                 <small class="field-hint">Solo aplica a este pedido, no cambia el precio en Productos.</small>
                             </div>
                         </div>
@@ -902,7 +914,7 @@ export class UIManager {
                                 <strong class="text-primary">$${p.total.toFixed(2)}</strong>
                             </div>
                             <div class="list-item-body">
-                                ${p.items.map(i => `${i.productoNombre} ×${i.cantidad}`).join(', ')}
+                                ${p.items.map(i => `${esc(i.productoNombre)} ×${esc(i.cantidad)}`).join(', ')}
                             </div>
                         </div>`;
                 }).join('')}
@@ -935,7 +947,7 @@ export class UIManager {
         `;
 
         const htmlLista = reporte.pedidos.length > 0 ? `
-            <h4 class="block-title">${reporte.titulo}</h4>
+            <h4 class="block-title">${esc(reporte.titulo)}</h4>
             <div class="table-wrap"><table>
                 <thead>
                     <tr>
@@ -952,7 +964,7 @@ export class UIManager {
                         return `
                             <tr>
                                 <td>${fecha.toLocaleDateString()}</td>
-                                <td>${p.proveedorNombre}</td>
+                                <td>${esc(p.proveedorNombre)}</td>
                                 <td>${p.items.length} producto(s)</td>
                                 <td>$${p.total.toFixed(2)}</td>
                                 <td>
@@ -1002,7 +1014,7 @@ export class UIManager {
             </div>
 
             <div class="glass-panel">
-                <h4 class="block-title">Resumen — ${reporte.titulo}</h4>
+                <h4 class="block-title">Resumen — ${esc(reporte.titulo)}</h4>
                 <div class="table-wrap"><table class="table-summary">
                     <tbody>
                         <tr><td><strong>Total Entradas</strong></td><td class="text-right text-success text-bold">$${reporte.entradas.toFixed(2)}</td></tr>

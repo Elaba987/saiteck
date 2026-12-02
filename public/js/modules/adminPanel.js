@@ -1,6 +1,7 @@
 // adminPanel.js - Módulo de UI para el panel de administración y auditoría
 
-import { TIPOS_OPERACION, CATEGORIAS_OPERACION } from './auditoria.js';
+import { TIPOS_OPERACION, CATEGORIAS_OPERACION, LIMITE_REGISTROS } from './auditoria.js';
+import { escaparHTML as esc } from './util.js';
 
 // Íconos por categoría, usados tanto en las tarjetas de estadísticas como en
 // los chips de filtro. Debe mantenerse en sincronía con las categorías
@@ -22,18 +23,17 @@ export class AdminPanelManager {
         this.usuariosManager  = usuariosManager;
 
         // Estado del panel
-        this._filtros = {
-            periodo:          'dia',
-            fechaEspecifica:  '',
-            fechaInicio:      '',
-            fechaFin:         '',
-            categorias:       [],
-            tipos:            [],
-            usuarioId:        ''
-        };
+        this._filtros = this._filtrosPorDefecto();
 
         this._escuchaActiva = false;
         this._unsubAudit    = null;
+    }
+
+    _filtrosPorDefecto() {
+        return {
+            periodo: 'dia', fechaEspecifica: '', fechaInicio: '',
+            fechaFin: '', categorias: [], tipos: [], usuarioId: ''
+        };
     }
 
     // ─── CICLO DE VIDA ────────────────────────────────────────────────────
@@ -41,6 +41,10 @@ export class AdminPanelManager {
     async activar() {
         if (this._escuchaActiva) return;
         this._escuchaActiva = true;
+        // El panel se vuelve a dibujar con los filtros por defecto: el estado
+        // interno debe coincidir con lo que se ve (y con lo que se exporta).
+        this._filtros = this._filtrosPorDefecto();
+        this._vistaActual = 'tabla';
 
         this._unsubAudit = this.auditoriaManager.iniciarEscucha(() => {
             this._renderizarResultados();
@@ -114,7 +118,7 @@ export class AdminPanelManager {
                             <select id="adminFiltroUsuario">
                                 <option value="">Todos los usuarios</option>
                                 ${usuarios.map(u => `
-                                    <option value="${u.id}">${u.nombre} (${u.rol})</option>
+                                    <option value="${esc(u.id)}">${esc(u.nombre)} (${esc(u.rol)})</option>
                                 `).join('')}
                             </select>
                         </div>
@@ -294,10 +298,7 @@ export class AdminPanelManager {
     }
 
     _limpiarFiltros() {
-        this._filtros = {
-            periodo: 'dia', fechaEspecifica: '', fechaInicio: '',
-            fechaFin: '', categorias: [], tipos: [], usuarioId: ''
-        };
+        this._filtros = this._filtrosPorDefecto();
 
         const periodoEl = document.getElementById('adminFiltroPeriodo');
         if (periodoEl) periodoEl.value = 'dia';
@@ -323,7 +324,11 @@ export class AdminPanelManager {
         const contenedor = document.getElementById('adminRegistrosContainer');
 
         if (countEl) {
-            countEl.textContent = `${registros.length} registro${registros.length !== 1 ? 's' : ''} encontrado${registros.length !== 1 ? 's' : ''}`;
+            const plural = registros.length !== 1 ? 's' : '';
+            const aviso  = this.auditoriaManager.estaTruncado()
+                ? ` — solo se consultan los ${LIMITE_REGISTROS} más recientes; puede haber anteriores`
+                : '';
+            countEl.textContent = `${registros.length} registro${plural} encontrado${plural}${aviso}`;
         }
 
         this._renderizarStatsCards(stats);
@@ -375,7 +380,7 @@ export class AdminPanelManager {
                     <div class="admin-stat-icon">👤</div>
                     <div class="admin-stat-info">
                         <div class="admin-stat-value">${cnt}</div>
-                        <div class="admin-stat-label">Ops. de ${nombre}</div>
+                        <div class="admin-stat-label">Ops. de ${esc(nombre)}</div>
                     </div>
                 </div>
             `).join('')}
@@ -386,7 +391,7 @@ export class AdminPanelManager {
                     <div class="admin-stat-icon">${CATEGORIA_ICONOS[cat] || '⚙️'}</div>
                     <div class="admin-stat-info">
                         <div class="admin-stat-value">${cnt}</div>
-                        <div class="admin-stat-label">${cat}</div>
+                        <div class="admin-stat-label">${esc(cat)}</div>
                     </div>
                 </div>
             `).join('')}
@@ -394,10 +399,10 @@ export class AdminPanelManager {
             <!-- Top operación -->
             ${stats.topOperaciones[0] ? `
                 <div class="admin-stat-card admin-stat-top">
-                    <div class="admin-stat-icon">${stats.topOperaciones[0].icono}</div>
+                    <div class="admin-stat-icon">${esc(stats.topOperaciones[0].icono)}</div>
                     <div class="admin-stat-info">
                         <div class="admin-stat-value">${stats.topOperaciones[0].count}×</div>
-                        <div class="admin-stat-label">${stats.topOperaciones[0].label}</div>
+                        <div class="admin-stat-label">${esc(stats.topOperaciones[0].label)}</div>
                     </div>
                 </div>
             ` : ''}
@@ -438,18 +443,18 @@ export class AdminPanelManager {
                                         </div>
                                     </td>
                                     <td>
-                                        <div class="admin-usuario-chip ${usuarioRol}">
-                                            ${iconoRol} ${r.usuario?.nombre || 'Sistema'}
+                                        <div class="admin-usuario-chip ${esc(usuarioRol)}">
+                                            ${iconoRol} ${esc(r.usuario?.nombre || 'Sistema')}
                                         </div>
                                     </td>
                                     <td>
-                                        <span class="admin-categoria-badge admin-cat-${r.categoria?.toLowerCase().replace(/\s/g,'_') || 'otro'}">
-                                            ${r.categoria || '-'}
+                                        <span class="admin-categoria-badge admin-cat-${esc(r.categoria?.toLowerCase().replace(/\s/g,'_') || 'otro')}">
+                                            ${esc(r.categoria || '-')}
                                         </span>
                                     </td>
                                     <td>
-                                        <span class="admin-op-icon">${r.icono || '⚙️'}</span>
-                                        <span>${r.label || r.tipo}</span>
+                                        <span class="admin-op-icon">${esc(r.icono || '⚙️')}</span>
+                                        <span>${esc(r.label || r.tipo)}</span>
                                     </td>
                                     <td class="admin-detalles-cell">${detallesHtml}</td>
                                 </tr>
@@ -493,20 +498,20 @@ export class AdminPanelManager {
 
                                 return `
                                     <div class="admin-timeline-item">
-                                        <div class="admin-timeline-item-icon">${r.icono || '⚙️'}</div>
+                                        <div class="admin-timeline-item-icon">${esc(r.icono || '⚙️')}</div>
                                         <div class="admin-timeline-item-content">
                                             <div class="admin-timeline-item-header">
-                                                <span class="admin-timeline-item-op">${r.label || r.tipo}</span>
+                                                <span class="admin-timeline-item-op">${esc(r.label || r.tipo)}</span>
                                                 <span class="admin-timeline-item-hora">
                                                     ${fecha.toLocaleTimeString('es-MX', { hour:'2-digit', minute:'2-digit' })}
                                                 </span>
                                             </div>
                                             <div class="admin-timeline-item-meta">
-                                                <span class="admin-usuario-chip ${usuarioRol} sm">
-                                                    ${iconoRol} ${r.usuario?.nombre || 'Sistema'}
+                                                <span class="admin-usuario-chip ${esc(usuarioRol)} sm">
+                                                    ${iconoRol} ${esc(r.usuario?.nombre || 'Sistema')}
                                                 </span>
-                                                <span class="admin-categoria-badge admin-cat-${r.categoria?.toLowerCase().replace(/\s/g,'_') || 'otro'} sm">
-                                                    ${r.categoria || '-'}
+                                                <span class="admin-categoria-badge admin-cat-${esc(r.categoria?.toLowerCase().replace(/\s/g,'_') || 'otro')} sm">
+                                                    ${esc(r.categoria || '-')}
                                                 </span>
                                             </div>
                                             ${detallesHtml ? `<div class="admin-timeline-item-detalles">${detallesHtml}</div>` : ''}
@@ -554,7 +559,7 @@ export class AdminPanelManager {
             .map(([k, v]) => {
                 const etiq  = etiquetas[k] || k;
                 const valor = typeof v === 'object' ? JSON.stringify(v) : String(v);
-                return `<span class="admin-detalle-tag"><strong>${etiq}:</strong> ${valor}</span>`;
+                return `<span class="admin-detalle-tag"><strong>${esc(etiq)}:</strong> ${esc(valor)}</span>`;
             });
 
         return `<div class="admin-detalles-lista">${pares.join('')}</div>`;

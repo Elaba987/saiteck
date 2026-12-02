@@ -1,6 +1,13 @@
 // auditoria.js - Módulo para registro de auditoría de operaciones CRUD
 
 import { descargarArchivoTexto } from './descargas.js';
+import { celdaCSV } from './util.js';
+
+/** La consulta trae como máximo este número de registros (los más recientes) */
+export const LIMITE_REGISTROS = 1000;
+
+// Firestore rechaza `undefined`: un solo campo así hacía perder el registro entero
+const sinIndefinidos = valor => JSON.parse(JSON.stringify(valor ?? {}));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CATÁLOGO DE TIPOS DE OPERACIÓN
@@ -103,9 +110,9 @@ export class AuditoriaManager {
             label:     tipoInfo.label,
             icono:     tipoInfo.icono,
             categoria: tipoInfo.categoria,
-            detalles,
+            detalles:  sinIndefinidos(detalles),
             usuario: u
-                ? { id: u.id, nombre: u.nombre, rol: u.rol }
+                ? sinIndefinidos({ id: u.id, nombre: u.nombre, rol: u.rol })
                 : { id: 'system', nombre: 'Sistema', rol: 'sistema' },
             fecha: new Date().toISOString()
         };
@@ -135,7 +142,7 @@ export class AuditoriaManager {
                 .doc(window.currentUser.uid)
                 .collection('auditoria')
                 .orderBy('createdAt', 'desc')
-                .limit(opciones.limite || 1000);
+                .limit(opciones.limite || LIMITE_REGISTROS);
 
             const snapshot = await query.get();
             this.registros = snapshot.docs.map(doc => ({
@@ -160,7 +167,7 @@ export class AuditoriaManager {
                 .doc(window.currentUser.uid)
                 .collection('auditoria')
                 .orderBy('createdAt', 'desc')
-                .limit(1000);
+                .limit(LIMITE_REGISTROS);
 
             this.unsubscribe = ref.onSnapshot(snapshot => {
                 this.registros = snapshot.docs.map(doc => ({
@@ -188,6 +195,9 @@ export class AuditoriaManager {
     }
 
     obtenerTodos() { return this.registros; }
+
+    /** true si puede haber registros más antiguos que no se cargaron */
+    estaTruncado() { return this.registros.length >= LIMITE_REGISTROS; }
 
     // ─── FILTROS ──────────────────────────────────────────────────────────
 
@@ -292,11 +302,11 @@ export class AuditoriaManager {
                 r.usuario?.rol    || '-',
                 r.categoria,
                 r.label,
-                `"${detStr}"`
+                detStr
             ];
         });
 
-        const contenido     = [encabezado, ...filas].map(f => f.join(',')).join('\n');
+        const contenido     = [encabezado, ...filas].map(f => f.map(celdaCSV).join(',')).join('\n');
         const hoy           = new Date();
         const nombreArchivo = `AUDITORIA_${hoy.getDate()}-${hoy.getMonth()+1}-${hoy.getFullYear()}.csv`;
 

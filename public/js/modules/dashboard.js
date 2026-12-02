@@ -1,5 +1,7 @@
 // dashboard.js - Panel de control con alertas de stock y próximas visitas
 
+import { escaparHTML } from './util.js';
+
 export class DashboardManager {
     constructor(productosManager, proveedoresManager, ventasManager) {
         this.productosManager   = productosManager;
@@ -160,11 +162,8 @@ export class DashboardManager {
         const contenedor = document.getElementById('alertasStock');
         if (!contenedor) return;
 
-        const todos    = this.productosManager.obtenerTodos();
-        const bajStock = todos.filter(p => {
-            if (p.esGranel) return parseFloat(p.stock) < 1;
-            return parseInt(p.stock) < 5;
-        }).sort((a, b) => parseFloat(a.stock) - parseFloat(b.stock));
+        const bajStock = this.productosManager.obtenerBajoStock(5)
+            .sort((a, b) => parseFloat(a.stock) - parseFloat(b.stock));
 
         if (bajStock.length === 0) {
             contenedor.innerHTML = `
@@ -178,7 +177,7 @@ export class DashboardManager {
         contenedor.innerHTML = bajStock.map(p => {
             const stockText = p.esGranel
                 ? `${parseFloat(p.stock).toFixed(3)} kg`
-                : `${p.stock} unidades`;
+                : `${escaparHTML(p.stock)} unidades`;
             const urgente   = p.esGranel ? parseFloat(p.stock) < 0.2 : parseInt(p.stock) <= 1;
             const nivel     = urgente ? 'is-danger' : 'is-warning';
             const icono     = urgente ? '🔴' : '🟡';
@@ -190,8 +189,8 @@ export class DashboardManager {
                 <div class="list-item list-item-row ${nivel}">
                     <div class="list-item-main">
                         <span>${icono}</span>
-                        <strong>${p.nombre}</strong>${granelTag}
-                        <small class="text-muted">clave: ${p.clave}</small>
+                        <strong>${escaparHTML(p.nombre)}</strong>${granelTag}
+                        <small class="text-muted">clave: ${escaparHTML(p.clave)}</small>
                     </div>
                     <strong class="${urgente ? 'text-danger' : 'text-warning'}">${stockText}</strong>
                 </div>`;
@@ -232,6 +231,12 @@ export class DashboardManager {
             return;
         }
 
+        // Los ids viajan en atributos data-*, nunca dentro de código en un onclick
+        contenedor.onclick = (e) => {
+            const btn = e.target.closest('button[data-lista-id]');
+            if (btn) window.appInstance?.crearPedidoRapidoFrecuente(btn.dataset.proveedorId, btn.dataset.listaId);
+        };
+
         const nombresDias  = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
         const nombresMeses = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
         const puedeGestionarPedidos = window.appInstance?.usuariosManager?.tienePermiso('pedidos_gestionar') || false;
@@ -256,7 +261,7 @@ export class DashboardManager {
 
             let infoProgramacion = '';
             if (p.tipoReparto === 'constante' && p.diasReparto?.length > 0) {
-                const diasStr = p.diasReparto.sort((a,b)=>a-b).map(d => nombresDias[d]).join(', ');
+                const diasStr = [...p.diasReparto].sort((a,b)=>a-b).map(d => nombresDias[d]).join(', ');
                 infoProgramacion = `<small class="text-primary">🔄 ${diasStr}</small>`;
             } else {
                 infoProgramacion = `<small class="text-muted">📅 Fecha manual</small>`;
@@ -266,9 +271,9 @@ export class DashboardManager {
             const botonesFrecuentes = (listasFrecuentes.length > 0 && puedeGestionarPedidos)
                 ? `<div class="btn-row quick-lists-row">
                        ${listasFrecuentes.map(l => `
-                           <button class="btn btn-success btn-xs"
-                               onclick="window.appInstance.crearPedidoRapidoFrecuente('${p.id}','${l.id}')">
-                               ⭐ ${l.nombre}
+                           <button type="button" class="btn btn-success btn-xs"
+                               data-proveedor-id="${escaparHTML(p.id)}" data-lista-id="${escaparHTML(l.id)}">
+                               ⭐ ${escaparHTML(l.nombre)}
                            </button>
                        `).join('')}
                    </div>`
@@ -277,9 +282,9 @@ export class DashboardManager {
             return `
                 <div class="list-item list-item-row ${nivel}">
                     <div class="list-item-main">
-                        <strong>${p.nombre}</strong>
+                        <strong>${escaparHTML(p.nombre)}</strong>
                         <br>${infoProgramacion}
-                        ${p.telefono ? `<br><small class="text-muted">📞 ${p.telefono}</small>` : ''}
+                        ${p.telefono ? `<br><small class="text-muted">📞 ${escaparHTML(p.telefono)}</small>` : ''}
                         ${botonesFrecuentes}
                     </div>
                     <div class="list-item-side">

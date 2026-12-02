@@ -62,7 +62,18 @@ async function cargarSuscripcionCuenta(uid) {
 // ─────────────────────────────────────────────────────────────
 // Observador de autenticación
 // ─────────────────────────────────────────────────────────────
+let uidConSesion = null;
+
 window.auth.onAuthStateChanged(async (user) => {
+  // Al cerrar sesión (o cambiar de cuenta) se recarga la página: así no quedan
+  // en memoria datos, perfil activo ni escuchas en vivo de la cuenta anterior.
+  if (uidConSesion && uidConSesion !== user?.uid) {
+    window.currentUser = null;
+    sessionStorage.removeItem('usuarioActual');
+    window.location.reload();
+    return;
+  }
+  uidConSesion = user?.uid || null;
   window.currentUser = user;
 
   if (user) {
@@ -96,6 +107,9 @@ function mostrarSeleccionPerfil() {
 
   if (window.appInstance && window.appInstance.usuariosManager) {
     window.appInstance.cargarPantallaPerfil();
+  } else {
+    // La app (módulo ES) todavía no existe: la cargará al iniciar
+    window.seleccionPerfilPendiente = true;
   }
 }
 

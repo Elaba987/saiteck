@@ -1,6 +1,31 @@
 // proveedores.js - Módulo para gestión de proveedores con Firestore
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
+import {
+    leerNumero, leerClave, redondearCantidad, fechaLocalDesdeISO, aFechaISOLocal,
+    esFechaISOValida, errorNegocio, resultadoError, sinDuplicar
+} from './util.js';
+
+const ETIQUETAS_CAMPO = {
+    nombre: 'nombre', telefono: 'teléfono', email: 'email', tipoReparto: 'tipo de reparto',
+    diasReparto: 'los días de reparto', frecuenciaReparto: 'la frecuencia',
+    fechaVisita: 'la fecha de visita', visitaRealizada: 'el estado de la visita'
+};
+
+const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+const normalizarDias = dias => [...new Set((dias || []).map(Number))]
+    .filter(d => Number.isInteger(d) && d >= 0 && d <= 6)
+    .sort((a, b) => a - b);
+
+/** ¿La entrada de catálogo `ref` corresponde a este producto? */
+const mismaReferencia = (ref, clave, productoId) => (ref.productoId && productoId)
+    ? ref.productoId === productoId
+    : Number(ref.productoClave) === clave;
+
+const inicioDelDia = fecha => new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate());
+const sumarDias    = (fecha, n) => new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + n);
+const lunesDe      = fecha => sumarDias(fecha, -((fecha.getDay() + 6) % 7));
 
 export class ProveedoresManager {
     constructor() {
@@ -11,6 +36,8 @@ export class ProveedoresManager {
         // ── Historial de visitas (colección independiente 'visitasProveedor') ──
         this.visitas            = [];
         this.unsubscribeVisitas = null;
+
+        this._enCurso = new Set();
     }
 
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
@@ -35,111 +62,197 @@ export class ProveedoresManager {
     obtenerPorId(id) { return this.proveedores.find(p => p.id === id); }
 
     esFechaValida(fechaStr) {
-        const hoy = new Date();
-        hoy.setHours(0, 0, 0, 0);
-        const [año, mes, dia] = fechaStr.split('-').map(Number);
-        const fecha = new Date(año, mes - 1, dia);
-        fecha.setHours(0, 0, 0, 0);
-        return fecha >= hoy;
+        if (!esFechaISOValida(fechaStr)) return false;
+        return fechaLocalDesdeISO(fechaStr) >= inicioDelDia(new Date());
+    }
+
+    _validarFechaNueva(fecha) {
+        if (!esFechaISOValida(fecha)) throw errorNegocio('Indica una fecha de visita válida');
+        if (!this.esFechaValida(fecha)) throw errorNegocio('No se pueden agendar visitas en fechas pasadas');
     }
 
     async agregar(proveedor) {
-        let fechaVisita = proveedor.fechaVisita;
+        const nombre = String(proveedor.nombre ?? '').trim();
 
-        if (fechaVisita && !this.esFechaValida(fechaVisita)) {
-            return { success: false, message: 'No se pueden agendar visitas en fechas pasadas' };
-        }
+        return sinDuplicar(this._enCurso, `crear:${nombre.toLowerCase()}`, async () => {
+            try {
+                if (!nombre) throw errorNegocio('El nombre del proveedor es obligatorio');
+                this._validarFechaNueva(proveedor.fechaVisita);
 
-        const nuevoProveedor = {
-            nombre:            proveedor.nombre,
-            telefono:          proveedor.telefono          || '',
-            email:             proveedor.email             || '',
-            fechaVisita,
-            visitaRealizada:   false,
-            tipoReparto:       proveedor.tipoReparto       || 'manual',
-            diasReparto:       proveedor.diasReparto       || [],
-            frecuenciaReparto: proveedor.frecuenciaReparto || 1,
-            productosAsociados: [],  // catálogo: [{ productoClave }] — el precio SIEMPRE se lee de Productos
-            listasFrecuentes:   []   // [{ id, nombre, items: [{ productoClave, cantidad }] }]
-        };
+                const nuevoProveedor = {
+                    nombre,
+                    telefono:          String(proveedor.telefono ?? '').trim(),
+                    email:             String(proveedor.email ?? '').trim(),
+                    fechaVisita:       proveedor.fechaVisita,
+                    visitaRealizada:   false,
+                    tipoReparto:       proveedor.tipoReparto === 'constante' ? 'constante' : 'manual',
+                    diasReparto:       normalizarDias(proveedor.diasReparto),
+                    frecuenciaReparto: Number(proveedor.frecuenciaReparto) || 1,
+                    productosAsociados: [],  // catálogo: [{ productoId, productoClave }] — el precio SIEMPRE se lee de Productos
+                    listasFrecuentes:   []   // [{ id, nombre, items: [{ productoId, productoClave, cantidad }] }]
+                };
+                if (nuevoProveedor.tipoReparto === 'constante' && nuevoProveedor.diasReparto.length === 0) {
+                    throw errorNegocio('Selecciona al menos un día de reparto');
+                }
 
-        const resultado = await StorageManager.add(STORAGE_KEYS.PROVEEDORES, nuevoProveedor);
+                const resultado = await StorageManager.add(STORAGE_KEYS.PROVEEDORES, nuevoProveedor);
+                if (!resultado.success) return { success: false, message: 'Error al registrar proveedor' };
 
-        if (resultado.success) {
-            this._auditoria?.registrar('PROVEEDOR_CREAR', {
-                nombre:    nuevoProveedor.nombre,
-                tipo:      nuevoProveedor.tipoReparto === 'constante' ? 'Reparto constante' : 'Fecha fija',
-                fecha:     nuevoProveedor.fechaVisita || '-',
-                telefono:  nuevoProveedor.telefono    || '-'
-            });
-            return { success: true, message: 'Proveedor registrado exitosamente' };
-        }
-
-        return { success: false, message: 'Error al registrar proveedor' };
+                this._auditoria?.registrar('PROVEEDOR_CREAR', {
+                    nombre:    nuevoProveedor.nombre,
+                    tipo:      nuevoProveedor.tipoReparto === 'constante' ? 'Reparto constante' : 'Fecha fija',
+                    fecha:     nuevoProveedor.fechaVisita || '-',
+                    telefono:  nuevoProveedor.telefono    || '-'
+                });
+                return { success: true, message: 'Proveedor registrado exitosamente', id: resultado.id };
+            } catch (error) {
+                return resultadoError(error, 'Error al registrar proveedor');
+            }
+        });
     }
 
-    async actualizar(proveedorId, datos) {
-        const proveedor = this.obtenerPorId(proveedorId);
-        if (!proveedor) {
+    /** Campos que el formulario realmente cambió respecto a `base` */
+    _calcularCambios(datos, base) {
+        const nuevos = {};
+        if (datos.nombre !== undefined) {
+            nuevos.nombre = String(datos.nombre).trim();
+            if (!nuevos.nombre) throw errorNegocio('El nombre del proveedor es obligatorio');
+        }
+        if (datos.telefono !== undefined)    nuevos.telefono    = String(datos.telefono).trim();
+        if (datos.email !== undefined)       nuevos.email       = String(datos.email).trim();
+        if (datos.tipoReparto)               nuevos.tipoReparto = datos.tipoReparto;
+        if (datos.diasReparto !== undefined) nuevos.diasReparto = normalizarDias(datos.diasReparto);
+        if (datos.frecuenciaReparto !== undefined) {
+            nuevos.frecuenciaReparto = Number(datos.frecuenciaReparto) || 1;
+        }
+        if (datos.fechaVisita)                  nuevos.fechaVisita     = datos.fechaVisita;
+        if (datos.visitaRealizada !== undefined) nuevos.visitaRealizada = datos.visitaRealizada;
+
+        const valorBase = campo => campo === 'diasReparto' ? normalizarDias(base[campo])
+            : campo === 'frecuenciaReparto' ? (base[campo] || 1)
+            : campo === 'telefono' || campo === 'email' ? (base[campo] || '')
+            : base[campo];
+
+        const cambios = Object.fromEntries(
+            Object.entries(nuevos).filter(([campo, valor]) => !igual(valor, valorBase(campo))));
+
+        const tipo = cambios.tipoReparto || base.tipoReparto;
+        const cambioCalendario = ['tipoReparto', 'diasReparto', 'frecuenciaReparto'].some(c => c in cambios);
+
+        if (tipo === 'constante' && cambioCalendario) {
+            const dias = cambios.diasReparto ?? normalizarDias(base.diasReparto);
+            if (dias.length === 0) throw errorNegocio('Selecciona al menos un día de reparto');
+            cambios.fechaVisita     = this.calcularProximaFechaConstante(
+                dias, cambios.frecuenciaReparto ?? base.frecuenciaReparto ?? 1);
+            cambios.visitaRealizada = false;
+        } else if (cambios.fechaVisita !== undefined) {
+            // Solo una fecha NUEVA se valida: una visita atrasada no impide
+            // corregir el teléfono, ni se "reabre" al guardar otros datos.
+            this._validarFechaNueva(cambios.fechaVisita);
+            if (datos.visitaRealizada === undefined) cambios.visitaRealizada = false;
+        }
+
+        return { cambios, valorBase };
+    }
+
+    /**
+     * @param {object} [original] copia del proveedor al ABRIR el formulario.
+     */
+    async actualizar(proveedorId, datos, original = null) {
+        const base = original || this.obtenerPorId(proveedorId);
+        if (!base) {
             return { success: false, message: 'Proveedor no encontrado' };
         }
 
-        const datosActualizados = {
-            nombre:            datos.nombre            || proveedor.nombre,
-            telefono:          datos.telefono          !== undefined ? datos.telefono  : proveedor.telefono,
-            email:             datos.email             !== undefined ? datos.email     : proveedor.email,
-            tipoReparto:       datos.tipoReparto       || proveedor.tipoReparto,
-            diasReparto:       datos.diasReparto       !== undefined ? datos.diasReparto       : proveedor.diasReparto,
-            frecuenciaReparto: datos.frecuenciaReparto !== undefined ? datos.frecuenciaReparto : proveedor.frecuenciaReparto
-        };
+        return sinDuplicar(this._enCurso, `editar:${proveedorId}`, async () => {
+            try {
+                const { cambios, valorBase } = this._calcularCambios(datos, base);
+                if (Object.keys(cambios).length === 0) {
+                    return { success: true, message: 'Sin cambios que guardar' };
+                }
 
-        if (datos.fechaVisita) {
-            if (!this.esFechaValida(datos.fechaVisita)) {
-                return { success: false, message: 'No se pueden agendar visitas en fechas pasadas' };
+                const final = await this._mutarProveedor(proveedorId, actual => {
+                    for (const [campo, valor] of Object.entries(cambios)) {
+                        const deServidor = campo === 'diasReparto' ? normalizarDias(actual[campo])
+                            : campo === 'frecuenciaReparto' ? (actual[campo] || 1)
+                            : campo === 'telefono' || campo === 'email' ? (actual[campo] || '')
+                            : actual[campo];
+                        if (!igual(deServidor, valorBase(campo)) && !igual(deServidor, valor)) {
+                            throw errorNegocio(
+                                `Cambió ${ETIQUETAS_CAMPO[campo]} mientras editabas. ` +
+                                'Cierra el formulario, vuelve a abrirlo y repite el cambio.');
+                        }
+                    }
+                    return cambios;
+                });
+
+                this._auditoria?.registrar('PROVEEDOR_EDITAR', {
+                    nombre:         final.nombre,
+                    tipo:           final.tipoReparto,
+                    proximaVisita:  final.fechaVisita || '-',
+                    camposEditados: Object.keys(cambios).join(', ')
+                });
+                return { success: true, message: 'Proveedor actualizado' };
+            } catch (error) {
+                return resultadoError(error, 'Error al actualizar proveedor');
             }
-            datosActualizados.fechaVisita     = datos.fechaVisita;
-            datosActualizados.visitaRealizada = false;
-        }
-
-        if (datos.diasReparto && datosActualizados.tipoReparto === 'constante' && datos.diasReparto.length > 0) {
-            const frecuencia = datos.frecuenciaReparto || proveedor.frecuenciaReparto || 1;
-            datosActualizados.fechaVisita     = this.calcularProximaFechaConstante(datos.diasReparto, frecuencia);
-            datosActualizados.visitaRealizada = false;
-        }
-
-        if (datos.visitaRealizada !== undefined) {
-            datosActualizados.visitaRealizada = datos.visitaRealizada;
-        }
-
-        const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, datosActualizados);
-
-        if (resultado.success) {
-            this._auditoria?.registrar('PROVEEDOR_EDITAR', {
-                nombre:         datosActualizados.nombre,
-                tipo:           datosActualizados.tipoReparto,
-                proximaVisita:  datosActualizados.fechaVisita || '-'
-            });
-            return { success: true, message: 'Proveedor actualizado' };
-        }
-
-        return { success: false, message: 'Error al actualizar proveedor' };
+        });
     }
 
+    /**
+     * Lee el proveedor del servidor y le aplica `calcularCambios(actual)` en una
+     * transacción: dos cambios simultáneos (ej. dos cajas agregando productos al
+     * catálogo) se aplican uno sobre otro en lugar de sobrescribirse.
+     * Devuelve el proveedor resultante.
+     */
+    async _mutarProveedor(proveedorId, calcularCambios) {
+        const ref = StorageManager.getDocRef(STORAGE_KEYS.PROVEEDORES, proveedorId);
+        return StorageManager.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            if (!snap.exists) throw errorNegocio('El proveedor ya no existe');
+            const actual  = { ...snap.data(), id: proveedorId };
+            const cambios = calcularCambios(actual);
+            tx.update(ref, { ...cambios, updatedAt: StorageManager.marcaServidor() });
+            return { ...actual, ...cambios };
+        });
+    }
+
+    /**
+     * No elimina proveedores con pedidos pendientes. El historial (compras
+     * recibidas y visitas) se conserva.
+     */
     async eliminar(proveedorId) {
         const proveedor = this.obtenerPorId(proveedorId);
-        const resultado = await StorageManager.delete(STORAGE_KEYS.PROVEEDORES, proveedorId);
+        if (!proveedor) return { success: false, message: 'Proveedor no encontrado' };
 
-        if (resultado.success) {
-            if (proveedor) {
+        return sinDuplicar(this._enCurso, `eliminar:${proveedorId}`, async () => {
+            try {
+                const ref = StorageManager.getDocRef(STORAGE_KEYS.PROVEEDORES, proveedorId);
+                await StorageManager.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) throw errorNegocio('El proveedor ya había sido eliminado');
+                    // La consulta va dentro de la función: si alguien crea un pedido
+                    // a la vez, la transacción se repite y vuelve a consultar.
+                    const pedidos = await StorageManager.queryWhere(
+                        STORAGE_KEYS.PEDIDOS, 'proveedorId', proveedorId);
+                    const pendientes = pedidos.filter(p => !p.completado).length;
+                    if (pendientes > 0) {
+                        throw errorNegocio(
+                            `No se puede eliminar "${proveedor.nombre}": tiene ${pendientes} pedido(s) pendiente(s). ` +
+                            'Recíbelos o elimínalos primero.');
+                    }
+                    tx.delete(ref);
+                });
+
                 this._auditoria?.registrar('PROVEEDOR_ELIMINAR', {
                     nombre:   proveedor.nombre,
                     telefono: proveedor.telefono || '-'
                 });
+                return { success: true, message: 'Proveedor eliminado' };
+            } catch (error) {
+                return resultadoError(error, 'Error al eliminar proveedor');
             }
-            return { success: true, message: 'Proveedor eliminado' };
-        }
-
-        return { success: false, message: 'Error al eliminar proveedor' };
+        });
     }
 
     ordenarPorFecha() {
@@ -160,31 +273,75 @@ export class ProveedoresManager {
         return fechaVisita === hoyStr;
     }
 
-    async marcarVisitaRealizada(proveedorId) {
+    /**
+     * Marca la visita y, en la MISMA transacción, la guarda en el historial. En
+     * reparto constante también deja programada la siguiente.
+     *
+     * @param {string} proveedorId
+     * @param {string} [fechaEsperada] fecha de visita que el usuario vio al
+     *   confirmar; si ya cambió (otra caja la marcó) no se registra de nuevo.
+     */
+    async marcarVisitaRealizada(proveedorId, fechaEsperada = undefined) {
         const proveedor = this.obtenerPorId(proveedorId);
         if (!proveedor) {
             return { success: false, message: 'Proveedor no encontrado' };
         }
+        const esperada = fechaEsperada ?? proveedor.fechaVisita;
 
-        const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, {
-            visitaRealizada: true
+        return sinDuplicar(this._enCurso, `visita:${proveedorId}`, async () => {
+            try {
+                const ref       = StorageManager.getDocRef(STORAGE_KEYS.PROVEEDORES, proveedorId);
+                const visitaRef = StorageManager.getDocRef(STORAGE_KEYS.VISITAS);
+
+                const { actual, cambios, proximaFecha } = await StorageManager.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) throw errorNegocio('El proveedor ya no existe');
+                    const actual = { ...snap.data(), id: proveedorId };
+                    if (actual.visitaRealizada) throw errorNegocio('Esta visita ya estaba registrada');
+                    if ((actual.fechaVisita ?? null) !== (esperada ?? null)) {
+                        throw errorNegocio('La visita cambió o ya fue registrada. Revisa la fecha actual.');
+                    }
+
+                    const esConstante = actual.tipoReparto === 'constante' && actual.diasReparto?.length > 0;
+                    const proximaFecha = esConstante
+                        ? this.calcularProximaFechaConstante(
+                            actual.diasReparto, actual.frecuenciaReparto || 1, actual.fechaVisita)
+                        : null;
+                    const cambios = esConstante
+                        ? { fechaVisita: proximaFecha, visitaRealizada: false }
+                        : { visitaRealizada: true };
+
+                    tx.update(ref, { ...cambios, updatedAt: StorageManager.marcaServidor() });
+                    tx.set(visitaRef, {
+                        proveedorId,
+                        proveedorNombre: actual.nombre,
+                        fechaProgramada: actual.fechaVisita || null,
+                        fechaRealizada:  new Date().toISOString(),
+                        createdAt:       StorageManager.marcaServidor(),
+                        updatedAt:       StorageManager.marcaServidor()
+                    });
+                    return { actual, cambios, proximaFecha };
+                });
+
+                this._auditoria?.registrar('PROVEEDOR_VISITA_MARCADA', {
+                    nombre:       actual.nombre,
+                    fechaVisita:  actual.fechaVisita || '-'
+                });
+                if (proximaFecha) {
+                    this._auditoria?.registrar('PROVEEDOR_VISITA_PROGRAMADA', {
+                        nombre: actual.nombre, nuevaFecha: proximaFecha
+                    });
+                }
+                return {
+                    success:   true,
+                    message:   'Visita marcada como realizada',
+                    proveedor: { ...actual, ...cambios },
+                    proximaFecha
+                };
+            } catch (error) {
+                return resultadoError(error, 'Error al marcar visita');
+            }
         });
-
-        if (resultado.success) {
-            await this._registrarVisitaEnHistorial(proveedor, proveedor.fechaVisita);
-
-            this._auditoria?.registrar('PROVEEDOR_VISITA_MARCADA', {
-                nombre:       proveedor.nombre,
-                fechaVisita:  proveedor.fechaVisita || '-'
-            });
-            return {
-                success:   true,
-                message:   'Visita marcada como realizada',
-                proveedor: { ...proveedor, visitaRealizada: true }
-            };
-        }
-
-        return { success: false, message: 'Error al marcar visita' };
     }
 
     async programarSiguienteVisita(proveedorId, nuevaFecha) {
@@ -195,10 +352,15 @@ export class ProveedoresManager {
 
         let fechaVisita;
 
-        if (proveedor.tipoReparto === 'constante' && proveedor.diasReparto.length > 0) {
+        if (proveedor.tipoReparto === 'constante' && proveedor.diasReparto?.length > 0) {
             const frecuencia = proveedor.frecuenciaReparto || 1;
             fechaVisita      = this.calcularProximaFechaConstante(proveedor.diasReparto, frecuencia);
         } else if (nuevaFecha) {
+            try {
+                this._validarFechaNueva(nuevaFecha);
+            } catch (error) {
+                return resultadoError(error, 'Error al programar visita');
+            }
             fechaVisita = nuevaFecha;
         } else {
             return { success: false, message: 'No se puede programar la próxima visita' };
@@ -220,31 +382,42 @@ export class ProveedoresManager {
         return { success: false, message: 'Error al programar visita' };
     }
 
-    calcularProximaFechaConstante(diasReparto, frecuencia = 1) {
-        const hoy          = new Date();
-        let proximaFecha   = new Date(hoy);
-        proximaFecha.setDate(proximaFecha.getDate() + 1);
+    /**
+     * Próxima fecha de un reparto constante.
+     *
+     * @param {number[]} diasReparto  0 = domingo … 6 = sábado
+     * @param {number}   frecuencia   cada cuántas semanas
+     * @param {string|null} fechaAncla  visita anterior ('YYYY-MM-DD'). Si se
+     *   indica, se respeta el ciclo: solo semanas múltiplo de `frecuencia`
+     *   contando desde la semana (lunes a domingo) de esa visita.
+     *   Sin ancla (alta o cambio de calendario) se toma la n-ésima coincidencia
+     *   a partir de mañana.
+     */
+    calcularProximaFechaConstante(diasReparto, frecuencia = 1, fechaAncla = null) {
+        const hoy  = inicioDelDia(new Date());
+        const cada = Math.max(1, Number(frecuencia) || 1);
+        const ancla = esFechaISOValida(fechaAncla) ? fechaLocalDesdeISO(fechaAncla) : null;
 
-        const diasEncontrados = [];
-
-        for (let i = 0; i < 21; i++) {
-            if (diasReparto.includes(proximaFecha.getDay())) {
-                diasEncontrados.push(new Date(proximaFecha));
+        if (ancla) {
+            const limite     = ancla > hoy ? ancla : hoy;
+            const lunesAncla = lunesDe(ancla);
+            for (let i = 1; i <= 7 * (cada + 1); i++) {
+                const fecha   = sumarDias(limite, i);
+                const semanas = Math.round((lunesDe(fecha) - lunesAncla) / (7 * 86400000));
+                if (diasReparto.includes(fecha.getDay()) && semanas % cada === 0) {
+                    return aFechaISOLocal(fecha);
+                }
             }
-            proximaFecha.setDate(proximaFecha.getDate() + 1);
+            return aFechaISOLocal(hoy);
         }
 
-        let indiceSeleccionado = 0;
-        if (frecuencia === 2) indiceSeleccionado = Math.min(1, diasEncontrados.length - 1);
-        else if (frecuencia === 3) indiceSeleccionado = Math.min(2, diasEncontrados.length - 1);
-
-        const fechaSeleccionada = diasEncontrados[indiceSeleccionado] || hoy;
-
-        const año = fechaSeleccionada.getFullYear();
-        const mes = String(fechaSeleccionada.getMonth() + 1).padStart(2, '0');
-        const dia = String(fechaSeleccionada.getDate()).padStart(2, '0');
-
-        return `${año}-${mes}-${dia}`;
+        const diasEncontrados = [];
+        for (let i = 1; i <= 21; i++) {
+            const fecha = sumarDias(hoy, i);
+            if (diasReparto.includes(fecha.getDay())) diasEncontrados.push(fecha);
+        }
+        const indice = Math.min(cada, diasEncontrados.length) - 1;
+        return aFechaISOLocal(diasEncontrados[indice] || hoy);
     }
 
     buscar(termino) {
@@ -278,37 +451,47 @@ export class ProveedoresManager {
         return proveedor?.productosAsociados || [];
     }
 
-    async agregarProductoAsociado(proveedorId, productoClave) {
-        const proveedor = this.obtenerPorId(proveedorId);
-        if (!proveedor) return { success: false, message: 'Proveedor no encontrado' };
+    async agregarProductoAsociado(proveedorId, productoClave, productoId = null) {
+        const claveNum = leerClave(productoClave);
+        if (claveNum === null) return { success: false, message: 'Selecciona un producto válido' };
 
-        const claveNum = parseInt(productoClave);
-        const yaExiste = (proveedor.productosAsociados || []).some(p => p.productoClave === claveNum);
-        if (yaExiste) return { success: false, message: 'Este producto ya está vinculado a este proveedor' };
+        return sinDuplicar(this._enCurso, `catalogo:${proveedorId}:${claveNum}`, async () => {
+            try {
+                const final = await this._mutarProveedor(proveedorId, actual => {
+                    const catalogo = actual.productosAsociados || [];
+                    if (catalogo.some(r => mismaReferencia(r, claveNum, productoId))) {
+                        throw errorNegocio('Este producto ya está vinculado a este proveedor');
+                    }
+                    const entrada = productoId
+                        ? { productoId, productoClave: claveNum }
+                        : { productoClave: claveNum };
+                    return { productosAsociados: [...catalogo, entrada] };
+                });
 
-        const productosAsociados = [...(proveedor.productosAsociados || []), { productoClave: claveNum }];
-        const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, { productosAsociados });
-
-        if (resultado.success) {
-            this._auditoria?.registrar('PROVEEDOR_PRODUCTO_ASOCIAR', { proveedor: proveedor.nombre, clave: claveNum });
-            return { success: true, productosAsociados };
-        }
-        return { success: false, message: 'Error al vincular producto' };
+                this._auditoria?.registrar('PROVEEDOR_PRODUCTO_ASOCIAR', { proveedor: final.nombre, clave: claveNum });
+                return { success: true, productosAsociados: final.productosAsociados };
+            } catch (error) {
+                return resultadoError(error, 'Error al vincular producto');
+            }
+        });
     }
 
-    async eliminarProductoAsociado(proveedorId, productoClave) {
-        const proveedor = this.obtenerPorId(proveedorId);
-        if (!proveedor) return { success: false, message: 'Proveedor no encontrado' };
+    async eliminarProductoAsociado(proveedorId, productoClave, productoId = null) {
+        const claveNum = leerClave(productoClave);
 
-        const claveNum = parseInt(productoClave);
-        const productosAsociados = (proveedor.productosAsociados || []).filter(p => p.productoClave !== claveNum);
-        const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, { productosAsociados });
+        return sinDuplicar(this._enCurso, `catalogo:${proveedorId}:${claveNum}`, async () => {
+            try {
+                const final = await this._mutarProveedor(proveedorId, actual => ({
+                    productosAsociados: (actual.productosAsociados || [])
+                        .filter(r => !mismaReferencia(r, claveNum, productoId))
+                }));
 
-        if (resultado.success) {
-            this._auditoria?.registrar('PROVEEDOR_PRODUCTO_QUITAR', { proveedor: proveedor.nombre, clave: claveNum });
-            return { success: true, productosAsociados };
-        }
-        return { success: false, message: 'Error al desvincular producto' };
+                this._auditoria?.registrar('PROVEEDOR_PRODUCTO_QUITAR', { proveedor: final.nombre, clave: claveNum });
+                return { success: true, productosAsociados: final.productosAsociados };
+            } catch (error) {
+                return resultadoError(error, 'Error al desvincular producto');
+            }
+        });
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -339,109 +522,109 @@ export class ProveedoresManager {
         return this.obtenerListasFrecuentes(proveedorId).length > 0;
     }
 
+    /** Filas con cantidad vacía o 0 se omiten; un valor inválido rechaza la lista */
     _sanearItemsLista(items = []) {
-        return items
-            .filter(i => parseInt(i.cantidad) > 0)
-            .map(i => ({ productoClave: parseInt(i.productoClave), cantidad: parseInt(i.cantidad) }));
+        const limpios = [];
+        for (const item of items) {
+            const texto = String(item.cantidad ?? '').trim();
+            if (texto === '' || Number(texto) === 0) continue;
+            const clave    = leerClave(item.productoClave);
+            const cantidad = leerNumero(item.cantidad);
+            if (clave === null || !(cantidad > 0) || redondearCantidad(cantidad) === 0) {
+                throw errorNegocio('Las cantidades de la lista deben ser números mayores a 0');
+            }
+            const limpio = { productoClave: clave, cantidad: redondearCantidad(cantidad) };
+            if (item.productoId) limpio.productoId = item.productoId;
+            limpios.push(limpio);
+        }
+        if (limpios.length === 0) {
+            throw errorNegocio('La lista debe tener al menos un producto con cantidad mayor a 0');
+        }
+        return limpios;
     }
 
-    /** ¿Ya existe una lista frecuente con este nombre para este proveedor? */
-    _existeNombreListaFrecuente(proveedorId, nombre, excluirListaId = null) {
-        const nombreNormalizado = nombre.trim().toLowerCase();
-        return this.obtenerListasFrecuentes(proveedorId).some(l =>
-            l.id !== excluirListaId && l.nombre.trim().toLowerCase() === nombreNormalizado
-        );
+    /** Nombre limpio y único dentro de las listas indicadas */
+    _validarNombreLista(listas, nombre, excluirListaId = null) {
+        const nombreLimpio = (nombre || '').trim();
+        if (!nombreLimpio) throw errorNegocio('La lista necesita un nombre');
+        const normalizado = nombreLimpio.toLowerCase();
+        const repetido = listas.some(l =>
+            l.id !== excluirListaId && String(l.nombre).trim().toLowerCase() === normalizado);
+        if (repetido) {
+            throw errorNegocio(
+                `Ya existe ${excluirListaId ? 'otra' : 'una'} lista frecuente llamada "${nombreLimpio}" para este proveedor. Usa otro nombre.`);
+        }
+        return nombreLimpio;
     }
 
     /** Crea una NUEVA lista frecuente (no reemplaza las existentes) */
     async crearListaFrecuente(proveedorId, nombre, items = []) {
-        const proveedor = this.obtenerPorId(proveedorId);
-        if (!proveedor) return { success: false, message: 'Proveedor no encontrado' };
+        const llave = `lista:${proveedorId}:${String(nombre || '').trim().toLowerCase()}`;
+        return sinDuplicar(this._enCurso, llave, async () => {
+            try {
+                const itemsLimpios = this._sanearItemsLista(items);
+                const id = `lf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                let nuevaLista;
 
-        const nombreLimpio = (nombre || '').trim();
-        if (!nombreLimpio) return { success: false, message: 'La lista necesita un nombre' };
+                const final = await this._mutarProveedor(proveedorId, actual => {
+                    const listas = actual.listasFrecuentes || [];
+                    nuevaLista = { id, nombre: this._validarNombreLista(listas, nombre), items: itemsLimpios };
+                    return { listasFrecuentes: [...listas, nuevaLista] };
+                });
 
-        // ── Nombre único por proveedor ──
-        if (this._existeNombreListaFrecuente(proveedorId, nombreLimpio)) {
-            return {
-                success: false,
-                message: `Ya existe una lista frecuente llamada "${nombreLimpio}" para este proveedor. Usa otro nombre.`
-            };
-        }
-
-        const itemsLimpios = this._sanearItemsLista(items);
-        if (itemsLimpios.length === 0) return { success: false, message: 'La lista debe tener al menos un producto con cantidad mayor a 0' };
-
-        const nuevaLista = {
-            id:     `lf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-            nombre: nombreLimpio,
-            items:  itemsLimpios
-        };
-
-        const listasFrecuentes = [...(proveedor.listasFrecuentes || []), nuevaLista];
-        const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, { listasFrecuentes });
-
-        if (resultado.success) {
-            this._auditoria?.registrar('PROVEEDOR_LISTA_FRECUENTE_GUARDAR', {
-                proveedor: proveedor.nombre, lista: nombreLimpio, productos: itemsLimpios.length
-            });
-            return { success: true, listasFrecuentes, lista: nuevaLista };
-        }
-        return { success: false, message: 'Error al crear la lista frecuente' };
+                this._auditoria?.registrar('PROVEEDOR_LISTA_FRECUENTE_GUARDAR', {
+                    proveedor: final.nombre, lista: nuevaLista.nombre, productos: itemsLimpios.length
+                });
+                return { success: true, listasFrecuentes: final.listasFrecuentes, lista: nuevaLista };
+            } catch (error) {
+                return resultadoError(error, 'Error al crear la lista frecuente');
+            }
+        });
     }
 
     /** Edita una lista frecuente existente (nombre y/o items) */
     async actualizarListaFrecuente(proveedorId, listaId, { nombre, items }) {
-        const proveedor = this.obtenerPorId(proveedorId);
-        if (!proveedor) return { success: false, message: 'Proveedor no encontrado' };
+        return sinDuplicar(this._enCurso, `lista:${proveedorId}:${listaId}`, async () => {
+            try {
+                const itemsLimpios = this._sanearItemsLista(items || []);
+                let nombreLimpio;
 
-        const existe = (proveedor.listasFrecuentes || []).some(l => l.id === listaId);
-        if (!existe) return { success: false, message: 'Lista frecuente no encontrada' };
+                const final = await this._mutarProveedor(proveedorId, actual => {
+                    const listas = actual.listasFrecuentes || [];
+                    if (!listas.some(l => l.id === listaId)) throw errorNegocio('Lista frecuente no encontrada');
+                    nombreLimpio = this._validarNombreLista(listas, nombre, listaId);
+                    return { listasFrecuentes: listas.map(l =>
+                        l.id === listaId ? { ...l, nombre: nombreLimpio, items: itemsLimpios } : l) };
+                });
 
-        const nombreLimpio = (nombre || '').trim();
-        if (!nombreLimpio) return { success: false, message: 'La lista necesita un nombre' };
-
-        // ── Nombre único por proveedor (excluyendo la propia lista) ──
-        if (this._existeNombreListaFrecuente(proveedorId, nombreLimpio, listaId)) {
-            return {
-                success: false,
-                message: `Ya existe otra lista frecuente llamada "${nombreLimpio}" para este proveedor. Usa otro nombre.`
-            };
-        }
-
-        const itemsLimpios = this._sanearItemsLista(items || []);
-        if (itemsLimpios.length === 0) return { success: false, message: 'La lista debe tener al menos un producto con cantidad mayor a 0' };
-
-        const listasFrecuentes = (proveedor.listasFrecuentes || []).map(l =>
-            l.id === listaId ? { ...l, nombre: nombreLimpio, items: itemsLimpios } : l
-        );
-
-        const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, { listasFrecuentes });
-
-        if (resultado.success) {
-            this._auditoria?.registrar('PROVEEDOR_LISTA_FRECUENTE_GUARDAR', {
-                proveedor: proveedor.nombre, lista: nombreLimpio, productos: itemsLimpios.length
-            });
-            return { success: true, listasFrecuentes };
-        }
-        return { success: false, message: 'Error al actualizar la lista frecuente' };
+                this._auditoria?.registrar('PROVEEDOR_LISTA_FRECUENTE_GUARDAR', {
+                    proveedor: final.nombre, lista: nombreLimpio, productos: itemsLimpios.length
+                });
+                return { success: true, listasFrecuentes: final.listasFrecuentes };
+            } catch (error) {
+                return resultadoError(error, 'Error al actualizar la lista frecuente');
+            }
+        });
     }
 
     async eliminarListaFrecuente(proveedorId, listaId) {
-        const proveedor = this.obtenerPorId(proveedorId);
-        if (!proveedor) return { success: false, message: 'Proveedor no encontrado' };
+        return sinDuplicar(this._enCurso, `lista:${proveedorId}:${listaId}`, async () => {
+            try {
+                let eliminada;
+                const final = await this._mutarProveedor(proveedorId, actual => {
+                    const listas = actual.listasFrecuentes || [];
+                    eliminada = listas.find(l => l.id === listaId);
+                    return { listasFrecuentes: listas.filter(l => l.id !== listaId) };
+                });
 
-        const lista = (proveedor.listasFrecuentes || []).find(l => l.id === listaId);
-        const listasFrecuentes = (proveedor.listasFrecuentes || []).filter(l => l.id !== listaId);
-        const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, { listasFrecuentes });
-
-        if (resultado.success) {
-            this._auditoria?.registrar('PROVEEDOR_LISTA_FRECUENTE_ELIMINAR', {
-                proveedor: proveedor.nombre, lista: lista?.nombre || listaId
-            });
-            return { success: true, listasFrecuentes };
-        }
-        return { success: false, message: 'Error al eliminar la lista frecuente' };
+                this._auditoria?.registrar('PROVEEDOR_LISTA_FRECUENTE_ELIMINAR', {
+                    proveedor: final.nombre, lista: eliminada?.nombre || listaId
+                });
+                return { success: true, listasFrecuentes: final.listasFrecuentes };
+            } catch (error) {
+                return resultadoError(error, 'Error al eliminar la lista frecuente');
+            }
+        });
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -449,12 +632,12 @@ export class ProveedoresManager {
     // ═══════════════════════════════════════════════════════════════
 
     async cargarVisitas() {
-        this.visitas = await StorageManager.loadAll('visitasProveedor');
+        this.visitas = await StorageManager.loadAll(STORAGE_KEYS.VISITAS);
         return this.visitas;
     }
 
     iniciarEscuchaVisitas(callback) {
-        this.unsubscribeVisitas = StorageManager.onSnapshot('visitasProveedor', (visitas) => {
+        this.unsubscribeVisitas = StorageManager.onSnapshot(STORAGE_KEYS.VISITAS, (visitas) => {
             this.visitas = visitas;
             if (callback) callback(visitas);
         });
@@ -468,15 +651,5 @@ export class ProveedoresManager {
         return this.visitas
             .filter(v => v.proveedorId === proveedorId)
             .sort((a, b) => new Date(b.fechaRealizada) - new Date(a.fechaRealizada));
-    }
-
-    async _registrarVisitaEnHistorial(proveedor, fechaProgramada) {
-        const registro = {
-            proveedorId:     proveedor.id,
-            proveedorNombre: proveedor.nombre,
-            fechaProgramada: fechaProgramada || null,
-            fechaRealizada:  new Date().toISOString()
-        };
-        await StorageManager.add('visitasProveedor', registro);
     }
 }

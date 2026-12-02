@@ -1,27 +1,32 @@
 // pedidos.js - Módulo para gestión de listas de pedidos a proveedores
 
-import { StorageManager } from './storage.js';
+import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { filtrarPorPeriodo, tituloPeriodo } from './fechasUtil.js';
 import { descargarArchivoTexto } from './descargas.js';
+import {
+    leerNumero, leerClave, redondearMoneda, redondearCantidad, cantidadValida,
+    errorNegocio, resultadoError, sinDuplicar
+} from './util.js';
 
 export class PedidosManager {
     constructor() {
         this.pedidos = [];
         this.unsubscribe = null;
         this._auditoria        = null;
-        this._productosManager = null; // solo para aumentarStock() al recibir
+        this._productosManager = null; // para resolver el id y tipo de cada producto
+        this._enCurso          = new Set();
     }
 
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
     setProductosManager(mgr) { this._productosManager = mgr; }
 
     async cargarPedidos() {
-        this.pedidos = await StorageManager.loadAll('pedidos');
+        this.pedidos = await StorageManager.loadAll(STORAGE_KEYS.PEDIDOS);
         return this.pedidos;
     }
 
     iniciarEscucha(callback) {
-        this.unsubscribe = StorageManager.onSnapshot('pedidos', (pedidos) => {
+        this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.PEDIDOS, (pedidos) => {
             this.pedidos = pedidos;
             if (callback) callback(pedidos);
         });
@@ -68,7 +73,7 @@ export class PedidosManager {
     _itemsSonIguales(itemsA = [], itemsB = []) {
         if (itemsA.length !== itemsB.length) return false;
         const normalizar = (items) => items
-            .map(i => `${i.productoClave}:${parseInt(i.cantidad)}`)
+            .map(i => `${Number(i.productoClave)}:${Number(i.cantidad)}`)
             .sort();
         const a = normalizar(itemsA);
         const b = normalizar(itemsB);
@@ -85,96 +90,153 @@ export class PedidosManager {
         );
     }
 
-    async crearPedido(proveedorId, proveedorNombre, items = []) {
-        const itemsValidos = items.filter(i => parseInt(i.cantidad) > 0);
+    /**
+     * Valida y normaliza los productos de un pedido. Las filas con cantidad
+     * vacía o 0 se omiten; cualquier otro valor inválido rechaza la operación
+     * completa (nunca se guarda NaN ni una cantidad negativa o truncada).
+     */
+    _prepararItems(items = []) {
+        const preparados = [];
+        for (const item of items) {
+            const texto = String(item.cantidad ?? '').trim();
+            if (texto === '' || Number(texto) === 0) continue;
 
-        if (this._existePedidoIdenticoPendiente(proveedorId, itemsValidos)) {
-            return {
-                success: false,
-                message: 'Ya existe un pedido pendiente con exactamente los mismos productos y cantidades para este proveedor.'
-            };
-        }
+            const nombre   = item.productoNombre || `clave ${item.productoClave}`;
+            const clave    = leerClave(item.productoClave);
+            if (clave === null) throw errorNegocio(`Clave inválida en "${nombre}"`);
 
-        const nuevoPedido = {
-            proveedorId,
-            proveedorNombre,
-            items: items.map(item => ({
-                productoId: item.productoId,
-                productoClave: item.productoClave,
+            const producto = this._productosManager?.obtenerPorReferencia(
+                { productoId: item.productoId, productoClave: clave });
+            const cantidad = leerNumero(item.cantidad);
+            const esGranel = Boolean(producto?.esGranel);
+            if (!cantidadValida(cantidad, esGranel)) {
+                throw errorNegocio(esGranel
+                    ? `La cantidad de "${nombre}" debe ser mayor a 0`
+                    : `La cantidad de "${nombre}" debe ser un número entero mayor a 0`);
+            }
+
+            const precio = leerNumero(item.precioCompra);
+            if (!(precio >= 0)) throw errorNegocio(`El precio de compra de "${nombre}" no es válido`);
+
+            preparados.push({
+                productoId:     item.productoId || producto?.id || null,
+                productoClave:  clave,
                 productoNombre: item.productoNombre,
-                cantidad: parseInt(item.cantidad),
-                precioCompra: parseFloat(item.precioCompra),
-                subtotal: parseFloat(item.precioCompra) * parseInt(item.cantidad)
-            })),
-            completado: false,
-            fechaCreacion: new Date().toISOString(),
-            total: this.calcularTotal(items)
-        };
-
-        const resultado = await StorageManager.add('pedidos', nuevoPedido);
-
-        if (resultado.success) {
-            const pedidoFinal = { ...nuevoPedido, id: resultado.id };
-
-            this._auditoria?.registrar('PEDIDO_CREAR', {
-                proveedor: proveedorNombre,
-                productos: nuevoPedido.items.length,
-                total:     `$${nuevoPedido.total.toFixed(2)}`
+                cantidad:       redondearCantidad(cantidad),
+                precioCompra:   precio,
+                subtotal:       redondearMoneda(precio * cantidad)
             });
-
-            return { success: true, pedido: pedidoFinal };
         }
+        if (preparados.length === 0) {
+            throw errorNegocio('El pedido debe tener al menos un producto con cantidad mayor a 0');
+        }
+        return preparados;
+    }
 
-        return { success: false, message: 'Error al crear pedido' };
+    async crearPedido(proveedorId, proveedorNombre, items = []) {
+        return sinDuplicar(this._enCurso, `crear:${proveedorId}`, async () => {
+            try {
+                const itemsValidos = this._prepararItems(items);
+
+                if (this._existePedidoIdenticoPendiente(proveedorId, itemsValidos)) {
+                    throw errorNegocio('Ya existe un pedido pendiente con exactamente los mismos productos y cantidades para este proveedor.');
+                }
+
+                const nuevoPedido = {
+                    proveedorId,
+                    proveedorNombre,
+                    items:         itemsValidos,
+                    completado:    false,
+                    fechaCreacion: new Date().toISOString(),
+                    total:         this.calcularTotal(itemsValidos)
+                };
+
+                const ref          = StorageManager.getDocRef(STORAGE_KEYS.PEDIDOS);
+                const proveedorRef = StorageManager.getDocRef(STORAGE_KEYS.PROVEEDORES, proveedorId);
+                await StorageManager.runTransaction(async tx => {
+                    const proveedor = await tx.get(proveedorRef);
+                    if (!proveedor.exists) throw errorNegocio('El proveedor ya no existe');
+                    tx.set(ref, {
+                        ...nuevoPedido,
+                        createdAt: StorageManager.marcaServidor(),
+                        updatedAt: StorageManager.marcaServidor()
+                    });
+                    // Tocar al proveedor hace que una eliminación simultánea se
+                    // repita y detecte este pedido (ver proveedores.eliminar).
+                    tx.update(proveedorRef, { ultimoPedidoEn: StorageManager.marcaServidor() });
+                });
+
+                this._auditoria?.registrar('PEDIDO_CREAR', {
+                    proveedor: proveedorNombre,
+                    productos: nuevoPedido.items.length,
+                    total:     `$${nuevoPedido.total.toFixed(2)}`
+                });
+
+                return { success: true, pedido: { ...nuevoPedido, id: ref.id } };
+            } catch (error) {
+                return resultadoError(error, 'Error al crear pedido');
+            }
+        });
     }
 
     /**
-     * Sobrescribe por completo los items de un pedido PENDIENTE.
-     * Usado para "editar pedido" antes de que llegue el proveedor.
+     * Sobrescribe los items de un pedido PENDIENTE ("editar pedido" antes de
+     * que llegue el proveedor). El estado se vuelve a comprobar en el servidor:
+     * un dispositivo desactualizado no puede reescribir un pedido ya recibido.
+     *
+     * @param {Array|null} itemsAlAbrir items del pedido cuando se abrió el
+     *   formulario; si en el servidor ya son otros, se rechaza.
      */
-    async actualizarItemsPedido(pedidoId, itemsCatalogo = []) {
+    async actualizarItemsPedido(pedidoId, itemsCatalogo = [], itemsAlAbrir = null) {
         const pedido = this.obtenerPorId(pedidoId);
         if (!pedido) return { success: false, message: 'Pedido no encontrado' };
         if (pedido.completado) return { success: false, message: 'No se pueden modificar pedidos completados' };
 
-        const items = itemsCatalogo
-            .filter(i => parseInt(i.cantidad) > 0)
-            .map(i => ({
-                productoId:     i.productoId || null,
-                productoClave:  i.productoClave,
-                productoNombre: i.productoNombre,
-                cantidad:       parseInt(i.cantidad),
-                precioCompra:   parseFloat(i.precioCompra),
-                subtotal:       parseFloat(i.precioCompra) * parseInt(i.cantidad)
-            }));
+        return sinDuplicar(this._enCurso, `pedido:${pedidoId}`, async () => {
+            try {
+                const items = this._prepararItems(itemsCatalogo);
 
-        if (items.length === 0) {
-            return { success: false, message: 'El pedido debe tener al menos un producto con cantidad mayor a 0' };
-        }
+                // ── No permitir dejar el pedido idéntico a otro pedido pendiente ──
+                if (this._existePedidoIdenticoPendiente(pedido.proveedorId, items, pedidoId)) {
+                    throw errorNegocio('Ya existe otro pedido pendiente con exactamente los mismos productos y cantidades.');
+                }
 
-        // ── No permitir dejar el pedido idéntico a otro pedido pendiente ──
-        if (this._existePedidoIdenticoPendiente(pedido.proveedorId, items, pedidoId)) {
-            return {
-                success: false,
-                message: 'Ya existe otro pedido pendiente con exactamente los mismos productos y cantidades.'
-            };
-        }
+                const total = this.calcularTotal(items);
+                const ref   = StorageManager.getDocRef(STORAGE_KEYS.PEDIDOS, pedidoId);
 
-        const total = items.reduce((sum, i) => sum + i.subtotal, 0);
+                await StorageManager.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) throw errorNegocio('El pedido ya no existe');
+                    if (snap.data().completado) throw errorNegocio('El pedido ya fue recibido; no se puede modificar');
+                    if (itemsAlAbrir && !this._mismoContenido(snap.data().items, itemsAlAbrir)) {
+                        throw errorNegocio('El pedido cambió mientras lo editabas. Ciérralo y vuelve a abrirlo.');
+                    }
+                    tx.update(ref, {
+                        items, total,
+                        fechaModificacion: new Date().toISOString(),
+                        updatedAt:         StorageManager.marcaServidor()
+                    });
+                });
 
-        const resultado = await StorageManager.update('pedidos', pedidoId, {
-            items, total, fechaModificacion: new Date().toISOString()
+                this._auditoria?.registrar('PEDIDO_EDITAR', {
+                    proveedor: pedido.proveedorNombre,
+                    productos: items.length,
+                    total:     `$${total.toFixed(2)}`
+                });
+                return { success: true, items, total };
+            } catch (error) {
+                return resultadoError(error, 'Error al actualizar el pedido');
+            }
         });
+    }
 
-        if (resultado.success) {
-            this._auditoria?.registrar('PEDIDO_EDITAR', {
-                proveedor: pedido.proveedorNombre,
-                productos: items.length,
-                total:     `$${total.toFixed(2)}`
-            });
-            return { success: true, items, total };
-        }
-        return { success: false, message: 'Error al actualizar el pedido' };
+    /** Mismas líneas (clave, cantidad y precio), sin importar el orden */
+    _mismoContenido(itemsA = [], itemsB = []) {
+        const firma = items => (items || [])
+            .map(i => `${Number(i.productoClave)}:${Number(i.cantidad)}:${Number(i.precioCompra)}`)
+            .sort()
+            .join('|');
+        return firma(itemsA) === firma(itemsB);
     }
 
     async eliminarPedido(pedidoId) {
@@ -187,18 +249,27 @@ export class PedidosManager {
             return { success: false, message: 'No se pueden eliminar pedidos completados. Están guardados en reportes.' };
         }
 
-        const resultado = await StorageManager.delete('pedidos', pedidoId);
+        return sinDuplicar(this._enCurso, `pedido:${pedidoId}`, async () => {
+            try {
+                const ref = StorageManager.getDocRef(STORAGE_KEYS.PEDIDOS, pedidoId);
+                await StorageManager.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) throw errorNegocio('El pedido ya había sido eliminado');
+                    if (snap.data().completado) {
+                        throw errorNegocio('No se pueden eliminar pedidos completados. Están guardados en reportes.');
+                    }
+                    tx.delete(ref);
+                });
 
-        if (resultado.success) {
-            this._auditoria?.registrar('PEDIDO_ELIMINAR', {
-                proveedor: pedido.proveedorNombre,
-                productos: pedido.items.length
-            });
-
-            return { success: true, message: 'Pedido eliminado' };
-        }
-
-        return { success: false, message: 'Error al eliminar pedido' };
+                this._auditoria?.registrar('PEDIDO_ELIMINAR', {
+                    proveedor: pedido.proveedorNombre,
+                    productos: pedido.items.length
+                });
+                return { success: true, message: 'Pedido eliminado' };
+            } catch (error) {
+                return resultadoError(error, 'Error al eliminar pedido');
+            }
+        });
     }
 
     async duplicarPedido(pedidoId) {
@@ -215,11 +286,8 @@ export class PedidosManager {
     }
 
     calcularTotal(items) {
-        return items.reduce((sum, item) => {
-            const precio = parseFloat(item.precioCompra);
-            const cantidad = parseInt(item.cantidad);
-            return sum + (precio * cantidad);
-        }, 0);
+        return redondearMoneda(items.reduce((sum, item) =>
+            sum + redondearMoneda(Number(item.precioCompra) * Number(item.cantidad)), 0));
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -236,13 +304,43 @@ export class PedidosManager {
     // sola recepción.
     //
     // Solo se toca Productos para UNA cosa: sumar la cantidad recibida al
-    // stock (aumentarStock).
+    // stock. El cierre del pedido y la suma de stock se guardan en UNA sola
+    // transacción: o se aplican los dos o ninguno, y un pedido no puede
+    // recibirse dos veces (ni desde dos dispositivos).
     // ═══════════════════════════════════════════════════════════════
 
     /**
+     * Relaciona cada fila del checklist con una línea del pedido guardado.
+     * Toda fila y toda línea deben corresponder; si no, el pedido cambió.
+     */
+    _emparejarRecepcion(originales, filas) {
+        const libres = [...originales];
+        const pares  = filas.map(fila => {
+            const i = libres.findIndex(o => (fila.productoId && o.productoId)
+                ? o.productoId === fila.productoId
+                : Number(o.productoClave) === Number(fila.productoClave));
+            if (i < 0) return null;
+            return { fila, original: libres.splice(i, 1)[0] };
+        });
+        if (pares.includes(null) || libres.length > 0) {
+            throw errorNegocio('El pedido cambió mientras lo recibías. Cierra la ventana y vuelve a abrirlo.');
+        }
+        return pares;
+    }
+
+    /** Id del producto al que apunta una línea; null si no puede saberse con certeza */
+    async _idDeProducto(linea) {
+        if (linea.productoId) return linea.productoId;
+        // Pedidos antiguos sin productoId: solo si la clave identifica a UN producto
+        const coincidencias = await StorageManager.queryWhere(
+            STORAGE_KEYS.PRODUCTOS, 'clave', Number(linea.productoClave));
+        return coincidencias.length === 1 ? coincidencias[0].id : null;
+    }
+
+    /**
      * @param {string} pedidoId
-     * @param {Array|null} itemsRecibidos - checklist resultante:
-     *        [{ productoClave, productoNombre, cantidad, precioCompra, recibido }]
+     * @param {Array|null} itemsRecibidos - checklist COMPLETO (todas las filas):
+     *        [{ productoId?, productoClave, productoNombre, cantidad, precioCompra, recibido }]
      *        Si es null, se asume que TODO el pedido llegó tal cual fue creado.
      */
     async completarPedido(pedidoId, itemsRecibidos = null) {
@@ -254,71 +352,117 @@ export class PedidosManager {
             return { success: false, message: 'Este pedido ya está completado' };
         }
 
-        const base = itemsRecibidos || pedido.items.map(i => ({
-            productoClave:  i.productoClave,
-            productoNombre: i.productoNombre,
-            cantidad:       i.cantidad,
-            precioCompra:   i.precioCompra,
-            recibido:       true
-        }));
+        return sinDuplicar(this._enCurso, `pedido:${pedidoId}`, async () => {
+            try {
+                const ref = StorageManager.getDocRef(STORAGE_KEYS.PEDIDOS, pedidoId);
+                const resultado = await StorageManager.runTransaction(
+                    tx => this._recibirEnTransaccion(tx, ref, itemsRecibidos));
 
-        const itemsFinales = base
-            .filter(i => i.recibido)
-            .map(i => ({
-                productoId:     i.productoId || null,
-                productoClave:  i.productoClave,
-                productoNombre: i.productoNombre,
-                cantidad:       parseInt(i.cantidad),
-                precioCompra:   parseFloat(i.precioCompra),
-                subtotal:       parseFloat(i.precioCompra) * parseInt(i.cantidad)
-            }));
+                const { actual, cierre, productosNoActualizados } = resultado;
+                const originales = actual.items || [];
 
-        if (itemsFinales.length === 0) {
-            return { success: false, message: 'Debes marcar al menos un producto como recibido' };
-        }
+                this._auditoria?.registrar('PEDIDO_COMPLETAR', {
+                    proveedor:          actual.proveedorNombre,
+                    productosRecibidos: cierre.items.length,
+                    productosPedidos:   originales.length,
+                    recepcionParcial:   resultado.esParcial ? 'Sí' : 'No',
+                    sinActualizarStock: productosNoActualizados.join(', ') || '-',
+                    total:              `$${cierre.total.toFixed(2)}`
+                });
 
-        const nuevoTotal      = itemsFinales.reduce((sum, i) => sum + i.subtotal, 0);
-        const fechaCompletado = new Date().toISOString();
-
-        const resultado = await StorageManager.update('pedidos', pedidoId, {
-            items:      itemsFinales,
-            total:      nuevoTotal,
-            completado: true,
-            fechaCompletado
+                return {
+                    success: true,
+                    pedido: { ...actual, ...cierre, id: pedidoId },
+                    productosNoActualizados
+                };
+            } catch (error) {
+                return resultadoError(error, 'Error al completar pedido. No se modificó el pedido ni el stock');
+            }
         });
+    }
 
-        if (!resultado.success) {
-            return { success: false, message: 'Error al completar pedido' };
+    async _recibirEnTransaccion(tx, ref, itemsRecibidos) {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw errorNegocio('El pedido ya no existe');
+        const actual = snap.data();
+        if (actual.completado) throw errorNegocio('Este pedido ya está completado');
+
+        const originales = actual.items || [];
+        const filas = itemsRecibidos || originales.map(i => ({ ...i, recibido: true }));
+        const recibidos = this._emparejarRecepcion(originales, filas).filter(p => p.fila.recibido);
+        if (recibidos.length === 0) {
+            throw errorNegocio('Debes marcar al menos un producto como recibido');
         }
 
-        // ── Actualizar SOLO stock (nunca el precio maestro de Productos) ──
-        // Se hace secuencialmente (no en paralelo) porque aumentarStock() lee
-        // el stock actual en memoria antes de escribir: si dos items del mismo
-        // pedido compartieran clave, ejecutarlos en paralelo podría perder un
-        // incremento (ambos leerían el mismo stock inicial).
-        const productosNoActualizados = [];
-        if (this._productosManager) {
-            for (const item of itemsFinales) {
-                const r = await this._productosManager.aumentarStock(item.productoClave, item.cantidad);
-                if (!r.success) productosNoActualizados.push(item.productoNombre);
+        // ── 1) Lecturas ──
+        const productos = new Map(); // id → datos (o null si ya no existe)
+        for (const par of recibidos) {
+            par.productoId = await this._idDeProducto(par.original);
+            if (par.productoId && !productos.has(par.productoId)) {
+                const pSnap = await tx.get(
+                    StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, par.productoId));
+                productos.set(par.productoId, pSnap.exists ? pSnap.data() : null);
             }
         }
 
-        const huboProductosNoRecibidos = itemsFinales.length < pedido.items.length;
+        // ── 2) Validaciones y cálculo ──
+        const incrementos = new Map();
+        const productosNoActualizados = [];
+        let hayDiferencias = recibidos.length < originales.length;
 
-        this._auditoria?.registrar('PEDIDO_COMPLETAR', {
-            proveedor:          pedido.proveedorNombre,
-            productosRecibidos: itemsFinales.length,
-            productosPedidos:   pedido.items.length,
-            recepcionParcial:   huboProductosNoRecibidos ? 'Sí' : 'No',
-            total:              `$${nuevoTotal.toFixed(2)}`
+        const itemsFinales = recibidos.map(({ fila, original, productoId }) => {
+            const producto = productoId ? productos.get(productoId) : null;
+            const nombre   = original.productoNombre;
+            const cantidad = leerNumero(fila.cantidad);
+            const permiteDecimales = producto
+                ? Boolean(producto.esGranel)
+                : !Number.isInteger(Number(original.cantidad));
+            if (!cantidadValida(cantidad, permiteDecimales)) {
+                throw errorNegocio(
+                    `Cantidad recibida no válida en "${nombre}". Si no llegó, desmárcalo.`);
+            }
+            const precio = leerNumero(fila.precioCompra);
+            if (!(precio >= 0)) throw errorNegocio(`Precio no válido en "${nombre}"`);
+
+            if (producto) {
+                incrementos.set(productoId, (incrementos.get(productoId) || 0) + cantidad);
+            } else {
+                productosNoActualizados.push(nombre);
+            }
+            if (cantidad < Number(original.cantidad)) hayDiferencias = true;
+
+            return {
+                productoId:     producto ? productoId : (original.productoId || null),
+                productoClave:  original.productoClave,
+                productoNombre: nombre,
+                cantidad:       redondearCantidad(cantidad),
+                precioCompra:   precio,
+                subtotal:       redondearMoneda(precio * cantidad)
+            };
         });
 
-        return {
-            success: true,
-            pedido: { ...pedido, items: itemsFinales, total: nuevoTotal, completado: true, fechaCompletado },
-            productosNoActualizados
+        // ── 3) Escrituras ──
+        for (const [productoId, incremento] of incrementos) {
+            const stock = Number(productos.get(productoId).stock) || 0;
+            tx.update(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId), {
+                stock:     redondearCantidad(stock + incremento),
+                updatedAt: StorageManager.marcaServidor()
+            });
+        }
+
+        const cierre = {
+            items:           itemsFinales,
+            total:           this.calcularTotal(itemsFinales),
+            completado:      true,
+            fechaCompletado: new Date().toISOString(),
+            // Lo que se pidió se conserva junto a lo que realmente llegó
+            itemsOriginales: originales,
+            totalOriginal:   actual.total ?? this.calcularTotal(originales),
+            stockNoAplicado: productosNoActualizados
         };
+        tx.update(ref, { ...cierre, updatedAt: StorageManager.marcaServidor() });
+
+        return { actual, cierre, productosNoActualizados, esParcial: hayDiferencias };
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -328,26 +472,12 @@ export class PedidosManager {
     // ═══════════════════════════════════════════════════════════════
 
     async crearPedidoDesdeCatalogo(proveedor, itemsCatalogo = []) {
-        const items = itemsCatalogo
-            .filter(i => parseInt(i.cantidad) > 0)
-            .map(i => ({
-                productoId:     i.productoId || null,
-                productoClave:  i.productoClave,
-                productoNombre: i.productoNombre,
-                cantidad:       parseInt(i.cantidad),
-                precioCompra:   parseFloat(i.precioCompra) || 0
-            }));
-
-        if (items.length === 0) {
-            return { success: false, message: 'Selecciona al menos un producto con cantidad mayor a 0' };
-        }
-
-        const resultado = await this.crearPedido(proveedor.id, proveedor.nombre, items);
+        const resultado = await this.crearPedido(proveedor.id, proveedor.nombre, itemsCatalogo);
 
         if (resultado.success) {
             this._auditoria?.registrar('PEDIDO_DESDE_CATALOGO', {
                 proveedor: proveedor.nombre,
-                productos: items.length,
+                productos: resultado.pedido.items.length,
                 total:     `$${resultado.pedido.total.toFixed(2)}`
             });
         }
@@ -389,8 +519,9 @@ export class PedidosManager {
             (p) => p.fechaCompletado || p.fechaCreacion
         );
 
-        const totalCompras       = filtrados.reduce((sum, p) => sum + p.total, 0);
-        const cantidadProductos  = filtrados.reduce((sum, p) => sum + p.items.reduce((s, i) => s + i.cantidad, 0), 0);
+        const totalCompras       = redondearMoneda(filtrados.reduce((sum, p) => sum + p.total, 0));
+        const cantidadProductos  = redondearCantidad(filtrados.reduce(
+            (sum, p) => sum + p.items.reduce((s, i) => s + Number(i.cantidad), 0), 0));
         const nombreProveedor    = proveedorId ? (filtrados[0]?.proveedorNombre || '') : null;
 
         return {
