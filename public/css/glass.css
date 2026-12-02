@@ -1023,3 +1023,282 @@ select optgroup { background-color: var(--panel); color: var(--ink); }
 :root[data-panel="oscuro"] .admin-cat-configuraci_n  { background: rgba(236, 201, 75, 0.2);  color: #ffe39a; }
 :root[data-panel="oscuro"] .admin-cat-terminales     { background: rgba(56, 178, 172, 0.22); color: #98ece6; }
 :root[data-panel="oscuro"] .admin-cat-otro           { background: rgba(var(--ink-rgb), 0.1); color: var(--ink-soft); }
+
+
+/* ===================== DIÁLOGOS Y AVISOS DEL SISTEMA =====================
+   Sustituyen a alert / confirm / prompt ("esta página dice").
+   Los construye js/modules/dialogos.js:
+     · .dlg-*   → diálogos que esperan respuesta (confirmar, preguntar, resumen)
+     · .toast-* → avisos que no bloquean y se cierran solos
+   Capas: por encima de todos los modales (máx. 3000).                       */
+
+/* ── Diálogos ── */
+.dlg-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 4000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(18, 14, 36, 0.55);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    animation: dlgFundir 0.18s ease-out;
+}
+
+.dlg-card {
+    --dlg-rgb: var(--color-primario-rgb);
+    --dlg-ink: var(--color-primario-ink);
+    width: 100%;
+    max-width: 440px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    padding: 24px;
+    color: var(--ink);
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 30px 80px -20px rgba(10, 8, 25, 0.65), var(--glass-highlight);
+    outline: none;
+    animation: dlgSubir 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+.dlg-card.is-exito       { --dlg-rgb: var(--color-exito-rgb);       --dlg-ink: var(--color-exito-ink); }
+.dlg-card.is-advertencia { --dlg-rgb: var(--color-advertencia-rgb); --dlg-ink: var(--color-advertencia-ink); }
+.dlg-card.is-error,
+.dlg-card.is-peligro     { --dlg-rgb: var(--color-peligro-rgb);     --dlg-ink: var(--color-peligro-ink); }
+
+.dlg-cabecera {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid rgba(var(--color-primario-rgb), 0.28);
+}
+
+.dlg-icono,
+.toast-icono {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: 1;
+    user-select: none;
+}
+
+.dlg-icono {
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+    color: var(--dlg-ink);
+    background: rgba(var(--dlg-rgb), 0.16);
+    border: 1.5px solid rgba(var(--dlg-rgb), 0.5);
+}
+
+.dlg-titulo {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+
+.dlg-mensaje {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--ink);
+    white-space: pre-line;      /* respeta los saltos de línea del mensaje */
+    overflow-wrap: anywhere;
+}
+
+/* Resumen en filas etiqueta / valor (p. ej. ticket de venta) */
+.dlg-detalles {
+    margin: 16px 0 0;
+    padding: 4px 14px;
+    background: var(--glass-sub-bg);
+    border: 1px solid var(--glass-line);
+    border-radius: var(--radius-md);
+    box-shadow: var(--glass-highlight);
+}
+
+.dlg-detalle {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding: 9px 0;
+    border-bottom: 1px dashed rgba(var(--color-primario-rgb), 0.24);
+}
+
+.dlg-detalle:last-child { border-bottom: 0; }
+.dlg-detalle dt { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.dlg-detalle dd { margin: 0; font-weight: 700; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
+
+.dlg-detalle.is-destacado dd {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--dlg-ink);
+}
+
+.dlg-nota {
+    margin: 14px 0 0;
+    padding: 12px 14px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--ink);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    background: linear-gradient(rgba(var(--color-advertencia-rgb), 0.14), rgba(var(--color-advertencia-rgb), 0.14)), var(--glass-bg-strong);
+    border: 1px solid var(--color-advertencia);
+    border-left-width: 4px;
+    border-radius: var(--radius-sm);
+}
+
+/* Campo de texto (preguntar) */
+.dlg-campo { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
+.dlg-campo label { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.dlg-campo .field { width: 100%; box-sizing: border-box; }
+.dlg-campo .field[aria-invalid="true"] { border-color: var(--color-peligro); }
+.dlg-campo-error { font-size: 12.5px; font-weight: 600; color: var(--color-peligro-ink); }
+.dlg-campo-error:empty { display: none; }
+
+.dlg-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 22px;
+}
+
+.dlg-overlay.is-saliendo { pointer-events: none; animation: dlgDesvanecer 0.2s ease-in forwards; }
+.dlg-card.is-saliendo    { animation: dlgBajar 0.2s ease-in forwards; }
+
+/* ── Avisos (toast) ── */
+.toast-contenedor {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 4100;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(380px, calc(100vw - 32px));
+    pointer-events: none;       /* el contenedor no estorba; cada aviso sí recibe clics */
+}
+
+/* Con un diálogo abierto, los avisos esperan detrás de su fondo: no lo tapan */
+body.dlg-abierto .toast-contenedor { z-index: 3999; }
+
+.toast {
+    --toast-rgb: var(--color-primario-rgb);
+    --toast-ink: var(--color-primario-ink);
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 10px 15px 14px;
+    overflow: hidden;
+    color: var(--ink);
+    pointer-events: auto;
+    background: linear-gradient(rgba(var(--toast-rgb), 0.1), rgba(var(--toast-rgb), 0.1)), var(--glass-bg-strong);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    border-left: 4px solid rgb(var(--toast-rgb));
+    border-radius: var(--radius-md);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
+    animation: toastEntrar 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+.toast.is-exito       { --toast-rgb: var(--color-exito-rgb);       --toast-ink: var(--color-exito-ink); }
+.toast.is-advertencia { --toast-rgb: var(--color-advertencia-rgb); --toast-ink: var(--color-advertencia-ink); }
+.toast.is-error       { --toast-rgb: var(--color-peligro-rgb);     --toast-ink: var(--color-peligro-ink); }
+
+.toast-icono {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+    color: var(--toast-ink);
+    background: rgba(var(--toast-rgb), 0.18);
+    border: 1.5px solid rgba(var(--toast-rgb), 0.5);
+}
+
+.toast-cuerpo { flex: 1; min-width: 0; padding-top: 2px; }
+.toast-titulo { display: block; margin-bottom: 2px; font-family: var(--font-display); font-size: 14px; font-weight: 700; color: var(--ink); }
+.toast-texto  { margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+
+.toast-cerrar {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--ink-mute);
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.toast-cerrar:hover { color: var(--ink); background: rgba(var(--ink-rgb), 0.1); }
+.toast-cerrar:focus-visible,
+.dlg-card :focus-visible { outline: 3px solid var(--color-primario); outline-offset: 2px; }
+
+/* Barra de tiempo restante: se detiene al pasar el cursor */
+.toast-barra {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgb(var(--toast-rgb));
+    opacity: 0.55;
+    transform-origin: left center;
+    animation: toastBarra var(--toast-duracion, 4s) linear forwards;
+}
+
+.toast.is-pausado .toast-barra { animation-play-state: paused; }
+.toast.is-repetido { animation: toastRepetir 0.35s ease; }
+.toast.is-saliendo { pointer-events: none; animation: toastSalir 0.22s ease-in forwards; }
+
+@keyframes dlgFundir     { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dlgDesvanecer { from { opacity: 1; } to { opacity: 0; } }
+@keyframes dlgSubir      { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes dlgBajar      { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes toastEntrar   { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes toastSalir    { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(24px); } }
+@keyframes toastBarra    { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes toastRepetir  { 0%, 100% { transform: none; } 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
+
+@media (max-width: 600px) {
+    .dlg-overlay { padding: 14px; }
+    .dlg-card { padding: 20px; max-width: none; max-height: calc(100vh - 28px); }
+    .dlg-acciones { flex-direction: column-reverse; }   /* la acción principal queda arriba */
+    .dlg-acciones .btn { width: 100%; min-height: 46px; }
+
+    /* En el celular los avisos van abajo: arriba están el botón ☰ y el encabezado */
+    .toast-contenedor {
+        top: auto;
+        right: 12px;
+        left: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        width: auto;
+    }
+    .toast-cerrar { width: 36px; height: 36px; }
+    @keyframes toastEntrar { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
+    @keyframes toastSalir  { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(20px); } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dlg-overlay, .dlg-card, .toast { animation-duration: 0.01ms !important; }
+    .toast-barra { display: none; }
+}

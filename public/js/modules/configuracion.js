@@ -1,5 +1,6 @@
 // configuracion.js - Modulo para gestion de configuracion y colores
 import { COLORES_DEFAULT, aplicarTema, normalizarTema } from './tema.js';
+import { dialogos } from './dialogos.js';
 
 // Cada color configurable y el id de su selector (el texto hex usa id + "Text")
 const SELECTORES_COLOR = Object.freeze({
@@ -77,7 +78,7 @@ export class ConfiguracionManager {
     // el resto del documento y no guarda selectores que no se hayan aplicado.
     async cambiarModoOscuro(activo) {
         if (!window.currentUser) {
-            alert('No hay usuario autenticado');
+            dialogos.error('No hay usuario autenticado');
             return false;
         }
 
@@ -102,7 +103,7 @@ export class ConfiguracionManager {
         } catch (error) {
             console.error('Error al guardar el modo oscuro:', error);
             this.aplicarColores(anterior);
-            alert('No se pudo guardar el modo oscuro');
+            dialogos.error('No se pudo guardar el modo oscuro');
             return false;
         }
     }
@@ -120,7 +121,7 @@ export class ConfiguracionManager {
 
     async guardarColoresEnFirestore(colores) {
         if (!window.currentUser) {
-            alert('No hay usuario autenticado');
+            dialogos.error('No hay usuario autenticado');
             return false;
         }
 
@@ -150,7 +151,7 @@ export class ConfiguracionManager {
             return true;
         } catch (error) {
             console.error('Error al guardar colores:', error);
-            alert('Error al guardar los colores');
+            dialogos.error('Error al guardar los colores');
             return false;
         }
     }
@@ -263,7 +264,7 @@ export class ConfiguracionManager {
             this.actualizarInterruptorModo();
             toggleModo.addEventListener('change', async () => {
                 if (window.appInstance && !window.appInstance.usuariosManager.tienePermiso('configuracion_colores')) {
-                    alert('No tienes permiso para modificar la apariencia');
+                    dialogos.advertencia('No tienes permiso para modificar la apariencia');
                     this.actualizarInterruptorModo();
                     return;
                 }
@@ -279,7 +280,7 @@ export class ConfiguracionManager {
         if (btnAplicar) {
             btnAplicar.addEventListener('click', async () => {
                 if (window.appInstance && !window.appInstance.usuariosManager.tienePermiso('configuracion_colores')) {
-                    alert('No tienes permiso para modificar colores');
+                    dialogos.advertencia('No tienes permiso para modificar colores');
                     return;
                 }
 
@@ -297,7 +298,7 @@ export class ConfiguracionManager {
                 btnAplicar.textContent = 'Aplicar Colores';
 
                 if (success) {
-                    alert('Colores aplicados y guardados correctamente.\nSe sincronizarán en todos tus dispositivos.');
+                    dialogos.exito('Colores aplicados y guardados correctamente.\nSe sincronizarán en todos tus dispositivos.');
                 }
             });
         }
@@ -306,7 +307,9 @@ export class ConfiguracionManager {
         const btnReset = document.getElementById('btnResetColores');
         if (btnReset) {
             btnReset.addEventListener('click', async () => {
-                if (confirm('¿Restablecer los colores predeterminados?')) {
+                if (await dialogos.confirmar('¿Restablecer los colores predeterminados?', {
+                    titulo: 'Restablecer colores', textoAceptar: 'Restablecer'
+                })) {
                     btnReset.disabled    = true;
                     btnReset.textContent = 'Restableciendo...';
 
@@ -315,7 +318,7 @@ export class ConfiguracionManager {
                     btnReset.disabled    = false;
                     btnReset.textContent = 'Restablecer Predeterminados';
 
-                    if (success) alert('Colores restablecidos correctamente');
+                    if (success) dialogos.exito('Colores restablecidos correctamente');
                 }
             });
         }
@@ -324,12 +327,12 @@ export class ConfiguracionManager {
         const btnConfigLogout = document.getElementById('btnConfigLogout');
         if (btnConfigLogout) {
             btnConfigLogout.addEventListener('click', async () => {
-                if (confirm('¿Cerrar sesión?')) {
+                if (await dialogos.confirmar('¿Cerrar sesión?', { titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión' })) {
                     try {
                         await window.auth.signOut();
                     } catch (error) {
                         console.error('Error al cerrar sesión:', error);
-                        alert('Error al cerrar sesión');
+                        dialogos.error('Error al cerrar sesión');
                     }
                 }
             });
@@ -351,10 +354,10 @@ export class ConfiguracionManager {
                 btnGuardarMeta.textContent = 'Guardar Meta';
 
                 if (ok) {
-                    alert(`Meta diaria de $${valor.toFixed(2)} guardada correctamente.`);
+                    dialogos.exito(`Meta diaria de $${valor.toFixed(2)} guardada correctamente.`);
                     if (window.appInstance) window.appInstance.actualizarDashboard();
                 } else {
-                    alert('Error al guardar la meta.');
+                    dialogos.error('Error al guardar la meta.');
                 }
             });
         }

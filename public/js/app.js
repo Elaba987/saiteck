@@ -126,9 +126,11 @@ class TiendaApp {
     notificarErrorSincronizacion(coleccion) {
         if (!window.currentUser || this._coleccionesSinSync.has(coleccion)) return;
         this._coleccionesSinSync.add(coleccion);
-        this.uiManager.alerta(
-            `⚠️ Se perdió la sincronización de "${NOMBRES_COLECCION[coleccion] || coleccion}". ` +
-            'Lo que ves puede estar desactualizado. Revisa tu conexión y recarga la página.');
+        // Persistente: lo que se ve puede estar desactualizado mientras no se recargue
+        this.uiManager.advertencia(
+            `Se perdió la sincronización de "${NOMBRES_COLECCION[coleccion] || coleccion}". ` +
+            'Lo que ves puede estar desactualizado. Revisa tu conexión y recarga la página.',
+            { titulo: 'Sin sincronización', persistente: true });
     }
 
     // ============================================================
@@ -292,7 +294,7 @@ class TiendaApp {
             console.error('Error al inicializar datos:', error);
             this._detenerEscuchas();
             this.usuariosManager.cerrarSesionPerfil();
-            this.uiManager.alerta('No se pudieron cargar los datos. Revisa tu conexión y vuelve a elegir tu perfil.');
+            this.uiManager.error('No se pudieron cargar los datos. Revisa tu conexión y vuelve a elegir tu perfil.');
             window.mostrarSeleccionPerfil();
         } finally {
             this._cargandoDatos = false;
@@ -369,7 +371,7 @@ class TiendaApp {
         this._cancelarNIP?.();
         return new Promise((resolve) => {
             const perfil = this.usuariosManager.obtenerPorId(perfilId);
-            if (!perfil) { this.uiManager.alerta('Perfil no encontrado'); resolve(false); return; }
+            if (!perfil) { this.uiManager.error('Perfil no encontrado'); resolve(false); return; }
 
             const modal         = document.getElementById('modalNIP');
             const nombreElement = document.getElementById('nipUsuarioNombre');
@@ -508,7 +510,7 @@ class TiendaApp {
 
     async seleccionarPerfil(perfilId) {
         const perfil = this.usuariosManager.obtenerPorId(perfilId);
-        if (!perfil) { this.uiManager.alerta('Perfil no encontrado'); return; }
+        if (!perfil) { this.uiManager.error('Perfil no encontrado'); return; }
 
         if (this._solicitandoPerfil) return;
         this._solicitandoPerfil = true;
@@ -679,7 +681,7 @@ class TiendaApp {
 
     async registrarProducto() {
         if (!this.usuariosManager.tienePermiso('productos_crear')) {
-            this.uiManager.alerta('❌ No tienes permiso para crear productos');
+            this.uiManager.advertencia('No tienes permiso para crear productos');
             return;
         }
         const esGranel = document.getElementById('esGranel')?.checked || false;
@@ -711,7 +713,7 @@ class TiendaApp {
 
     mostrarModalEditarProducto(id) {
         if (!this.usuariosManager.tienePermiso('productos_editar')) {
-            this.uiManager.alerta('❌ No tienes permiso para editar productos');
+            this.uiManager.advertencia('No tienes permiso para editar productos');
             return;
         }
         const producto = this.productosManager.obtenerPorId(id);
@@ -747,20 +749,22 @@ class TiendaApp {
         if (resultado.enProceso) return;
         if (resultado.success) {
             this.cerrarModal('modalEditarProducto');
-            this.uiManager.alerta('Producto actualizado exitosamente. Los Catálogos y Listas Frecuentes muestran el nombre y precio nuevos; los pedidos ya creados conservan los que tenían.');
+            this.uiManager.exito('Producto actualizado exitosamente. Los Catálogos y Listas Frecuentes muestran el nombre y precio nuevos; los pedidos ya creados conservan los que tenían.');
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
     async eliminarProducto(id) {
         if (!this.usuariosManager.tienePermiso('productos_eliminar')) {
-            this.uiManager.alerta('❌ No tienes permiso para eliminar productos');
+            this.uiManager.advertencia('No tienes permiso para eliminar productos');
             return;
         }
-        if (this.uiManager.confirmar('¿Eliminar este producto?')) {
+        if (await this.uiManager.confirmar('¿Eliminar este producto?', {
+            tipo: 'peligro', titulo: 'Eliminar producto', textoAceptar: 'Eliminar'
+        })) {
             const resultado = await this.productosManager.eliminar(id);
-            if (!resultado.success && !resultado.enProceso) this.uiManager.alerta(resultado.message);
+            if (!resultado.success && !resultado.enProceso) this.uiManager.error(resultado.message);
         }
     }
 
@@ -946,13 +950,13 @@ class TiendaApp {
     }
 
     agregarAVenta() {
-        if (!this.productoSeleccionado) { this.uiManager.alerta('Seleccione un producto'); return; }
+        if (!this.productoSeleccionado) { this.uiManager.advertencia('Seleccione un producto'); return; }
 
         // Usar los datos vigentes: el precio o el stock pudieron cambiar desde la selección
         const idElegido = this.productoSeleccionado.id;
         const producto  = idElegido ? this.productosManager.obtenerPorId(idElegido) : this.productoSeleccionado;
         if (!producto) {
-            this.uiManager.alerta('Ese producto ya no existe en Productos');
+            this.uiManager.advertencia('Ese producto ya no existe en Productos');
             this._limpiarSeleccionVenta();
             return;
         }
@@ -963,7 +967,7 @@ class TiendaApp {
             const precioInput = parseFloat(document.getElementById('granelPrecio').value) || 0;
 
             if (gramosInput < 0 || precioInput < 0 || (gramosInput === 0 && precioInput === 0)) {
-                this.uiManager.alerta('Ingrese los gramos o el precio a cobrar (mayores a 0)');
+                this.uiManager.advertencia('Ingrese los gramos o el precio a cobrar (mayores a 0)');
                 return;
             }
 
@@ -974,7 +978,7 @@ class TiendaApp {
             const kgDisponible = producto.stock - kgEnCarrito;
 
             if (gramos / 1000 > kgDisponible + 1e-9) {
-                this.uiManager.alerta(`Stock insuficiente. Solo quedan ${(kgDisponible * 1000).toFixed(0)} g disponibles.`);
+                this.uiManager.advertencia(`Stock insuficiente. Solo quedan ${(kgDisponible * 1000).toFixed(0)} g disponibles.`);
                 return;
             }
             resultado = this.ventasManager.agregarItemGranel(producto, gramos, precio);
@@ -983,20 +987,20 @@ class TiendaApp {
             const texto    = document.getElementById('cantidadVenta').value.trim();
             const cantidad = texto === '' ? 1 : leerNumero(texto);
             if (!Number.isInteger(cantidad) || cantidad <= 0) {
-                this.uiManager.alerta('La cantidad debe ser un número entero mayor a 0');
+                this.uiManager.advertencia('La cantidad debe ser un número entero mayor a 0');
                 return;
             }
             const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(producto.clave);
             const stockDisponible = producto.stock - stockEnCarrito;
 
             if (cantidad > stockDisponible) {
-                this.uiManager.alerta(`Stock insuficiente. Solo quedan ${stockDisponible} unidades disponibles.`);
+                this.uiManager.advertencia(`Stock insuficiente. Solo quedan ${stockDisponible} unidades disponibles.`);
                 return;
             }
             resultado = this.ventasManager.agregarItemVenta(producto, cantidad);
         }
 
-        if (!resultado.success) { this.uiManager.alerta(resultado.message); return; }
+        if (!resultado.success) { this.uiManager.advertencia(resultado.message); return; }
 
         document.getElementById('cantidadVenta').value         = '';
         document.getElementById('buscarClaveVenta').value      = '';
@@ -1017,7 +1021,7 @@ class TiendaApp {
     }
 
     _aplicarCambioCarrito(resultado) {
-        if (!resultado.success) this.uiManager.alerta(resultado.message);
+        if (!resultado.success) this.uiManager.advertencia(resultado.message);
         this.actualizarVistaVentaActual();
     }
 
@@ -1028,7 +1032,7 @@ class TiendaApp {
         const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(item.producto.clave);
         const stockDisponible = vigente.stock - (stockEnCarrito - item.cantidad);
         if (item.cantidad >= stockDisponible) {
-            this.uiManager.alerta(`Stock insuficiente. Máximo disponible: ${stockDisponible}`);
+            this.uiManager.advertencia(`Stock insuficiente. Máximo disponible: ${stockDisponible}`);
             return;
         }
         this._aplicarCambioCarrito(this.ventasManager.modificarCantidadItem(index, 1));
@@ -1044,8 +1048,10 @@ class TiendaApp {
         this._aplicarCambioCarrito(this.ventasManager.modificarCantidadItem(index, -1));
     }
 
-    eliminarDelCarrito(index) {
-        if (this.uiManager.confirmar('¿Eliminar este producto del carrito?')) {
+    async eliminarDelCarrito(index) {
+        if (await this.uiManager.confirmar('¿Eliminar este producto del carrito?', {
+            tipo: 'peligro', titulo: 'Quitar del carrito', textoAceptar: 'Quitar'
+        })) {
             this._aplicarCambioCarrito(this.ventasManager.quitarItemVenta(index));
         }
     }
@@ -1083,7 +1089,7 @@ class TiendaApp {
     async finalizarVenta(opcionesPago = {}) {
         const items = this.ventasManager.obtenerVentaActual();
         if (items.length === 0) {
-            this.uiManager.alerta('No hay productos en la venta');
+            this.uiManager.advertencia('No hay productos en la venta');
             return { success: false };
         }
 
@@ -1092,12 +1098,12 @@ class TiendaApp {
 
         if (metodoPago === 'efectivo') {
             if (this._cobro) {
-                this.uiManager.alerta('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cobrar en efectivo.');
+                this.uiManager.advertencia('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cobrar en efectivo.');
                 return { success: false };
             }
             const pago = redondearMoneda(parseFloat(document.getElementById('pagoCliente').value) || 0);
             if (pago < total) {
-                this.uiManager.alerta('El pago es insuficiente');
+                this.uiManager.advertencia('El pago es insuficiente');
                 return { success: false };
             }
             opcionesPago = { ...opcionesPago, pago };
@@ -1111,7 +1117,7 @@ class TiendaApp {
             this._bloquearBotonesCobro(false);
         }
         if (!resultado.success) {
-            if (!resultado.enProceso) this.uiManager.alerta(resultado.message);
+            if (!resultado.enProceso) this.uiManager.error(resultado.message);
             return resultado;
         }
 
@@ -1129,17 +1135,36 @@ class TiendaApp {
         const metodoPagoText = metodoPago === 'tarjeta'
             ? `Tarjeta MP — ${venta.infoTarjeta?.terminalNombre || 'terminal'}`
             : 'Efectivo';
-        const avisoInventario = venta.incidencias?.length
-            ? `\n\n⚠️ La venta quedó registrada porque la tarjeta ya se cobró, pero revisa el inventario:\n- ${venta.incidencias.join('\n- ')}`
+        const notaInventario = venta.incidencias?.length
+            ? `La venta quedó registrada porque la tarjeta ya se cobró, pero revisa el inventario:\n- ${venta.incidencias.join('\n- ')}`
             : '';
 
-        this.uiManager.alerta(
-            `✅ Venta realizada exitosamente.\nTicket #${venta.numeroTicket}\nAtendido por: ${usuarioNombre}\nMétodo: ${metodoPagoText}\nTotal: $${venta.total.toFixed(2)}`
-            + (metodoPago === 'efectivo' ? `\nPago: $${venta.pago.toFixed(2)}\nCambio: $${venta.cambio.toFixed(2)}` : '')
-            + avisoInventario
-        );
-
-        if (this.uiManager.confirmar('¿Descargar ticket de venta?')) {
+        // Un solo cuadro: resumen de la venta (con el cambio a la vista) y la
+        // pregunta de si se descarga el ticket.
+        const detalles = [
+            { etiqueta: 'Ticket',       valor: `#${venta.numeroTicket}` },
+            { etiqueta: 'Atendido por', valor: usuarioNombre },
+            { etiqueta: 'Método',       valor: metodoPagoText },
+            { etiqueta: 'Total',        valor: `$${venta.total.toFixed(2)}` }
+        ];
+        if (metodoPago === 'efectivo') {
+            detalles.push(
+                { etiqueta: 'Pago',   valor: `$${venta.pago.toFixed(2)}` },
+                { etiqueta: 'Cambio', valor: `$${venta.cambio.toFixed(2)}`, destacado: true }
+            );
+        }
+        const respuesta = await this.uiManager.dialogo({
+            tipo:    notaInventario ? 'advertencia' : 'exito',
+            titulo:  'Venta realizada',
+            mensaje: '¿Descargar ticket de venta?',
+            detalles,
+            nota:    notaInventario || undefined,
+            botones: [
+                { id: 'cerrar',    texto: 'Ahora no',           variante: 'secondary', cancelar: true },
+                { id: 'descargar', texto: '📥 Descargar ticket', variante: 'primary',   predeterminado: true }
+            ]
+        });
+        if (respuesta.id === 'descargar') {
             this.ventasManager.descargarTicket(venta, venta.numeroTicket);
         }
 
@@ -1157,13 +1182,13 @@ class TiendaApp {
 
         const items = this.ventasManager.obtenerVentaActual();
         if (items.length === 0) {
-            this.uiManager.alerta('Agrega productos a la venta antes de cobrar con tarjeta');
+            this.uiManager.advertencia('Agrega productos a la venta antes de cobrar con tarjeta');
             return;
         }
 
         const terminales = this.terminalesManager.obtenerActivas();
         if (terminales.length === 0) {
-            this.uiManager.alerta('No hay terminales registradas. Ve a Configuración → Terminales para agregar una.');
+            this.uiManager.advertencia('No hay terminales registradas. Ve a Configuración → Terminales para agregar una.');
             return;
         }
 
@@ -1280,7 +1305,8 @@ class TiendaApp {
         this._finalizarCobro();
         document.getElementById('mpPaso2')?.classList.add('hidden');
         document.getElementById('mpPaso1')?.classList.remove('hidden');
-        this.uiManager.alerta(mensaje);
+        // Se debe leer sí o sí: puede haber un cobro pendiente en la terminal
+        this.uiManager.alertaModal(mensaje, { tipo: 'error', titulo: 'No se envió el cobro' });
     }
 
     async _enviarCobroATerminal() {
@@ -1293,12 +1319,12 @@ class TiendaApp {
         const nombre      = option?.dataset.nombre;
 
         if (!firestoreId || !terminalId) {
-            this.uiManager.alerta('Selecciona una terminal');
+            this.uiManager.advertencia('Selecciona una terminal');
             return;
         }
 
         const items = this.ventasManager.obtenerVentaActual();
-        if (items.length === 0) { this.uiManager.alerta('No hay productos en la venta'); return; }
+        if (items.length === 0) { this.uiManager.advertencia('No hay productos en la venta'); return; }
 
         // Desde aquí el carrito no puede cambiar: es lo que se va a cobrar
         const cobro = {
@@ -1597,7 +1623,7 @@ class TiendaApp {
 
     async registrarProveedor() {
         if (!this.usuariosManager.tienePermiso('proveedores_crear')) {
-            this.uiManager.alerta('❌ No tienes permiso para crear proveedores');
+            this.uiManager.advertencia('No tienes permiso para crear proveedores');
             return;
         }
         const tipoReparto = document.getElementById('tipoReparto').value;
@@ -1610,13 +1636,13 @@ class TiendaApp {
 
         if (tipoReparto === 'manual') {
             proveedor.fechaVisita = document.getElementById('fechaVisita').value;
-            if (!proveedor.fechaVisita) { this.uiManager.alerta('Seleccione una fecha de visita'); return; }
+            if (!proveedor.fechaVisita) { this.uiManager.advertencia('Seleccione una fecha de visita'); return; }
             proveedor.diasReparto       = [];
             proveedor.frecuenciaReparto = 1;
         } else {
             const checkboxes = document.querySelectorAll('input[name="diasReparto"]:checked');
             proveedor.diasReparto = Array.from(checkboxes).map(cb => parseInt(cb.value));
-            if (proveedor.diasReparto.length === 0) { this.uiManager.alerta('Seleccione al menos un día de reparto'); return; }
+            if (proveedor.diasReparto.length === 0) { this.uiManager.advertencia('Seleccione al menos un día de reparto'); return; }
             proveedor.frecuenciaReparto = parseInt(document.getElementById('frecuenciaReparto').value) || 1;
             proveedor.fechaVisita = this.proveedoresManager.calcularProximaFechaConstante(proveedor.diasReparto, proveedor.frecuenciaReparto);
         }
@@ -1624,7 +1650,7 @@ class TiendaApp {
         const resultado = await this.proveedoresManager.agregar(proveedor);
         if (resultado.enProceso) return;
         if (resultado.success) {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.exito(resultado.message);
             document.getElementById('formProveedor').reset();
             document.querySelectorAll('input[name="diasReparto"]').forEach(cb => cb.checked = false);
             document.getElementById('grupoFechaManual')?.classList.remove('hidden');
@@ -1636,24 +1662,26 @@ class TiendaApp {
             header?.classList.remove('open');
             icon?.classList.remove('open');
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
     async marcarVisita(id) {
         const proveedor = this.proveedoresManager.obtenerPorId(id);
-        if (!proveedor) { this.uiManager.alerta('Error: Proveedor no encontrado'); return; }
+        if (!proveedor) { this.uiManager.error('Error: Proveedor no encontrado'); return; }
         const fechaVista = proveedor.fechaVisita;
-        if (!this.uiManager.confirmar(`¿Marcar visita de "${proveedor.nombre}" como realizada?`)) return;
+        if (!await this.uiManager.confirmar(`¿Marcar visita de "${proveedor.nombre}" como realizada?`, {
+            titulo: 'Marcar visita', textoAceptar: 'Marcar como realizada'
+        })) return;
 
         const resultado = await this.proveedoresManager.marcarVisitaRealizada(id, fechaVista);
         if (!resultado.success) {
-            if (!resultado.enProceso) this.uiManager.alerta(resultado.message);
+            if (!resultado.enProceso) this.uiManager.error(resultado.message);
             return;
         }
         if (resultado.proximaFecha) {
             // Reparto constante: la siguiente ya quedó programada en la misma operación
-            this.uiManager.alerta(`Visita marcada. Próxima visita programada automáticamente: ${resultado.proximaFecha}`);
+            this.uiManager.exito(`Visita marcada. Próxima visita programada automáticamente: ${resultado.proximaFecha}`);
             return;
         }
         document.getElementById('siguienteVisitaId').value = id;
@@ -1668,18 +1696,18 @@ class TiendaApp {
         const nuevaFecha  = document.getElementById('siguienteVisitaFecha').value;
         if (nuevaFecha) {
             const resultado = await this.proveedoresManager.programarSiguienteVisita(proveedorId, nuevaFecha);
-            if (!resultado.success) { this.uiManager.alerta(resultado.message); return; }
+            if (!resultado.success) { this.uiManager.error(resultado.message); return; }
         }
         this.cerrarModal('modalSiguienteVisita');
     }
 
     mostrarModalEditarProveedor(id) {
         if (!this.usuariosManager.tienePermiso('proveedores_editar')) {
-            this.uiManager.alerta('❌ No tienes permiso para editar proveedores');
+            this.uiManager.advertencia('No tienes permiso para editar proveedores');
             return;
         }
         const proveedor = this.proveedoresManager.obtenerPorId(id);
-        if (!proveedor) { this.uiManager.alerta('Error: Proveedor no encontrado'); return; }
+        if (!proveedor) { this.uiManager.error('Error: Proveedor no encontrado'); return; }
 
         this._proveedorEnEdicion = { ...proveedor, diasReparto: [...(proveedor.diasReparto || [])] };
         document.getElementById('editProveedorId').value          = proveedor.id;
@@ -1720,7 +1748,7 @@ class TiendaApp {
         if (tipoReparto === 'constante') {
             const checkboxes = document.querySelectorAll('input[name="editDiasReparto"]:checked');
             datos.diasReparto = Array.from(checkboxes).map(cb => parseInt(cb.value));
-            if (datos.diasReparto.length === 0) { this.uiManager.alerta('Seleccione al menos un día de reparto'); return; }
+            if (datos.diasReparto.length === 0) { this.uiManager.advertencia('Seleccione al menos un día de reparto'); return; }
             datos.frecuenciaReparto = parseInt(document.getElementById('editFrecuenciaReparto').value) || 1;
         } else {
             datos.fechaVisita = document.getElementById('editFechaVisita').value;
@@ -1730,20 +1758,22 @@ class TiendaApp {
         if (resultado.enProceso) return;
         if (resultado.success) {
             this.cerrarModal('modalEditarProveedor');
-            this.uiManager.alerta('Proveedor actualizado exitosamente');
+            this.uiManager.exito('Proveedor actualizado exitosamente');
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
     async eliminarProveedor(id) {
         if (!this.usuariosManager.tienePermiso('proveedores_eliminar')) {
-            this.uiManager.alerta('❌ No tienes permiso para eliminar proveedores');
+            this.uiManager.advertencia('No tienes permiso para eliminar proveedores');
             return;
         }
-        if (this.uiManager.confirmar('¿Eliminar este proveedor?')) {
+        if (await this.uiManager.confirmar('¿Eliminar este proveedor?', {
+            tipo: 'peligro', titulo: 'Eliminar proveedor', textoAceptar: 'Eliminar'
+        })) {
             const resultado = await this.proveedoresManager.eliminar(id);
-            if (!resultado.success && !resultado.enProceso) this.uiManager.alerta(resultado.message);
+            if (!resultado.success && !resultado.enProceso) this.uiManager.error(resultado.message);
         }
     }
 
@@ -1803,7 +1833,7 @@ class TiendaApp {
 
     mostrarModalDetalleProveedor(id) {
         const proveedor = this.proveedoresManager.obtenerPorId(id);
-        if (!proveedor) { this.uiManager.alerta('Proveedor no encontrado'); return; }
+        if (!proveedor) { this.uiManager.error('Proveedor no encontrado'); return; }
 
         this._proveedorDetalleActual = proveedor;
 
@@ -1904,7 +1934,7 @@ class TiendaApp {
         const productoId = document.getElementById('catalogoProductoSelect').value;
         const producto   = this.productosManager.obtenerPorId(productoId);
 
-        if (!producto) { this.uiManager.alerta('Selecciona un producto válido'); return; }
+        if (!producto) { this.uiManager.advertencia('Selecciona un producto válido'); return; }
 
         const resultado = await this.proveedoresManager.agregarProductoAsociado(
             this._proveedorDetalleActual.id, producto.clave, producto.id);
@@ -1915,13 +1945,15 @@ class TiendaApp {
             this._refrescarCatalogoDetalle();
             this.actualizarVistaProveedores();
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
     async _quitarProductoDelCatalogo(clave, productoId = null) {
         if (!this._proveedorDetalleActual) return;
-        if (!this.uiManager.confirmar('¿Quitar este producto del catálogo del proveedor?')) return;
+        if (!await this.uiManager.confirmar('¿Quitar este producto del catálogo del proveedor?', {
+            tipo: 'peligro', titulo: 'Quitar del catálogo', textoAceptar: 'Quitar'
+        })) return;
 
         const resultado = await this.proveedoresManager.eliminarProductoAsociado(
             this._proveedorDetalleActual.id, clave, productoId);
@@ -1931,24 +1963,26 @@ class TiendaApp {
             this._refrescarCatalogoDetalle();
             this.actualizarVistaProveedores();
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
     async _eliminarListaFrecuenteDetalle(listaId) {
         if (!this._proveedorDetalleActual) return;
         if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
-            this.uiManager.alerta('❌ No tienes permiso para gestionar listas frecuentes');
+            this.uiManager.advertencia('No tienes permiso para gestionar listas frecuentes');
             return;
         }
-        if (!this.uiManager.confirmar('¿Eliminar esta lista frecuente?')) return;
+        if (!await this.uiManager.confirmar('¿Eliminar esta lista frecuente?', {
+            tipo: 'peligro', titulo: 'Eliminar lista frecuente', textoAceptar: 'Eliminar'
+        })) return;
 
         const resultado = await this.proveedoresManager.eliminarListaFrecuente(this._proveedorDetalleActual.id, listaId);
         if (resultado.success) {
             this._refrescarListasFrecuentesDetalle();
             this.actualizarVistaProveedores();
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
@@ -2003,7 +2037,7 @@ class TiendaApp {
      */
     abrirModalPedidoCatalogo(proveedorIdPreset = null, modo = 'nuevo', pedidoId = null, listaId = null) {
         if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
-            this.uiManager.alerta('❌ No tienes permiso para gestionar pedidos');
+            this.uiManager.advertencia('No tienes permiso para gestionar pedidos');
             return;
         }
 
@@ -2104,10 +2138,10 @@ class TiendaApp {
 
     async _confirmarModalPedidoCatalogo() {
         const proveedorId = document.getElementById('pedidoCatalogoProveedor').value;
-        if (!proveedorId) { this.uiManager.alerta('Selecciona un proveedor'); return; }
+        if (!proveedorId) { this.uiManager.advertencia('Selecciona un proveedor'); return; }
 
         const proveedor = this.proveedoresManager.obtenerPorId(proveedorId);
-        if (!proveedor) { this.uiManager.alerta('Proveedor no encontrado'); return; }
+        if (!proveedor) { this.uiManager.error('Proveedor no encontrado'); return; }
 
         const inputs = document.querySelectorAll('#pedidoCatalogoContenedor .input-cantidad-catalogo');
         const itemsCatalogo = Array.from(inputs).map(input => ({
@@ -2156,7 +2190,7 @@ class TiendaApp {
                 this._refrescarListasFrecuentesDetalle();
             }
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
@@ -2173,14 +2207,17 @@ class TiendaApp {
 
     async _guardarPedidoComoFrecuente(id) {
         if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
-            this.uiManager.alerta('❌ No tienes permiso para gestionar listas frecuentes');
+            this.uiManager.advertencia('No tienes permiso para gestionar listas frecuentes');
             return;
         }
         const pedido = this.pedidosManager.obtenerPorId(id);
         if (!pedido) return;
 
         const nombreSugerido = `Pedido habitual — ${pedido.proveedorNombre}`;
-        const nombre = this.uiManager.prompt('Nombre para esta lista frecuente:', nombreSugerido);
+        const nombre = await this.uiManager.prompt('Nombre para esta lista frecuente:', nombreSugerido, {
+            titulo: 'Guardar como lista frecuente', etiqueta: 'Nombre de la lista',
+            requerido: true, maxLength: 60, textoAceptar: 'Guardar'
+        });
         if (!nombre) return;
 
         const items = pedido.items.map(i => (
@@ -2192,33 +2229,35 @@ class TiendaApp {
             this.actualizarVistaProveedores();
             if (this._proveedorDetalleActual?.id === pedido.proveedorId) this._refrescarListasFrecuentesDetalle();
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
     async _eliminarPedido(id) {
         if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
-            this.uiManager.alerta('❌ No tienes permiso para eliminar pedidos');
+            this.uiManager.advertencia('No tienes permiso para eliminar pedidos');
             return;
         }
-        if (!this.uiManager.confirmar('¿Eliminar este pedido?')) return;
+        if (!await this.uiManager.confirmar('¿Eliminar este pedido?', {
+            tipo: 'peligro', titulo: 'Eliminar pedido', textoAceptar: 'Eliminar'
+        })) return;
         const resultado = await this.pedidosManager.eliminarPedido(id);
         if (resultado.enProceso) return;
-        if (!resultado.success) this.uiManager.alerta(resultado.message);
+        if (!resultado.success) this.uiManager.error(resultado.message);
         else this.actualizarVistaPedidos();
     }
 
     /** Acceso rápido: crea un pedido nuevo usando UNA lista frecuente específica */
     async crearPedidoRapidoFrecuente(proveedorId, listaId) {
         if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
-            this.uiManager.alerta('❌ No tienes permiso para crear pedidos');
+            this.uiManager.advertencia('No tienes permiso para crear pedidos');
             return;
         }
         const proveedor = this.proveedoresManager.obtenerPorId(proveedorId);
         if (!proveedor) return;
 
         const lista = this.proveedoresManager.obtenerListaFrecuentePorId(proveedorId, listaId);
-        if (!lista) { this.uiManager.alerta('Esta lista frecuente ya no existe'); return; }
+        if (!lista) { this.uiManager.advertencia('Esta lista frecuente ya no existe'); return; }
 
         const itemsCatalogo = lista.items.map(li => {
             const producto = this.productosManager.obtenerPorReferencia(li);
@@ -2232,15 +2271,18 @@ class TiendaApp {
         }).filter(Boolean);
 
         if (itemsCatalogo.length === 0) {
-            this.uiManager.alerta('Los productos de esta lista ya no existen en Productos');
+            this.uiManager.advertencia('Los productos de esta lista ya no existen en Productos');
             return;
         }
 
         const omitidos = lista.items.length - itemsCatalogo.length;
         const aviso    = omitidos > 0
-            ? `\n\n⚠️ ${omitidos} producto(s) de la lista ya no existen y NO se incluirán.`
-            : '';
-        if (!this.uiManager.confirmar(`¿Crear un nuevo pedido a "${proveedor.nombre}" con la lista "${lista.nombre}" (${itemsCatalogo.length} producto(s))?${aviso}`)) return;
+            ? `${omitidos} producto(s) de la lista ya no existen y NO se incluirán.`
+            : undefined;
+        if (!await this.uiManager.confirmar(
+            `¿Crear un nuevo pedido a "${proveedor.nombre}" con la lista "${lista.nombre}" (${itemsCatalogo.length} producto(s))?`,
+            { titulo: 'Crear pedido', textoAceptar: 'Crear pedido', nota: aviso, tipo: omitidos > 0 ? 'advertencia' : 'pregunta' }
+        )) return;
 
         const resultado = await this.pedidosManager.crearPedidoDesdeCatalogo(proveedor, itemsCatalogo);
         if (resultado.enProceso) return;
@@ -2248,7 +2290,7 @@ class TiendaApp {
             this.uiManager.alerta('✅ Pedido creado desde la lista frecuente');
             this.actualizarVistaPedidos();
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
@@ -2269,11 +2311,11 @@ class TiendaApp {
 
     abrirModalRecepcionPedido(pedidoId) {
         if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
-            this.uiManager.alerta('❌ No tienes permiso para recibir pedidos');
+            this.uiManager.advertencia('No tienes permiso para recibir pedidos');
             return;
         }
         const pedido = this.pedidosManager.obtenerPorId(pedidoId);
-        if (!pedido) { this.uiManager.alerta('Pedido no encontrado'); return; }
+        if (!pedido) { this.uiManager.error('Pedido no encontrado'); return; }
 
         this._pedidoRecepcionId = pedidoId;
 
@@ -2316,11 +2358,13 @@ class TiendaApp {
         if (resultado.success) {
             this.cerrarModal('modalRecepcionPedido');
 
-            let mensaje = '✅ Pedido recibido. El stock de los productos marcados ya fue actualizado.';
+            this.uiManager.exito('Pedido recibido. El stock de los productos marcados ya fue actualizado.');
             if (resultado.productosNoActualizados?.length > 0) {
-                mensaje += `\n\n⚠️ No se pudo actualizar el stock de: ${resultado.productosNoActualizados.join(', ')} (probablemente fueron eliminados de Productos). El resto sí se registró correctamente en Compras.`;
+                this.uiManager.advertencia(
+                    `No se pudo actualizar el stock de: ${resultado.productosNoActualizados.join(', ')} ` +
+                    '(probablemente fueron eliminados de Productos). El resto sí se registró correctamente en Compras.',
+                    { titulo: 'Stock sin actualizar', persistente: true });
             }
-            this.uiManager.alerta(mensaje);
 
             this.actualizarVistaPedidos();
             this.actualizarVistaProductos();
@@ -2328,7 +2372,7 @@ class TiendaApp {
             if (this._proveedorDetalleActual) this._refrescarHistorialComprasDetalle();
             this._pedidoRecepcionId = null;
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
@@ -2407,7 +2451,7 @@ class TiendaApp {
     }
 
     _avisarReporte(mensaje, silencioso) {
-        if (!silencioso) this.uiManager.alerta(mensaje);
+        if (!silencioso) this.uiManager.advertencia(mensaje);
     }
 
     /** Periodo elegido, o null si faltan datos o el rango está invertido */
@@ -2761,7 +2805,7 @@ class TiendaApp {
 
     _puedeGestionarTerminales() {
         if (this.usuariosManager.esAdministrador()) return true;
-        this.uiManager.alerta('❌ Solo el administrador puede gestionar las terminales');
+        this.uiManager.advertencia('Solo el administrador puede gestionar las terminales');
         return false;
     }
 
@@ -2780,9 +2824,9 @@ class TiendaApp {
         if (resultado.success) {
             this.cerrarModal('modalTerminal');
             this._actualizarVistaTerminales();
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.exito(resultado.message);
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
@@ -2792,19 +2836,21 @@ class TiendaApp {
         if (resultado.success) {
             this._actualizarVistaTerminales();
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
     async _eliminarTerminal(id) {
         if (!this._puedeGestionarTerminales()) return;
-        if (!this.uiManager.confirmar('¿Eliminar esta terminal? Esta acción no se puede deshacer.')) return;
+        if (!await this.uiManager.confirmar('¿Eliminar esta terminal? Esta acción no se puede deshacer.', {
+            tipo: 'peligro', titulo: 'Eliminar terminal', textoAceptar: 'Eliminar'
+        })) return;
         const resultado = await this.terminalesManager.eliminar(id);
         if (resultado.success) {
             this._actualizarVistaTerminales();
-            this.uiManager.alerta('Terminal eliminada');
+            this.uiManager.exito('Terminal eliminada');
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
@@ -2882,7 +2928,9 @@ class TiendaApp {
         const btnChangeProfile = document.getElementById('btnChangeProfile');
         if (btnChangeProfile) {
             btnChangeProfile.addEventListener('click', async () => {
-                if (this.uiManager.confirmar('¿Cambiar de perfil? Los datos no guardados se perderán.')) {
+                if (await this.uiManager.confirmar('¿Cambiar de perfil? Los datos no guardados se perderán.', {
+                    tipo: 'advertencia', titulo: 'Cambiar de perfil', textoAceptar: 'Cambiar de perfil'
+                })) {
                     await this.cambiarPerfil();
                 }
             });
@@ -2911,7 +2959,7 @@ class TiendaApp {
 
     async cambiarPerfil() {
         if (this._cobro) {
-            this.uiManager.alerta('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cambiar de perfil.');
+            this.uiManager.advertencia('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cambiar de perfil.');
             return;
         }
         const usuarioSaliente = this.usuariosManager.obtenerUsuarioActual();
@@ -3051,15 +3099,15 @@ class TiendaApp {
         const rol       = document.getElementById('rolUsuario').value;
         const nip       = document.getElementById('inputNIP').value;
 
-        if (!nombre)               { this.uiManager.alerta('Ingrese un nombre para el usuario'); return; }
-        if (!/^\d{4}$/.test(nip)) { this.uiManager.alerta('El NIP debe tener exactamente 4 dígitos'); return; }
+        if (!nombre)               { this.uiManager.advertencia('Ingrese un nombre para el usuario'); return; }
+        if (!/^\d{4}$/.test(nip)) { this.uiManager.advertencia('El NIP debe tener exactamente 4 dígitos'); return; }
 
         let permisos = [];
         if (rol === 'empleado') {
             const checkboxes = document.querySelectorAll('input[name="permisos"]:checked');
             permisos = Array.from(checkboxes).map(cb => cb.value);
             if (permisos.length === 0) {
-                this.uiManager.alerta('Debe seleccionar al menos un permiso para el empleado');
+                this.uiManager.advertencia('Debe seleccionar al menos un permiso para el empleado');
                 return;
             }
         }
@@ -3078,9 +3126,9 @@ class TiendaApp {
             }
             this.cerrarModalUsuario();
             this.cargarListaUsuarios();
-            this.uiManager.alerta(usuarioId ? 'Usuario actualizado correctamente' : 'Usuario creado correctamente');
+            this.uiManager.exito(usuarioId ? 'Usuario actualizado correctamente' : 'Usuario creado correctamente');
         } else {
-            this.uiManager.alerta(resultado.message);
+            this.uiManager.error(resultado.message);
         }
     }
 
@@ -3146,7 +3194,9 @@ class TiendaApp {
                 if (accion === 'editar-usuario') {
                     this.mostrarModalUsuario(id);
                 } else if (accion === 'eliminar-usuario') {
-                    if (this.uiManager.confirmar('¿Eliminar este usuario? Esta acción no se puede deshacer.')) {
+                    if (await this.uiManager.confirmar('¿Eliminar este usuario? Esta acción no se puede deshacer.', {
+                        tipo: 'peligro', titulo: 'Eliminar usuario', textoAceptar: 'Eliminar'
+                    })) {
                         const usuario   = this.usuariosManager.obtenerPorId(id);
                         const resultado = await this.usuariosManager.eliminarUsuario(id);
                         if (resultado.success) {
@@ -3154,9 +3204,9 @@ class TiendaApp {
                                 this.auditoriaManager.registrar('USUARIO_ELIMINAR', { nombre: usuario.nombre, rol: usuario.rol });
                             }
                             this.cargarListaUsuarios();
-                            this.uiManager.alerta('Usuario eliminado correctamente');
+                            this.uiManager.exito('Usuario eliminado correctamente');
                         } else {
-                            this.uiManager.alerta(resultado.message);
+                            this.uiManager.error(resultado.message);
                         }
                     }
                 }

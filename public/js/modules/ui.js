@@ -1,6 +1,7 @@
 // ui.js - Módulo para manejo de la interfaz de usuario
 import { leerColor, mezclar } from './tema.js';
 import { escaparHTML as esc, fechaLocalDesdeISO, esFechaISOValida, redondearCantidad } from './util.js';
+import { dialogos } from './dialogos.js';
 //
 // Todo dato capturado por usuarios se inserta con esc(): evita inyectar código
 // y que unas comillas (ej. 1/2") corten un atributo y trunquen el valor.
@@ -32,7 +33,7 @@ export class UIManager {
             if (window.appInstance && window.appInstance.usuariosManager) {
                 const usuarioActual = window.appInstance.usuariosManager.obtenerUsuarioActual();
                 if (usuarioActual && !window.appInstance.usuariosManager.tienePermiso(seccionId)) {
-                    window.appInstance.uiManager.alerta('No tienes permiso para acceder a esta sección');
+                    this.advertencia('No tienes permiso para acceder a esta sección');
                     return;
                 }
             }
@@ -91,17 +92,29 @@ export class UIManager {
         }, 3000);
     }
 
-    confirmar(mensaje) {
-        return window.confirm(mensaje);
-    }
+    // ── Avisos y diálogos del sistema (ya no se usa window.alert/confirm/prompt) ──
+    // Ver dialogos.js. Los avisos NO bloquean; los diálogos devuelven una Promise.
 
-    prompt(mensaje, valorDefault = '') {
-        return window.prompt(mensaje, valorDefault);
-    }
+    /** Aviso temporal. El tipo se deduce del emoji inicial ("❌ …", "✅ …") o de `opciones.tipo` */
+    alerta(mensaje, opciones = {}) { return dialogos.notificar(mensaje, opciones); }
+    exito(mensaje, opciones = {})       { return dialogos.exito(mensaje, opciones); }
+    error(mensaje, opciones = {})       { return dialogos.error(mensaje, opciones); }
+    advertencia(mensaje, opciones = {}) { return dialogos.advertencia(mensaje, opciones); }
+    info(mensaje, opciones = {})        { return dialogos.info(mensaje, opciones); }
 
-    alerta(mensaje) {
-        window.alert(mensaje);
-    }
+    /** Pregunta de aceptar/cancelar. Devuelve Promise<boolean>: usar con `await` */
+    confirmar(mensaje, opciones = {}) { return dialogos.confirmar(mensaje, opciones); }
+
+    /** Pregunta con campo de texto. Devuelve Promise<string|null>: usar con `await` */
+    prompt(mensaje, valorDefault = '', opciones = {}) { return dialogos.preguntar(mensaje, valorDefault, opciones); }
+
+    /** Mensaje que obliga a pulsar "Entendido". Devuelve Promise<void> */
+    alertaModal(mensaje, opciones = {}) { return dialogos.alerta(mensaje, opciones); }
+
+    /** Diálogo personalizado (detalles, botones propios…). Ver DialogosManager.mostrar */
+    dialogo(config) { return dialogos.mostrar(config); }
+
+    cerrarAvisos() { dialogos.cerrarAvisos(); }
 
     // === RENDERIZADO DE MENÚ ===
     renderizarMenu(contenedor) {

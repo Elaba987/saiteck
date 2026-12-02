@@ -160,12 +160,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnLogoutFromProfiles = document.getElementById('btnLogoutFromProfiles');
   if (btnLogoutFromProfiles) {
     btnLogoutFromProfiles.addEventListener('click', async () => {
-      if (confirm('¿Cerrar sesión?')) {
+      // window.dialogos lo define js/modules/dialogos.js (se carga con app.js)
+      const confirmado = await window.dialogos.confirmar('¿Cerrar sesión?', {
+        titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión'
+      });
+      if (confirmado) {
         try {
           await window.auth.signOut();
         } catch (error) {
           console.error('Error al cerrar sesión:', error);
-          alert('Error al cerrar sesión');
+          window.dialogos.error('Error al cerrar sesión');
         }
       }
     });
