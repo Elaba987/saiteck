@@ -1,6 +1,6 @@
 // dashboard.js - Panel de control con alertas de stock y próximas visitas
 
-import { escaparHTML } from './util.js';
+import { escaparHTML, costoVenta, stockFaltante, stockVisible } from './util.js';
 
 export class DashboardManager {
     constructor(productosManager, proveedoresManager, ventasManager) {
@@ -15,7 +15,8 @@ export class DashboardManager {
             ventasHoy:          this.calcularVentasHoy(),
             gananciaNeta:       this.calcularGananciaNeta(),
             proveedoresHoy:     this.proveedoresManager.obtenerProveedoresHoy().length,
-            productosBajoStock: this.productosManager.obtenerBajoStock(5).length
+            productosBajoStock: this.productosManager.obtenerBajoStock(5).length,
+            productosPorConciliar: this.productosManager.obtenerPorConciliar().length
         };
     }
 
@@ -29,18 +30,8 @@ export class DashboardManager {
         const hoy       = new Date();
         const ventasHoy = this.ventasManager.obtenerVentasPorFecha(hoy);
         const ingresos  = ventasHoy.reduce((sum, v) => sum + v.total, 0);
-        const costos    = ventasHoy.reduce((sum, v) => {
-            const costoVenta = v.items.reduce((s, item) => {
-                if (item.esGranel) {
-                    const costo = (item.costoGranel != null)
-                        ? item.costoGranel
-                        : (item.producto.precioCompra || 0) * ((item.gramos || 0) / 1000);
-                    return s + costo;
-                }
-                return s + ((item.producto.precioCompra || 0) * item.cantidad);
-            }, 0);
-            return sum + costoVenta;
-        }, 0);
+        // Las devoluciones recuperan su costo (costoVenta trae el signo)
+        const costos    = ventasHoy.reduce((sum, v) => sum + costoVenta(v), 0);
         return ingresos - costos;
     }
 
@@ -162,10 +153,14 @@ export class DashboardManager {
         const contenedor = document.getElementById('alertasStock');
         if (!contenedor) return;
 
+        // Vendidos sin existencias registradas (stock negativo): primero, aparte
+        const porConciliar = this.productosManager.obtenerPorConciliar()
+            .sort((a, b) => parseFloat(a.stock) - parseFloat(b.stock));
         const bajStock = this.productosManager.obtenerBajoStock(5)
+            .filter(p => !(parseFloat(p.stock) < 0))
             .sort((a, b) => parseFloat(a.stock) - parseFloat(b.stock));
 
-        if (bajStock.length === 0) {
+        if (porConciliar.length === 0 && bajStock.length === 0) {
             contenedor.innerHTML = `
                 <div class="empty-state empty-state-success">
                     <span class="empty-state-icon">✅</span>
@@ -174,7 +169,24 @@ export class DashboardManager {
             return;
         }
 
-        contenedor.innerHTML = bajStock.map(p => {
+        const unidad = p => (p.esGranel ? 'kg' : 'unidades');
+
+        const htmlConciliar = porConciliar.length === 0 ? '' : `
+            <div class="list-item">
+                <strong>⚖️ Por conciliar (${porConciliar.length})</strong>
+                <small class="text-muted">Se vendieron sin existencias registradas. Cuenta el producto y corrige su stock.</small>
+            </div>
+            ${porConciliar.map(p => `
+                <div class="list-item list-item-row is-danger" data-conciliar-id="${escaparHTML(p.id)}">
+                    <div class="list-item-main">
+                        <span>⚖️</span>
+                        <strong>${escaparHTML(p.nombre)}</strong>
+                        <small class="text-muted">clave: ${escaparHTML(p.clave)}</small>
+                    </div>
+                    <strong class="text-danger">Faltaron ${escaparHTML(stockFaltante(p))} ${unidad(p)}</strong>
+                </div>`).join('')}`;
+
+        const htmlBajo = bajStock.map(p => {
             const stockText = p.esGranel
                 ? `${parseFloat(p.stock).toFixed(3)} kg`
                 : `${escaparHTML(p.stock)} unidades`;
@@ -195,6 +207,14 @@ export class DashboardManager {
                     <strong class="${urgente ? 'text-danger' : 'text-warning'}">${stockText}</strong>
                 </div>`;
         }).join('');
+
+        contenedor.innerHTML = htmlConciliar + htmlBajo;
+
+        // Tocar un producto por conciliar abre su edición para corregir el stock
+        contenedor.onclick = (e) => {
+            const fila = e.target.closest('[data-conciliar-id]');
+            if (fila) window.appInstance?.conciliarProducto?.(fila.dataset.conciliarId);
+        };
     }
 
     // ─── PRÓXIMAS VISITAS DE PROVEEDORES ─────────────────────────────────

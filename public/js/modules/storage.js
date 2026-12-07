@@ -33,6 +33,47 @@ export const StorageManager = {
         return window.db.runTransaction(fn);
     },
 
+    /**
+     * Lote de escrituras atómico. A diferencia de runTransaction, funciona SIN
+     * conexión: Firestore lo guarda en el dispositivo (persistencia) y lo envía
+     * solo cuando vuelve el internet. No puede leer, por eso el stock se
+     * descuenta con incremento().
+     */
+    lote() {
+        return window.db.batch();
+    },
+
+    /** Suma (o resta) en el servidor, sin necesidad de leer el valor actual */
+    incremento(n) {
+        return firebase.firestore.FieldValue.increment(n);
+    },
+
+    /** El navegador cree que hay red (no garantiza que Firebase responda) */
+    hayRed() {
+        return navigator.onLine !== false;
+    },
+
+    /** Avisa cuando el dispositivo gana o pierde la conexión. Devuelve un cancelador. */
+    alCambiarConexion(callback) {
+        const enLinea   = () => callback(true);
+        const sinLinea  = () => callback(false);
+        window.addEventListener('online',  enLinea);
+        window.addEventListener('offline', sinLinea);
+        return () => {
+            window.removeEventListener('online',  enLinea);
+            window.removeEventListener('offline', sinLinea);
+        };
+    },
+
+    /**
+     * ¿La persistencia en el dispositivo quedó activa? Sin ella no hay ventas
+     * sin conexión. Se resuelve cuando firebase-config.js termina de activarla.
+     */
+    async persistenciaActiva() {
+        try { await window.persistenciaLista; } catch (_) { /* ya registrado en consola */ }
+        return window.persistenciaOffline === 'activa';
+    },
+
     // Cargar todos los documentos.
     // Los errores SE PROPAGAN: devolver [] hacía que un fallo de lectura se
     // viera igual que un inventario vacío y se operara sobre datos falsos.
@@ -94,19 +135,31 @@ export const StorageManager = {
         }
     },
 
-    // Escuchar cambios en tiempo real
-    onSnapshot(collectionName, callback) {
+    // Escuchar cambios en tiempo real.
+    // Con { metadata: true } el callback recibe un segundo argumento
+    // { pendientes, idsPendientes, desdeCache }: documentos que aún no llegan al servidor.
+    onSnapshot(collectionName, callback, { metadata = false } = {}) {
         try {
-            const collection = this.getUserCollection(collectionName);
-            return collection.orderBy('updatedAt', 'desc').onSnapshot(
-                (snapshot) => callback(snapshot.docs.map(aObjeto)),
-                (error) => {
-                    // Se CONSERVAN los últimos datos conocidos (antes se
-                    // reemplazaban por una lista vacía) y se avisa a la app.
-                    console.error(`Error en snapshot de ${collectionName}:`, error);
-                    window.appInstance?.notificarErrorSincronizacion?.(collectionName, error);
-                }
-            );
+            const collection = this.getUserCollection(collectionName).orderBy('updatedAt', 'desc');
+            const alRecibir  = (snapshot) => {
+                const docs = snapshot.docs.map(aObjeto);
+                if (!metadata) { callback(docs); return; }
+                const idsPendientes = snapshot.docs.filter(d => d.metadata.hasPendingWrites).map(d => d.id);
+                callback(docs, {
+                    pendientes: idsPendientes.length,
+                    idsPendientes,
+                    desdeCache: snapshot.metadata.fromCache
+                });
+            };
+            const alFallar = (error) => {
+                // Se CONSERVAN los últimos datos conocidos (antes se
+                // reemplazaban por una lista vacía) y se avisa a la app.
+                console.error(`Error en snapshot de ${collectionName}:`, error);
+                window.appInstance?.notificarErrorSincronizacion?.(collectionName, error);
+            };
+            return metadata
+                ? collection.onSnapshot({ includeMetadataChanges: true }, alRecibir, alFallar)
+                : collection.onSnapshot(alRecibir, alFallar);
         } catch (error) {
             console.error('Error al escuchar cambios:', error);
             return () => {};

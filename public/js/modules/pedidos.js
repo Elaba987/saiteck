@@ -164,12 +164,13 @@ export class PedidosManager {
                     // Tocar al proveedor hace que una eliminación simultánea se
                     // repita y detecte este pedido (ver proveedores.eliminar).
                     tx.update(proveedorRef, { ultimoPedidoEn: StorageManager.marcaServidor() });
-                });
 
-                this._auditoria?.registrar('PEDIDO_CREAR', {
-                    proveedor: proveedorNombre,
-                    productos: nuevoPedido.items.length,
-                    total:     `$${nuevoPedido.total.toFixed(2)}`
+                    // ── Auditoría: dentro de la MISMA transacción (K-06) ──
+                    this._auditoria?.registrarEn(tx, 'PEDIDO_CREAR', {
+                        proveedor: proveedorNombre,
+                        productos: nuevoPedido.items.length,
+                        total:     `$${nuevoPedido.total.toFixed(2)}`
+                    });
                 });
 
                 return { success: true, pedido: { ...nuevoPedido, id: ref.id } };
@@ -216,12 +217,11 @@ export class PedidosManager {
                         fechaModificacion: new Date().toISOString(),
                         updatedAt:         StorageManager.marcaServidor()
                     });
-                });
-
-                this._auditoria?.registrar('PEDIDO_EDITAR', {
-                    proveedor: pedido.proveedorNombre,
-                    productos: items.length,
-                    total:     `$${total.toFixed(2)}`
+                    this._auditoria?.registrarEn(tx, 'PEDIDO_EDITAR', {
+                        proveedor: pedido.proveedorNombre,
+                        productos: items.length,
+                        total:     `$${total.toFixed(2)}`
+                    });
                 });
                 return { success: true, items, total };
             } catch (error) {
@@ -259,11 +259,10 @@ export class PedidosManager {
                         throw errorNegocio('No se pueden eliminar pedidos completados. Están guardados en reportes.');
                     }
                     tx.delete(ref);
-                });
-
-                this._auditoria?.registrar('PEDIDO_ELIMINAR', {
-                    proveedor: pedido.proveedorNombre,
-                    productos: pedido.items.length
+                    this._auditoria?.registrarEn(tx, 'PEDIDO_ELIMINAR', {
+                        proveedor: pedido.proveedorNombre,
+                        productos: pedido.items.length
+                    });
                 });
                 return { success: true, message: 'Pedido eliminado' };
             } catch (error) {
@@ -359,16 +358,6 @@ export class PedidosManager {
                     tx => this._recibirEnTransaccion(tx, ref, itemsRecibidos));
 
                 const { actual, cierre, productosNoActualizados } = resultado;
-                const originales = actual.items || [];
-
-                this._auditoria?.registrar('PEDIDO_COMPLETAR', {
-                    proveedor:          actual.proveedorNombre,
-                    productosRecibidos: cierre.items.length,
-                    productosPedidos:   originales.length,
-                    recepcionParcial:   resultado.esParcial ? 'Sí' : 'No',
-                    sinActualizarStock: productosNoActualizados.join(', ') || '-',
-                    total:              `$${cierre.total.toFixed(2)}`
-                });
 
                 return {
                     success: true,
@@ -461,6 +450,19 @@ export class PedidosManager {
             stockNoAplicado: productosNoActualizados
         };
         tx.update(ref, { ...cierre, updatedAt: StorageManager.marcaServidor() });
+
+        // ── Auditoría: dentro de la MISMA transacción que el cierre y el stock (K-06) ──
+        const stockSumado = [...incrementos].map(([id, inc]) =>
+            `${productos.get(id).nombre} +${redondearCantidad(inc)}`).join(', ');
+        this._auditoria?.registrarEn(tx, 'PEDIDO_COMPLETAR', {
+            proveedor:          actual.proveedorNombre,
+            productosRecibidos: cierre.items.length,
+            productosPedidos:   originales.length,
+            recepcionParcial:   hayDiferencias ? 'Sí' : 'No',
+            stockSumado:        stockSumado || '-',
+            sinActualizarStock: productosNoActualizados.join(', ') || '-',
+            total:              `$${cierre.total.toFixed(2)}`
+        });
 
         return { actual, cierre, productosNoActualizados, esParcial: hayDiferencias };
     }

@@ -1,14 +1,85 @@
 // ventas.js - Módulo para gestión de ventas con Firestore
+//
+// Qué resuelve este módulo (primera fase de cambios):
+//   K-01  El carrito sobrevive a una recarga y la venta puede cobrarse SIN
+//         conexión: se guarda en el dispositivo y Firestore la envía sola al
+//         volver el internet. El stock se descuenta con incrementos y el ticket
+//         lleva una serie provisional por dispositivo (ej. K7F-0012).
+//   K-02  Opción «Permitir vender sin existencias» (activa por defecto): la
+//         venta se cobra y el producto queda con stock negativo = «por
+//         conciliar», visible en el tablero.
+//   K-03  Devoluciones: una venta de tipo «devolucion» ligada al ticket
+//         original. Repone stock y resta de reportes y de caja sin modificar
+//         el registro original (la colección ventas es solo de agregar).
+//   K-06  La auditoría se escribe DENTRO de la misma transacción (o lote) que
+//         la venta, la devolución y el ajuste de stock.
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
 import {
-    leerNumero, redondearMoneda, redondearCantidad, cantidadValida, errorNegocio
+    leerNumero, redondearMoneda, redondearCantidad, cantidadValida, errorNegocio,
+    esDevolucion, esErrorDeRed
 } from './util.js';
 
 const METODOS_PAGO = ['efectivo', 'tarjeta'];
 
 const MENSAJE_BLOQUEADO = 'No se puede modificar el carrito mientras hay un cobro en proceso';
+
+/** Colección donde se lleva cuánto se ha devuelto de cada venta */
+const COLECCION_DEVOLUCIONES = 'devolucionesVenta';
+
+/** Segundos que se espera antes de dar por rechazada una venta sin conexión */
+const GRACIA_SINCRONIZACION_MS = 15000;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ALMACENAMIENTO LOCAL (carrito, serie del dispositivo, ventas por sincronizar)
+// ─────────────────────────────────────────────────────────────────────────────
+const CLAVE_CARRITO      = uid => `saiteck.carrito.${uid}`;
+const CLAVE_PENDIENTES   = uid => `saiteck.ventasPendientes.${uid}`;
+const CLAVE_CONTADOR_TKT = uid => `saiteck.ticketProvisional.${uid}`;
+const CLAVE_DISPOSITIVO  = 'saiteck.dispositivo';
+
+// Sin 0/O ni 1/I/L: la serie se lee y se dicta en el mostrador
+const ALFABETO_SERIE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+function leerLocal(clave, porDefecto = null) {
+    try {
+        const texto = localStorage.getItem(clave);
+        return texto === null ? porDefecto : JSON.parse(texto);
+    } catch (_) {
+        return porDefecto;
+    }
+}
+
+function escribirLocal(clave, valor) {
+    try {
+        if (valor === null || valor === undefined) localStorage.removeItem(clave);
+        else localStorage.setItem(clave, JSON.stringify(valor));
+        return true;
+    } catch (_) {
+        return false; // almacenamiento lleno o bloqueado: nunca debe romper una venta
+    }
+}
+
+/** Tres caracteres fijos por dispositivo; evita que dos cajas repitan ticket */
+export function serieDelDispositivo() {
+    let serie = leerLocal(CLAVE_DISPOSITIVO);
+    if (typeof serie !== 'string' || !/^[A-Z2-9]{3}$/.test(serie)) {
+        const bytes = crypto.getRandomValues(new Uint8Array(3));
+        serie = Array.from(bytes, b => ALFABETO_SERIE[b % ALFABETO_SERIE.length]).join('');
+        escribirLocal(CLAVE_DISPOSITIVO, serie);
+    }
+    return serie;
+}
+
+/** Renglón del carrito guardado: descarta datos dañados en lugar de romper la app */
+function renglonValido(item) {
+    if (!item || typeof item !== 'object' || !item.producto) return false;
+    if (item.producto.clave === undefined || !Number.isFinite(item.subtotal)) return false;
+    return item.esGranel
+        ? Number.isFinite(item.gramos) && item.gramos > 0
+        : Number.isInteger(item.cantidad) && item.cantidad > 0;
+}
 
 /** Huella del contenido de una venta: detecta reintentos del MISMO cobro */
 function firmaVenta(items, total, metodoPago) {
@@ -17,6 +88,8 @@ function firmaVenta(items, total, metodoPago) {
         total, metodoPago
     ]);
 }
+
+const unidadDe = pedido => (pedido.esGranel ? 'kg' : 'unidades');
 
 export class VentasManager {
     constructor() {
@@ -27,9 +100,13 @@ export class VentasManager {
         this._productosManager = null;
 
         this._procesando       = false; // hay una venta guardándose
+        this._devolviendo      = false; // hay una devolución guardándose
         this._cobroEnTerminal  = false; // hay una orden de tarjeta en curso
         this._ventaPendienteId = null;  // id reservado para el carrito actual
         this._carritoRehecho   = false; // se vació con un id aún sin confirmar
+
+        // Estado de sincronización de la escucha en tiempo real
+        this.estadoSync = { pendientes: 0, desdeCache: false };
     }
 
     setAuditoriaManager(mgr)  { this._auditoria = mgr; }
@@ -40,11 +117,15 @@ export class VentasManager {
         return this.ventas;
     }
 
+    /**
+     * @param {(ventas, estado) => void} callback  estado = { pendientes, idsPendientes, desdeCache }
+     */
     iniciarEscucha(callback) {
-        this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.VENTAS, (ventas) => {
-            this.ventas = ventas;
-            if (callback) callback(ventas);
-        });
+        this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.VENTAS, (ventas, estado) => {
+            this.ventas     = ventas;
+            this.estadoSync = estado;
+            if (callback) callback(ventas, estado);
+        }, { metadata: true });
     }
 
     detenerEscucha() {
@@ -53,6 +134,13 @@ export class VentasManager {
 
     obtenerTodas()       { return this.ventas; }
     obtenerVentaActual() { return this.ventaActual; }
+
+    // ─── AJUSTE: VENDER SIN EXISTENCIAS (K-02) ───────────────────────────
+
+    /** Activo por defecto: el cajero nunca detiene la fila por un dato desactualizado */
+    permiteSinExistencias() {
+        return window.configuracionManager?.permitirVentaSinExistencias?.() !== false;
+    }
 
     // ─── FILTROS POR FECHA ────────────────────────────────────────────────
 
@@ -81,6 +169,48 @@ export class VentasManager {
         this._ventaPendienteId = null;
         this._carritoRehecho   = false;
         this._cobroEnTerminal  = false;
+        this._persistirCarrito();
+    }
+
+    // ── Persistencia del carrito en el dispositivo (K-01, fase 1) ──
+
+    _persistirCarrito() {
+        const uid = window.currentUser?.uid;
+        if (!uid) return;
+        if (this.ventaActual.length === 0 && !this._ventaPendienteId) {
+            escribirLocal(CLAVE_CARRITO(uid), null);
+            return;
+        }
+        escribirLocal(CLAVE_CARRITO(uid), {
+            version:          1,
+            items:            this.ventaActual,
+            ventaPendienteId: this._ventaPendienteId,
+            carritoRehecho:   this._carritoRehecho,
+            guardadoEn:       new Date().toISOString()
+        });
+    }
+
+    /**
+     * Recupera la venta en curso de este dispositivo (se perdió al recargar o
+     * al cerrarse el navegador). Devuelve cuántos renglones se recuperaron.
+     */
+    restaurarCarrito() {
+        const uid = window.currentUser?.uid;
+        if (!uid || this.ventaActual.length > 0) return 0;
+
+        const guardado = leerLocal(CLAVE_CARRITO(uid));
+        if (!guardado || guardado.version !== 1 || !Array.isArray(guardado.items)) return 0;
+
+        const items = guardado.items.filter(renglonValido);
+        if (items.length === 0 && !guardado.ventaPendienteId) {
+            escribirLocal(CLAVE_CARRITO(uid), null);
+            return 0;
+        }
+
+        this.ventaActual       = items;
+        this._ventaPendienteId = typeof guardado.ventaPendienteId === 'string' ? guardado.ventaPendienteId : null;
+        this._carritoRehecho   = guardado.carritoRehecho === true;
+        return items.length;
     }
 
     _copiaProducto(producto, esGranel) {
@@ -118,6 +248,7 @@ export class VentasManager {
         if (itemExistente) {
             itemExistente.cantidad += unidades;
             itemExistente.subtotal  = redondearMoneda(itemExistente.producto.precioVenta * itemExistente.cantidad);
+            this._persistirCarrito();
             return { success: true, item: itemExistente, agrupado: true };
         }
 
@@ -129,6 +260,7 @@ export class VentasManager {
         };
 
         this.ventaActual.push(item);
+        this._persistirCarrito();
         return { success: true, item, agrupado: false };
     }
 
@@ -158,6 +290,7 @@ export class VentasManager {
         };
 
         this.ventaActual.push(item);
+        this._persistirCarrito();
         return { success: true, item, agrupado: false };
     }
 
@@ -178,6 +311,7 @@ export class VentasManager {
 
         item.cantidad = nuevaCantidad;
         item.subtotal = redondearMoneda(item.producto.precioVenta * item.cantidad);
+        this._persistirCarrito();
         return { success: true, item };
     }
 
@@ -190,6 +324,7 @@ export class VentasManager {
         // Un carrito rehecho puede ser de otro cliente: ya no se asume que es
         // el mismo cobro, aunque su contenido coincida
         if (this.ventaActual.length === 0 && this._ventaPendienteId) this._carritoRehecho = true;
+        this._persistirCarrito();
         return { success: true };
     }
 
@@ -224,17 +359,33 @@ export class VentasManager {
         return [...consumo.values()];
     }
 
-    _motivoNoDisponible(pedido, snap) {
-        if (!snap || !snap.exists) return `"${pedido.nombre}" ya no existe en Productos`;
+    /**
+     * Compara lo que pide el carrito con el producto guardado.
+     * @returns {{ bloqueo: string|null, faltante: number }}
+     *   bloqueo  → motivo que impide vender (o null)
+     *   faltante → cantidad que no tiene existencias registradas (0 si alcanza)
+     *   Con «vender sin existencias» activo, el faltante NO bloquea.
+     */
+    _evaluarExistencias(pedido, snap) {
+        if (!snap || !snap.exists) {
+            return { bloqueo: `"${pedido.nombre}" ya no existe en Productos`, faltante: 0 };
+        }
         const actual = snap.data();
         if (pedido.mezclado || !!actual.esGranel !== pedido.esGranel) {
-            return `"${pedido.nombre}" cambió entre venta por unidad y a granel; quítalo y vuelve a agregarlo`;
+            return {
+                bloqueo: `"${pedido.nombre}" cambió entre venta por unidad y a granel; quítalo y vuelve a agregarlo`,
+                faltante: 0
+            };
         }
-        if (!(Number(actual.stock) + 1e-9 >= pedido.cantidad)) {
-            const unidad = pedido.esGranel ? 'kg' : 'unidades';
-            return `Stock insuficiente de "${pedido.nombre}": disponibles ${actual.stock} ${unidad}, solicitados ${pedido.cantidad}`;
+        const disponible = Math.max(0, Number(actual.stock) || 0);
+        const faltante   = redondearCantidad(Math.max(0, pedido.cantidad - disponible));
+        if (faltante > 1e-9 && !this.permiteSinExistencias()) {
+            return {
+                bloqueo: `Stock insuficiente de "${pedido.nombre}": disponibles ${disponible} ${unidadDe(pedido)}, solicitados ${pedido.cantidad}`,
+                faltante
+            };
         }
-        return null;
+        return { bloqueo: null, faltante: faltante > 1e-9 ? faltante : 0 };
     }
 
     /**
@@ -249,8 +400,8 @@ export class VentasManager {
                     const snap = pedido.id
                         ? await tx.get(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id))
                         : null;
-                    const motivo = this._motivoNoDisponible(pedido, snap);
-                    if (motivo) throw errorNegocio(motivo);
+                    const { bloqueo } = this._evaluarExistencias(pedido, snap);
+                    if (bloqueo) throw errorNegocio(bloqueo);
                 }
             });
             return { success: true };
@@ -264,10 +415,13 @@ export class VentasManager {
 
     // ─── NÚMERO DE TICKET ────────────────────────────────────────────────
 
-    /** Ventas anteriores al contador: se numeran por orden cronológico */
+    /**
+     * Ventas anteriores al contador: se numeran por orden cronológico. Una
+     * venta con ticket provisional (hecha sin conexión) NO es una de ellas.
+     */
     _ventasSinNumero() {
         return this.ventas
-            .filter(v => !Number.isInteger(v.numeroTicket))
+            .filter(v => !Number.isInteger(v.numeroTicket) && !v.ticketProvisional)
             .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.id).localeCompare(String(b.id)));
     }
 
@@ -280,8 +434,13 @@ export class VentasManager {
         return rangos;
     }
 
+    /**
+     * Número que se imprime en el ticket: entero consecutivo, o la serie
+     * provisional del dispositivo (texto) si la venta se hizo sin conexión.
+     */
     obtenerNumeroTicket(venta) {
         if (Number.isInteger(venta.numeroTicket)) return venta.numeroTicket;
+        if (venta.ticketProvisional) return venta.ticketProvisional;
         return this._rangosSinNumero().get(venta.id) || 0;
     }
 
@@ -292,18 +451,32 @@ export class VentasManager {
         );
     }
 
+    /** Siguiente ticket provisional de este dispositivo: SERIE-0001 */
+    _siguienteTicketProvisional() {
+        const uid  = window.currentUser?.uid || 'sin-cuenta';
+        const clave = CLAVE_CONTADOR_TKT(uid);
+        const siguiente = (Number(leerLocal(clave, 0)) || 0) + 1;
+        // Si el contador no puede guardarse, se usa la hora para no repetir ticket
+        const numero = escribirLocal(clave, siguiente) ? siguiente : Number(String(Date.now()).slice(-4));
+        return `${serieDelDispositivo()}-${String(numero).padStart(4, '0')}`;
+    }
+
     // ─── FINALIZAR VENTA ─────────────────────────────────────────────────
 
     /**
-     * Guarda la venta, descuenta el stock y asigna el número de ticket en UNA
-     * SOLA transacción.
+     * Guarda la venta, descuenta el stock, asigna el ticket y registra la
+     * auditoría en UNA sola operación atómica.
+     *
+     *   • Con conexión: transacción (número consecutivo, stock exacto).
+     *   • Sin conexión: lote guardado en el dispositivo (ticket provisional,
+     *     stock con incrementos). Firestore lo envía al volver la red.
      *
      * @param {object} [opcionesPago]
      *   metodoPago: 'efectivo' | 'tarjeta'
      *   pago:   monto entregado por el cliente (solo efectivo; para tarjeta = total)
      *   infoTarjeta: { terminalNombre, terminalId, orderId, montoCobrado }  (solo tarjeta)
      *   cobroConfirmado: true cuando la terminal YA cobró. El dinero ya se movió,
-     *     así que la venta se registra aunque falte stock, anotando la incidencia.
+     *     así que la venta se registra aunque falte algo, anotando la incidencia.
      *
      * El cambio se calcula aquí; no se confía en el valor recibido.
      */
@@ -346,98 +519,58 @@ export class VentasManager {
         try {
             // El mismo carrito reutiliza el mismo id: reintentar tras un corte
             // de red no puede crear una segunda venta.
-            this._ventaPendienteId = this._ventaPendienteId || StorageManager.getDocRef(STORAGE_KEYS.VENTAS).id;
-            const ventaRef    = StorageManager.getDocRef(STORAGE_KEYS.VENTAS, this._ventaPendienteId);
-            const contadorRef = StorageManager.getDocRef('contadores', 'ventas');
-            const firma       = firmaVenta(items, total, metodoPago);
-            const consumo     = this._consumoPorProducto(items);
-            const ticketBase  = this._ultimoTicketConocido();
+            if (!this._ventaPendienteId) {
+                this._ventaPendienteId = StorageManager.getDocRef(STORAGE_KEYS.VENTAS).id;
+                this._persistirCarrito();
+            }
 
-            const venta = {
-                items,
-                total,
-                fecha: new Date().toISOString(),
-                usuario,
-                metodoPago,
-                pago,
-                cambio,
-                ...(infoTarjeta && { infoTarjeta })
+            const contexto = {
+                ventaRef: StorageManager.getDocRef(STORAGE_KEYS.VENTAS, this._ventaPendienteId),
+                items, total, metodoPago, infoTarjeta, cobroConfirmado, usuario,
+                firma:   firmaVenta(items, total, metodoPago),
+                consumo: this._consumoPorProducto(items),
+                venta: {
+                    items,
+                    total,
+                    fecha: new Date().toISOString(),
+                    usuario,
+                    metodoPago,
+                    pago,
+                    cambio,
+                    ...(infoTarjeta && { infoTarjeta })
+                }
             };
 
-            const guardada = await StorageManager.runTransaction(async tx => {
-                const previa = await tx.get(ventaRef);
-                if (previa.exists) {
-                    const datos = previa.data();
-                    // El intento anterior sí se guardó
-                    if (datos.firma === firma && !this._carritoRehecho) return datos;
-                    throw errorNegocio(
-                        `Un intento anterior sí guardó una venta (ticket #${datos.numeroTicket}). ` +
-                        'Revísala en Reportes: si es la misma, no la vuelvas a cobrar; si es otra venta, pulsa Cobrar de nuevo.',
-                        { ventaYaGuardada: true }
-                    );
+            let guardada, sinConexion = false;
+            if (!StorageManager.hayRed()) {
+                guardada   = await this._guardarSinConexion(contexto);
+                sinConexion = true;
+            } else {
+                try {
+                    guardada = await this._guardarEnLinea(contexto);
+                } catch (error) {
+                    // Cayó la red a mitad del cobro: se guarda en el dispositivo
+                    // con el MISMO id, así que no puede duplicarse.
+                    if (!esErrorDeRed(error)) throw error;
+                    guardada   = await this._guardarSinConexion(contexto);
+                    sinConexion = true;
                 }
+            }
 
-                const contador = await tx.get(contadorRef);
-                const existencias = [];
-                for (const pedido of consumo) {
-                    const ref  = pedido.id ? StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id) : null;
-                    const snap = ref ? await tx.get(ref) : null;
-                    existencias.push({ pedido, ref, snap });
-                }
-
-                const incidencias = [];
-                const descuentos  = [];
-                for (const { pedido, ref, snap } of existencias) {
-                    const motivo = this._motivoNoDisponible(pedido, snap);
-                    if (motivo) {
-                        if (!cobroConfirmado) throw errorNegocio(motivo);
-                        incidencias.push(motivo);
-                        const mismaUnidad = snap?.exists && !pedido.mezclado && !!snap.data().esGranel === pedido.esGranel;
-                        if (!mismaUnidad) continue; // no hay un stock comparable que ajustar
-                    }
-                    const restante = redondearCantidad(Math.max(0, Number(snap.data().stock) - pedido.cantidad));
-                    descuentos.push({ ref, stock: restante });
-                }
-
-                const ultimo = contador.exists ? Number(contador.data().ultimoTicket) || 0 : 0;
-                const numeroTicket = Math.max(ultimo, ticketBase) + 1;
-                const documento = { ...venta, numeroTicket, firma, ...(incidencias.length && { incidencias }) };
-
-                descuentos.forEach(d => tx.update(d.ref, { stock: d.stock, updatedAt: StorageManager.marcaServidor() }));
-                tx.set(ventaRef, {
-                    ...documento,
-                    createdAt: StorageManager.marcaServidor(),
-                    updatedAt: StorageManager.marcaServidor()
-                });
-                tx.set(contadorRef, { ultimoTicket: numeroTicket, updatedAt: StorageManager.marcaServidor() }, { merge: true });
-                return documento;
-            });
-
-            const ventaFinalizada = { ...guardada, id: ventaRef.id };
-
-            // ── Auditoría ──
-            const resumenItems = ventaFinalizada.items
-                .map(i => i.esGranel
-                    ? `${i.producto.nombre} ${i.gramos}g`
-                    : `${i.producto.nombre} ×${i.cantidad}`)
-                .join(', ');
-
-            this._auditoria?.registrar('VENTA_CREAR', {
-                ticket:     `#${ventaFinalizada.numeroTicket}`,
-                total:      `$${total.toFixed(2)}`,
-                metodoPago: metodoPago === 'tarjeta' ? `Tarjeta (${infoTarjeta?.terminalNombre || 'terminal'})` : 'Efectivo',
-                items:      resumenItems,
-                cantidad:   ventaFinalizada.items.length,
-                ...(ventaFinalizada.incidencias && { incidencias: ventaFinalizada.incidencias.join('; ') })
-            }, usuario);
-
+            const ventaFinalizada = { ...guardada, id: contexto.ventaRef.id };
             this.vaciarCarrito();
-            return { success: true, venta: ventaFinalizada };
+            return {
+                success: true,
+                venta: ventaFinalizada,
+                ticket: String(this.obtenerNumeroTicket(ventaFinalizada)),
+                sinConexion
+            };
         } catch (error) {
             if (error.esNegocio) {
                 if (error.ventaYaGuardada) {
                     this._ventaPendienteId = null;
                     this._carritoRehecho   = false;
+                    this._persistirCarrito();
                 }
                 return { success: false, message: error.message, ventaYaGuardada: !!error.ventaYaGuardada };
             }
@@ -451,6 +584,466 @@ export class VentasManager {
         }
     }
 
+    /** Detalles de la auditoría de una venta (iguales con y sin conexión) */
+    _detallesAuditoriaVenta({ ticket, total, metodoPago, infoTarjeta, items, incidencias, sinConexion }) {
+        const resumenItems = items
+            .map(i => i.esGranel
+                ? `${i.producto.nombre} ${i.gramos}g`
+                : `${i.producto.nombre} ×${i.cantidad}`)
+            .join(', ');
+        return {
+            ticket:     `#${ticket}`,
+            total:      `$${total.toFixed(2)}`,
+            metodoPago: metodoPago === 'tarjeta' ? `Tarjeta (${infoTarjeta?.terminalNombre || 'terminal'})` : 'Efectivo',
+            items:      resumenItems,
+            cantidad:   items.length,
+            ...(sinConexion && { sinConexion: 'Sí (ticket provisional)' }),
+            ...(incidencias?.length && { incidencias: incidencias.join('; ') })
+        };
+    }
+
+    /** Camino normal: una transacción con ticket consecutivo y stock exacto */
+    async _guardarEnLinea(ctx) {
+        const { ventaRef, items, total, metodoPago, infoTarjeta, cobroConfirmado, usuario, firma, consumo, venta } = ctx;
+        const contadorRef = StorageManager.getDocRef('contadores', 'ventas');
+        const ticketBase  = this._ultimoTicketConocido();
+
+        return StorageManager.runTransaction(async tx => {
+            const previa = await tx.get(ventaRef);
+            if (previa.exists) {
+                const datos = previa.data();
+                // El intento anterior sí se guardó
+                if (datos.firma === firma && !this._carritoRehecho) return datos;
+                throw errorNegocio(
+                    `Un intento anterior sí guardó una venta (ticket #${this.obtenerNumeroTicket({ ...datos, id: ventaRef.id })}). ` +
+                    'Revísala en Reportes: si es la misma, no la vuelvas a cobrar; si es otra venta, pulsa Cobrar de nuevo.',
+                    { ventaYaGuardada: true }
+                );
+            }
+
+            const contador = await tx.get(contadorRef);
+            const existencias = [];
+            for (const pedido of consumo) {
+                const ref  = pedido.id ? StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id) : null;
+                const snap = ref ? await tx.get(ref) : null;
+                existencias.push({ pedido, ref, snap });
+            }
+
+            const incidencias  = [];
+            const descuentos   = [];
+            const porConciliar = [];
+            for (const { pedido, ref, snap } of existencias) {
+                const { bloqueo, faltante } = this._evaluarExistencias(pedido, snap);
+                const mismaUnidad = !!snap?.exists && !pedido.mezclado && !!snap.data().esGranel === pedido.esGranel;
+                if (bloqueo) {
+                    if (!cobroConfirmado) throw errorNegocio(bloqueo);
+                    incidencias.push(bloqueo);
+                    if (!mismaUnidad) continue; // no hay un stock comparable que ajustar
+                } else if (faltante > 0) {
+                    incidencias.push(
+                        `Sin existencias registradas de "${pedido.nombre}": faltaron ${faltante} ${unidadDe(pedido)} (por conciliar)`);
+                }
+                if (faltante > 0 && mismaUnidad) porConciliar.push({ pedido, faltante });
+
+                // Puede quedar negativo: significa «vendido sin existencias, por conciliar»
+                const restante = redondearCantidad((Number(snap.data().stock) || 0) - pedido.cantidad);
+                descuentos.push({ ref, stock: restante });
+            }
+
+            const ultimo = contador.exists ? Number(contador.data().ultimoTicket) || 0 : 0;
+            const numeroTicket = Math.max(ultimo, ticketBase) + 1;
+            const documento = { ...venta, numeroTicket, firma, ...(incidencias.length && { incidencias }) };
+
+            descuentos.forEach(d => tx.update(d.ref, { stock: d.stock, updatedAt: StorageManager.marcaServidor() }));
+            tx.set(ventaRef, {
+                ...documento,
+                createdAt: StorageManager.marcaServidor(),
+                updatedAt: StorageManager.marcaServidor()
+            });
+            tx.set(contadorRef, { ultimoTicket: numeroTicket, updatedAt: StorageManager.marcaServidor() }, { merge: true });
+
+            // ── Auditoría: dentro de la MISMA transacción (K-06) ──
+            this._auditoria?.registrarEn(tx, 'VENTA_CREAR', this._detallesAuditoriaVenta({
+                ticket: numeroTicket, total, metodoPago, infoTarjeta, items, incidencias
+            }), usuario);
+            porConciliar.forEach(({ pedido, faltante }) => this._auditoria?.registrarEn(tx, 'PRODUCTO_STOCK_POR_CONCILIAR', {
+                producto: pedido.nombre,
+                faltante: `${faltante} ${unidadDe(pedido)}`,
+                ticket:   `#${numeroTicket}`
+            }, usuario));
+
+            return documento;
+        });
+    }
+
+    /**
+     * Camino sin conexión: un lote que Firestore guarda en el dispositivo y
+     * envía solo cuando vuelve la red. El lote es atómico: venta, stock y
+     * auditoría se aplican juntos o ninguno.
+     */
+    async _guardarSinConexion(ctx) {
+        const { ventaRef, items, total, metodoPago, infoTarjeta, cobroConfirmado, usuario, firma, consumo, venta } = ctx;
+
+        if (!(await StorageManager.persistenciaActiva())) {
+            throw errorNegocio(
+                'No hay conexión y este navegador no puede guardar ventas en el dispositivo. ' +
+                'Espera a que vuelva el internet para cobrar (el carrito se conserva).');
+        }
+
+        const incidencias  = [];
+        const descuentos   = [];
+        const porConciliar = [];
+        for (const pedido of consumo) {
+            const producto = pedido.id ? this._productosManager?.obtenerPorId(pedido.id) : null;
+            const snapLocal = { exists: !!producto, data: () => producto };
+            const { bloqueo, faltante } = this._evaluarExistencias(pedido, snapLocal);
+            const mismaUnidad = !!producto && !pedido.mezclado && !!producto.esGranel === pedido.esGranel;
+            if (bloqueo) {
+                if (!cobroConfirmado) throw errorNegocio(bloqueo);
+                incidencias.push(bloqueo);
+                if (!mismaUnidad) continue;
+            } else if (faltante > 0) {
+                incidencias.push(
+                    `Sin existencias registradas de "${pedido.nombre}": faltaron ${faltante} ${unidadDe(pedido)} (por conciliar)`);
+            }
+            if (faltante > 0 && mismaUnidad) porConciliar.push({ pedido, faltante });
+            descuentos.push({ ref: StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id), cantidad: pedido.cantidad });
+        }
+
+        const ticketProvisional = this._siguienteTicketProvisional();
+        const documento = {
+            ...venta,
+            ticketProvisional,
+            sinConexion: true,
+            firma,
+            ...(incidencias.length && { incidencias })
+        };
+
+        const lote = StorageManager.lote();
+        // Incremento: dos cajas sin conexión que venden el mismo producto suman bien al sincronizar
+        descuentos.forEach(d => lote.update(d.ref, {
+            stock:     StorageManager.incremento(-d.cantidad),
+            updatedAt: StorageManager.marcaServidor()
+        }));
+        lote.set(ctx.ventaRef, {
+            ...documento,
+            createdAt: StorageManager.marcaServidor(),
+            updatedAt: StorageManager.marcaServidor()
+        });
+        this._auditoria?.registrarEn(lote, 'VENTA_CREAR', this._detallesAuditoriaVenta({
+            ticket: ticketProvisional, total, metodoPago, infoTarjeta, items, incidencias, sinConexion: true
+        }), usuario);
+        porConciliar.forEach(({ pedido, faltante }) => this._auditoria?.registrarEn(lote, 'PRODUCTO_STOCK_POR_CONCILIAR', {
+            producto: pedido.nombre,
+            faltante: `${faltante} ${unidadDe(pedido)}`,
+            ticket:   `#${ticketProvisional}`
+        }, usuario));
+
+        // Quedó en el dispositivo; la promesa solo se resuelve cuando el servidor
+        // la confirma, así que NO se espera: se vigila en segundo plano.
+        this._registrarPendiente({ id: ctx.ventaRef.id, ticket: ticketProvisional, total, guardadaEn: Date.now() });
+        lote.commit().catch(error => this._alFallarSincronizacion(ctx.ventaRef, firma, ticketProvisional, error));
+
+        return documento;
+    }
+
+    // ─── VENTAS HECHAS SIN CONEXIÓN: SEGUIMIENTO ─────────────────────────
+
+    _registrarPendiente(pendiente) {
+        const uid = window.currentUser?.uid;
+        if (!uid) return;
+        const lista = leerLocal(CLAVE_PENDIENTES(uid), []);
+        escribirLocal(CLAVE_PENDIENTES(uid), [...lista.filter(p => p.id !== pendiente.id), pendiente]);
+    }
+
+    _quitarPendientes(ids) {
+        const uid = window.currentUser?.uid;
+        if (!uid || ids.length === 0) return;
+        const lista = leerLocal(CLAVE_PENDIENTES(uid), []);
+        escribirLocal(CLAVE_PENDIENTES(uid), lista.filter(p => !ids.includes(p.id)));
+    }
+
+    /** Ventas guardadas en este dispositivo que el servidor aún no confirma */
+    obtenerPendientesLocales() {
+        const uid = window.currentUser?.uid;
+        return uid ? leerLocal(CLAVE_PENDIENTES(uid), []) : [];
+    }
+
+    /**
+     * Compara las ventas guardadas sin conexión con lo que dice el servidor.
+     * Se llama en cada actualización de la escucha. Devuelve:
+     *   sincronizadas → ya llegaron al servidor
+     *   rechazadas    → desaparecieron sin llegar (el servidor las rechazó)
+     * Una venta rechazada se avisa UNA vez y se retira del seguimiento.
+     */
+    conciliarPendientes(ventas, estado) {
+        const registro = this.obtenerPendientesLocales();
+        if (registro.length === 0 || !estado) return { sincronizadas: [], rechazadas: [] };
+
+        const sincronizadas = [], rechazadas = [];
+        for (const p of registro) {
+            const enServidor = ventas.some(v => v.id === p.id);
+            if (estado.idsPendientes?.includes(p.id)) continue; // sigue en cola
+            if (enServidor && !estado.desdeCache) {
+                sincronizadas.push(p);
+            } else if (!enServidor && !estado.desdeCache && estado.pendientes === 0 &&
+                       Date.now() - p.guardadaEn > GRACIA_SINCRONIZACION_MS) {
+                rechazadas.push(p);
+            }
+        }
+        this._quitarPendientes([...sincronizadas, ...rechazadas].map(p => p.id));
+        return { sincronizadas, rechazadas };
+    }
+
+    /**
+     * El lote guardado sin conexión fue rechazado al llegar al servidor.
+     * Primero se comprueba que la venta no esté ya guardada por otro intento
+     * (el mismo id): en ese caso no hay nada que lamentar.
+     */
+    async _alFallarSincronizacion(ventaRef, firma, ticket, error) {
+        try {
+            const snap = await ventaRef.get({ source: 'server' });
+            if (snap.exists && snap.data().firma === firma) {
+                this._quitarPendientes([ventaRef.id]);
+                return;
+            }
+        } catch (_) { /* sin red de nuevo: se avisa igual */ }
+        console.error('[Ventas] Una venta sin conexión no se pudo sincronizar', ticket, error);
+        this._quitarPendientes([ventaRef.id]);
+        window.appInstance?.notificarVentaNoSincronizada?.({ id: ventaRef.id, ticket }, error);
+    }
+
+    // ─── DEVOLUCIONES (K-03) ─────────────────────────────────────────────
+
+    /** Id para una devolución: se genera al abrir el formulario, así reintentar no duplica */
+    nuevoIdOperacion() {
+        return StorageManager.getDocRef(STORAGE_KEYS.VENTAS).id;
+    }
+
+    obtenerDevolucionesDe(ventaId) {
+        return this.ventas.filter(v => esDevolucion(v) && v.ventaOriginalId === ventaId);
+    }
+
+    /**
+     * Qué se puede devolver de una venta: un renglón por producto con la
+     * cantidad que aún queda. `maximo` es 0 cuando ya se devolvió todo.
+     */
+    obtenerRenglonesDevolvibles(venta) {
+        if (!venta || esDevolucion(venta)) return [];
+        const devueltoPorIndice = new Map();
+        for (const dev of this.obtenerDevolucionesDe(venta.id)) {
+            for (const item of dev.items || []) {
+                const cantidad = item.esGranel ? 1 : item.cantidad;
+                devueltoPorIndice.set(item.indiceOriginal, (devueltoPorIndice.get(item.indiceOriginal) || 0) + cantidad);
+            }
+        }
+        return (venta.items || []).map((item, indice) => {
+            const vendida = item.esGranel ? 1 : item.cantidad;
+            return {
+                indice,
+                producto: item.producto,
+                esGranel: !!item.esGranel,
+                gramos:   item.gramos,
+                vendida,
+                devuelta: devueltoPorIndice.get(indice) || 0,
+                maximo:   Math.max(0, vendida - (devueltoPorIndice.get(indice) || 0)),
+                subtotal: item.subtotal
+            };
+        });
+    }
+
+    puedeDevolverse(venta) {
+        return this.obtenerRenglonesDevolvibles(venta).some(r => r.maximo > 0);
+    }
+
+    /**
+     * Registra una devolución ligada a una venta. No modifica la venta original.
+     * Repone el stock, resta de reportes y de caja, y deja la auditoría en la
+     * misma transacción. Requiere conexión.
+     *
+     * @param {string} ventaId
+     * @param {Array<{indice:number, cantidad:number}>} lineas  (granel: cantidad 1 = el renglón completo)
+     * @param {{idOperacion?: string, motivo?: string}} [opciones]
+     */
+    async devolverVenta(ventaId, lineas, { idOperacion = null, motivo = '' } = {}) {
+        const usuariosManager = window.appInstance?.usuariosManager;
+        if (usuariosManager && !usuariosManager.tienePermiso('ventas_devolver')) {
+            return { success: false, message: 'Tu perfil no tiene permiso para registrar devoluciones' };
+        }
+        if (!StorageManager.hayRed()) {
+            return { success: false, message: 'Las devoluciones requieren conexión a internet. Inténtalo cuando vuelva la red.' };
+        }
+        if (this._devolviendo) {
+            return { success: false, enProceso: true, message: 'Ya se está registrando una devolución' };
+        }
+        const pedidas = (Array.isArray(lineas) ? lineas : [])
+            .map(l => ({ indice: Number(l.indice), cantidad: leerNumero(l.cantidad) }))
+            .filter(l => Number.isInteger(l.indice) && l.cantidad > 0);
+        if (pedidas.length === 0) {
+            return { success: false, message: 'Selecciona al menos un producto a devolver' };
+        }
+
+        const usuarioActual = usuariosManager?.obtenerUsuarioActual?.();
+        const usuario = usuarioActual
+            ? { id: usuarioActual.id, nombre: usuarioActual.nombre, rol: usuarioActual.rol }
+            : { id: 'system', nombre: 'Sistema', rol: 'sistema' };
+
+        this._devolviendo = true;
+        try {
+            const devolucionRef = StorageManager.getDocRef(STORAGE_KEYS.VENTAS, idOperacion || undefined);
+            const originalRef   = StorageManager.getDocRef(STORAGE_KEYS.VENTAS, ventaId);
+            const controlRef    = StorageManager.getDocRef(COLECCION_DEVOLUCIONES, ventaId);
+            const contadorRef   = StorageManager.getDocRef('contadores', 'ventas');
+            const ticketBase    = this._ultimoTicketConocido();
+            const motivoLimpio  = String(motivo ?? '').trim().slice(0, 200);
+
+            const guardada = await StorageManager.runTransaction(async tx => {
+                // Reintento de la misma operación: ya se guardó
+                const previa = await tx.get(devolucionRef);
+                if (previa.exists) return { ...previa.data(), repetida: true };
+
+                const originalSnap = await tx.get(originalRef);
+                if (!originalSnap.exists) throw errorNegocio('La venta ya no existe');
+                const original = originalSnap.data();
+                if (esDevolucion(original)) throw errorNegocio('No se puede devolver una devolución');
+
+                const controlSnap = await tx.get(controlRef);
+                const control  = controlSnap.exists ? controlSnap.data() : {};
+                const devuelto = { ...(control.devuelto || {}) };
+
+                // ── Validar cada renglón contra lo que aún se puede devolver ──
+                const renglones = [];
+                for (const { indice, cantidad } of pedidas) {
+                    const item = original.items?.[indice];
+                    if (!item) throw errorNegocio('La venta cambió; vuelve a abrirla e inténtalo de nuevo.');
+                    const vendida = item.esGranel ? 1 : item.cantidad;
+                    const cantidadDevuelta = item.esGranel ? 1 : cantidad;
+                    if (!item.esGranel && !Number.isInteger(cantidadDevuelta)) {
+                        throw errorNegocio(`La cantidad a devolver de "${item.producto.nombre}" debe ser un número entero`);
+                    }
+                    const yaDevuelta = Number(devuelto[indice]) || 0;
+                    if (cantidadDevuelta + yaDevuelta > vendida) {
+                        const quedan = vendida - yaDevuelta;
+                        throw errorNegocio(quedan <= 0
+                            ? `"${item.producto.nombre}" ya fue devuelto por completo`
+                            : `De "${item.producto.nombre}" solo se pueden devolver ${quedan} más`);
+                    }
+                    renglones.push({ indice, item, cantidad: cantidadDevuelta, yaDevuelta });
+                }
+
+                // ── Reponer stock: un producto = un documento ──
+                const reposicion = new Map();
+                for (const { item, cantidad } of renglones) {
+                    const id = item.producto.id
+                        || this._productosManager?.obtenerPorClave(item.producto.clave)?.id
+                        || null;
+                    if (!id) continue;
+                    const previo = reposicion.get(id) || { id, nombre: item.producto.nombre, esGranel: !!item.esGranel, cantidad: 0 };
+                    previo.cantidad = redondearCantidad(previo.cantidad + (item.esGranel ? item.gramos / 1000 : cantidad));
+                    reposicion.set(id, previo);
+                }
+                const lecturas = [];
+                for (const pedido of reposicion.values()) {
+                    const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id);
+                    lecturas.push({ pedido, ref, snap: await tx.get(ref) });
+                }
+                const contador = await tx.get(contadorRef);
+
+                const incidencias = [];
+                const reposiciones = [];
+                for (const { pedido, ref, snap } of lecturas) {
+                    if (!snap.exists) { incidencias.push(`"${pedido.nombre}" ya no existe: no se repuso su stock`); continue; }
+                    if (!!snap.data().esGranel !== pedido.esGranel) {
+                        incidencias.push(`"${pedido.nombre}" cambió de tipo: no se repuso su stock`);
+                        continue;
+                    }
+                    reposiciones.push({ ref, pedido, stock: redondearCantidad((Number(snap.data().stock) || 0) + pedido.cantidad) });
+                }
+
+                // ── Documento de la devolución (importes positivos, total NEGATIVO) ──
+                const items = renglones.map(({ indice, item, cantidad }) => item.esGranel
+                    ? {
+                        producto: { ...item.producto }, cantidad: 1, gramos: item.gramos,
+                        subtotal: item.subtotal, esGranel: true, indiceOriginal: indice,
+                        ...(item.costoGranel != null && { costoGranel: item.costoGranel })
+                    }
+                    : {
+                        producto: { ...item.producto }, cantidad,
+                        subtotal: redondearMoneda(item.producto.precioVenta * cantidad),
+                        esGranel: false, indiceOriginal: indice
+                    });
+                const importe = redondearMoneda(items.reduce((suma, i) => suma + i.subtotal, 0));
+
+                const ultimo = contador.exists ? Number(contador.data().ultimoTicket) || 0 : 0;
+                const numeroTicket = Math.max(ultimo, ticketBase) + 1;
+                const ticketOriginal = Number.isInteger(original.numeroTicket)
+                    ? original.numeroTicket
+                    : (original.ticketProvisional || this.obtenerNumeroTicket({ ...original, id: ventaId }));
+
+                const documento = {
+                    tipo:            'devolucion',
+                    ventaOriginalId: ventaId,
+                    ticketOriginal,
+                    items,
+                    total:           -importe,
+                    fecha:           new Date().toISOString(),
+                    usuario,
+                    metodoPago:      original.metodoPago,
+                    pago:            -importe,
+                    cambio:          0,
+                    numeroTicket,
+                    ...(motivoLimpio && { motivo: motivoLimpio }),
+                    ...(incidencias.length && { incidencias })
+                };
+
+                // ── A partir de aquí solo escrituras ──
+                reposiciones.forEach(r => tx.update(r.ref, { stock: r.stock, updatedAt: StorageManager.marcaServidor() }));
+                tx.set(devolucionRef, { ...documento, createdAt: StorageManager.marcaServidor(), updatedAt: StorageManager.marcaServidor() });
+                tx.set(contadorRef, { ultimoTicket: numeroTicket, updatedAt: StorageManager.marcaServidor() }, { merge: true });
+                const nuevoDevuelto = { ...devuelto };
+                renglones.forEach(r => { nuevoDevuelto[r.indice] = r.yaDevuelta + r.cantidad; });
+                tx.set(controlRef, {
+                    ventaOriginalId: ventaId,
+                    devuelto:        nuevoDevuelto,
+                    totalDevuelto:   redondearMoneda((Number(control.totalDevuelto) || 0) + importe),
+                    updatedAt:       StorageManager.marcaServidor()
+                });
+
+                // ── Auditoría: dentro de la MISMA transacción (K-06) ──
+                this._auditoria?.registrarEn(tx, 'VENTA_DEVOLUCION', {
+                    ticket:         `#${numeroTicket}`,
+                    ticketOriginal: `#${ticketOriginal}`,
+                    importe:        `$${importe.toFixed(2)}`,
+                    metodoPago:     original.metodoPago === 'tarjeta' ? 'Tarjeta (reembolso aparte)' : 'Efectivo',
+                    items:          items.map(i => i.esGranel ? `${i.producto.nombre} ${i.gramos}g` : `${i.producto.nombre} ×${i.cantidad}`).join(', '),
+                    stockRepuesto:  reposiciones.map(r => `${r.pedido.nombre} +${r.pedido.cantidad}`).join(', ') || 'Ninguno',
+                    ...(motivoLimpio && { motivo: motivoLimpio }),
+                    ...(incidencias.length && { incidencias: incidencias.join('; ') })
+                }, usuario);
+
+                return documento;
+            });
+
+            return {
+                success: true,
+                devolucion: { ...guardada, id: devolucionRef.id },
+                ticket: String(guardada.numeroTicket),
+                reembolsoTarjeta: guardada.metodoPago === 'tarjeta'
+            };
+        } catch (error) {
+            if (error.esNegocio) return { success: false, message: error.message };
+            console.error('Error al registrar devolución', error);
+            return {
+                success: false,
+                message: esErrorDeRed(error)
+                    ? 'Se perdió la conexión. Revisa en Reportes si la devolución quedó registrada antes de repetirla.'
+                    : 'No se pudo registrar la devolución. Verifica tu conexión e intenta de nuevo.'
+            };
+        } finally {
+            this._devolviendo = false;
+        }
+    }
+
     // ─── TICKET ──────────────────────────────────────────────────────────
 
     generarTicket(venta, numeroTicket = this.obtenerNumeroTicket(venta)) {
@@ -459,22 +1052,42 @@ export class VentasManager {
         const metodoPago    = venta.metodoPago === 'tarjeta'
             ? `Tarjeta (${venta.infoTarjeta?.terminalNombre || 'terminal'})`
             : 'Efectivo';
+        const esDev         = esDevolucion(venta);
+
+        const lineasProductos = venta.items.map(item => {
+            if (item.esGranel) {
+                return `${item.producto.nombre} [GRANEL]
+  ${item.gramos}g x $${item.producto.precioVenta.toFixed(2)}/kg = $${item.subtotal.toFixed(2)}`;
+            }
+            return `${item.producto.nombre}
+  Cantidad: ${item.cantidad} x $${item.producto.precioVenta.toFixed(2)} = $${item.subtotal.toFixed(2)}`;
+        }).join('\n');
+
+        if (esDev) {
+            return `===== TICKET DE DEVOLUCIÓN =====
+Fecha: ${fecha.toLocaleDateString()} ${fecha.toLocaleTimeString()}
+Ticket #${numeroTicket}
+Venta original: #${venta.ticketOriginal ?? '?'}
+Atendido por: ${usuarioNombre}
+Método de pago original: ${metodoPago}
+${venta.motivo ? `Motivo: ${venta.motivo}\n` : ''}
+PRODUCTOS DEVUELTOS:
+${lineasProductos}
+
+================================
+TOTAL A DEVOLVER: $${Math.abs(venta.total).toFixed(2)}
+${venta.metodoPago === 'tarjeta' ? 'El reembolso a tarjeta se realiza desde Mercado Pago.\n' : ''}================================
+`;
+        }
 
         return `======= TICKET DE VENTA =======
 Fecha: ${fecha.toLocaleDateString()} ${fecha.toLocaleTimeString()}
-Ticket #${numeroTicket}
+Ticket #${numeroTicket}${venta.ticketProvisional ? ' (provisional, venta sin conexión)' : ''}
 Atendido por: ${usuarioNombre}
 Método de pago: ${metodoPago}
 
 PRODUCTOS:
-${venta.items.map(item => {
-    if (item.esGranel) {
-        return `${item.producto.nombre} [GRANEL]
-  ${item.gramos}g x $${item.producto.precioVenta.toFixed(2)}/kg = $${item.subtotal.toFixed(2)}`;
-    }
-    return `${item.producto.nombre}
-  Cantidad: ${item.cantidad} x $${item.producto.precioVenta.toFixed(2)} = $${item.subtotal.toFixed(2)}`;
-}).join('\n')}
+${lineasProductos}
 
 ================================
 TOTAL: $${venta.total.toFixed(2)}
@@ -486,7 +1099,7 @@ CAMBIO: $${(venta.cambio ?? 0).toFixed(2)}
 `;
     }
 
-    descargarTicket(venta, numeroTicket) {
+    descargarTicket(venta, numeroTicket = this.obtenerNumeroTicket(venta)) {
         const contenido     = this.generarTicket(venta, numeroTicket);
         const fecha         = new Date(venta.fecha);
         const nombreArchivo = `TICKET_${numeroTicket}_${fecha.getDate()}-${fecha.getMonth()+1}-${fecha.getFullYear()}_${fecha.getHours()}-${fecha.getMinutes()}.txt`;
@@ -495,7 +1108,7 @@ CAMBIO: $${(venta.cambio ?? 0).toFixed(2)}
 
         this._auditoria?.registrar('VENTA_TICKET_DESCARGADO', {
             ticket: `#${numeroTicket}`,
-            total:  `$${venta.total.toFixed(2)}`
+            total:  `$${Math.abs(venta.total).toFixed(2)}`
         });
     }
 }

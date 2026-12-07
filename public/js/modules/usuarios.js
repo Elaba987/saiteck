@@ -21,6 +21,7 @@ const PERMISOS_BASICOS = [
     'productos_editar',
     'productos_eliminar',
     'ventas',
+    'ventas_devolver',
     'configuracion',
     'configuracion_colores'
 ];
@@ -32,6 +33,7 @@ const PERMISOS_TOTALES = [
     'productos_editar',
     'productos_eliminar',
     'ventas',
+    'ventas_devolver',
     'proveedores',
     'proveedores_crear',
     'proveedores_editar',
@@ -51,14 +53,76 @@ const ID_ADMIN_PRINCIPAL = 'principal';
 
 const ROLES              = ['administrador', 'empleado'];
 const MAX_INTENTOS_NIP   = 5;
-const BLOQUEO_NIP_MS     = 30000;
-const CAMPOS_EDITABLES   = ['nombre', 'rol', 'permisos', 'nip'];
+const CAMPOS_EDITABLES   = ['nombre', 'rol', 'permisos'];   // el NIP va por el servidor
+
+// ─────────────────────────────────────────────────────────────
+// K-05 · NIP verificado en el servidor
+//
+// El NIP ya NO se guarda ni se lee en el navegador: el hash (PBKDF2 + sal)
+// vive en users/{uid}/seguridad/{perfilId}, cerrado por firestore.rules, y la
+// Cloud Function `nipPerfil` es quien lo compara, aplica el bloqueo por
+// intentos y emite en el token de la cuenta el rol y los permisos sensibles
+// (claims) que las reglas exigen para borrar y cambiar precios.
+//
+// Sin conexión (caja): el perfil entra con un verificador LOCAL del
+// dispositivo, creado la última vez que su NIP se validó con internet. Ese
+// verificador solo sirve para operar la caja; las acciones sensibles
+// (cambiar precios, borrar, gestionar usuarios) SIEMPRE pasan por el servidor.
+// ─────────────────────────────────────────────────────────────
+const URL_NIP_PERFIL    = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net/nipPerfil';
+const TIEMPO_SERVIDOR_MS = 15000;
+const ITERACIONES_LOCAL = 120000;
+const BLOQUEO_BASE_MS   = 30000;
+const BLOQUEO_MAXIMO_MS = 15 * 60 * 1000;
+
+// Requisito de seguridad → permiso local + claim que exigen las reglas
+const REQUISITOS = {
+    editarProductos:     { permiso: 'productos_editar',     claim: 'pEditar' },
+    eliminarProductos:   { permiso: 'productos_eliminar',   claim: 'pEliminar' },
+    eliminarProveedores: { permiso: 'proveedores_eliminar', claim: 'pProveedores' }
+};
+
+const hayRed = () => (typeof navigator === 'undefined') || navigator.onLine !== false;
+
+const aHex = (buffer) =>
+    [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
+const deHex = (hex) => Uint8Array.from(hex.match(/../g).map(x => parseInt(x, 16)));
+
+async function derivarNIP(nip, sal, iteraciones = ITERACIONES_LOCAL) {
+    const llave = await crypto.subtle.importKey(
+        'raw', new TextEncoder().encode(String(nip)), 'PBKDF2', false, ['deriveBits']);
+    return aHex(await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iteraciones }, llave, 256));
+}
+
+function conLimite(promesa, ms, mensaje) {
+    let temporizador;
+    const limite = new Promise((_, rechazar) => {
+        temporizador = setTimeout(() => rechazar(new Error(mensaje)), ms);
+    });
+    return Promise.race([promesa, limite]).finally(() => clearTimeout(temporizador));
+}
+
+/** Bloqueo escalonado: 5 fallos → 30 s, luego 60 s, 2 min… hasta 15 min */
+function siguienteEstadoFallo(estado, ahora) {
+    const fallos = (estado?.fallos || 0) + 1;
+    const rondas = estado?.rondas || 0;
+    if (fallos < MAX_INTENTOS_NIP) return { fallos, rondas, bloqueadoHasta: 0 };
+    return {
+        fallos: 0,
+        rondas: rondas + 1,
+        bloqueadoHasta: ahora + Math.min(BLOQUEO_BASE_MS * 2 ** rondas, BLOQUEO_MAXIMO_MS)
+    };
+}
 
 export class UsuariosManager {
     constructor() {
         this.usuarios      = [];
         this.usuarioActual = null;
-        this._intentosNIP  = new Map(); // usuarioId → { fallos, bloqueadoHasta }
+        this._intentosNIP  = new Map(); // usuarioId → { bloqueadoHasta } impuesto por el servidor
+        this.nipPorMostrar = null;      // NIP recién generado, visible una sola vez
+        this.pedirNIP      = null;      // async (usuario, accion) → NIP | null; lo conecta app.js
+        this.ultimoResultadoNIP = null;
         this._guardando    = false;
 
         // Mapa descriptivo de permisos (para UI)
@@ -69,6 +133,7 @@ export class UsuariosManager {
             'productos_editar':       'Editar Productos',
             'productos_eliminar':     'Eliminar Productos',
             'ventas':                 'Realizar Ventas',
+            'ventas_devolver':        'Devolver Ventas (repone stock y resta del reporte)',
             'proveedores':            'Acceder a Proveedores',
             'proveedores_crear':      'Crear Proveedores',
             'proveedores_editar':     'Editar Proveedores',
@@ -214,60 +279,279 @@ export class UsuariosManager {
     }
 
     // ─────────────────────────────────────────────────────────
-    // GESTIÓN DE NIP
+    // GESTIÓN DE NIP  (K-05)
     // ─────────────────────────────────────────────────────────
     generarNIPAleatorio() {
-        return Math.floor(1000 + Math.random() * 9000).toString();
+        const n = new Uint32Array(1);
+        crypto.getRandomValues(n);
+        return String(1000 + (n[0] % 9000));
     }
 
     /** Segundos que faltan para volver a intentar el NIP de este perfil (0 = libre) */
     segundosBloqueo(usuarioId) {
-        const hasta = this._intentosNIP.get(usuarioId)?.bloqueadoHasta || 0;
-        return Math.max(0, Math.ceil((hasta - Date.now()) / 1000));
+        const servidor = this._intentosNIP.get(usuarioId)?.bloqueadoHasta || 0;
+        const local    = this._leerIntentosLocales(usuarioId).bloqueadoHasta || 0;
+        return Math.max(0, Math.ceil((Math.max(servidor, local) - Date.now()) / 1000));
     }
 
+    _claveLocal(prefijo, perfilId) {
+        return `saiteck.${prefijo}.${window.currentUser?.uid || 'sin-cuenta'}.${perfilId}`;
+    }
+
+    _leerLocal(clave) {
+        try { return JSON.parse(localStorage.getItem(clave)) || {}; } catch (_) { return {}; }
+    }
+
+    _escribirLocal(clave, valor) {
+        try {
+            if (valor === null) localStorage.removeItem(clave);
+            else localStorage.setItem(clave, JSON.stringify(valor));
+        } catch (_) { /* almacenamiento lleno o bloqueado: solo se pierde el modo sin conexión */ }
+    }
+
+    _leerIntentosLocales(perfilId) {
+        return this._leerLocal(this._claveLocal('nipIntentos', perfilId));
+    }
+
+    /** Verificador del NIP en ESTE dispositivo (sal propia + PBKDF2); nunca el NIP */
+    async _guardarVerificadorLocal(perfilId, nip) {
+        try {
+            const sal = crypto.getRandomValues(new Uint8Array(16));
+            this._escribirLocal(this._claveLocal('nipLocal', perfilId), {
+                sal: aHex(sal),
+                iteraciones: ITERACIONES_LOCAL,
+                hash: await derivarNIP(nip, sal)
+            });
+        } catch (error) {
+            console.warn('[NIP] No se pudo guardar el verificador local:', error);
+        }
+    }
+
+    async _comprobarNIPLocal(perfilId, nip) {
+        const v = this._leerLocal(this._claveLocal('nipLocal', perfilId));
+        if (!v.hash || !v.sal) return null;                   // sin verificador en este equipo
+        const hash = await derivarNIP(nip, deHex(v.sal), v.iteraciones || ITERACIONES_LOCAL);
+        return hash === v.hash;
+    }
+
+    /** Llama a la Cloud Function nipPerfil. Lanza { sinConexion: true } si no hay red. */
+    async _llamarServidorNIP(cuerpo) {
+        if (!window.currentUser) throw new Error('No hay usuario autenticado');
+        const idToken = await window.currentUser.getIdToken();
+        const controlador = new AbortController();
+        const temporizador = setTimeout(() => controlador.abort(), TIEMPO_SERVIDOR_MS);
+        let respuesta;
+        try {
+            respuesta = await fetch(URL_NIP_PERFIL, {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
+                body:    JSON.stringify(cuerpo),
+                signal:  controlador.signal
+            });
+        } catch (_) {
+            throw { sinConexion: true };
+        } finally {
+            clearTimeout(temporizador);
+        }
+        let datos = {};
+        try { datos = await respuesta.json(); } catch (_) { /* cuerpo vacío */ }
+        if (respuesta.status >= 500) throw { sinConexion: true, servidor: true };
+        return datos;
+    }
+
+    /** Recuerda el bloqueo que impuso el servidor para que la pantalla de NIP lo muestre */
+    _recordarResultadoServidor(perfilId, r) {
+        if (r.ok) {
+            this._intentosNIP.delete(perfilId);
+            this._escribirLocal(this._claveLocal('nipIntentos', perfilId), null);
+        } else if (r.codigo === 'bloqueado') {
+            this._intentosNIP.set(perfilId, { bloqueadoHasta: Date.now() + (r.segundos || 0) * 1000 });
+        }
+    }
+
+    /** Verifica en el servidor, emite claims y refresca el token. Sin respaldo local. */
+    async _verificarEnServidor(perfilId, nip) {
+        const r = await this._llamarServidorNIP({ accion: 'verificar', perfilId, nip: String(nip) });
+        this._recordarResultadoServidor(perfilId, r);
+        if (r.ok) {
+            await window.currentUser.getIdToken(true);       // el token ya trae rol y permisos
+            await this._guardarVerificadorLocal(perfilId, nip);
+        }
+        return r;
+    }
+
+    /**
+     * Entrada de perfil. Con red, decide el servidor; sin red, el verificador
+     * local de este dispositivo.
+     * @returns {{ok, codigo?, segundos?, restantes?, sinConexion?}}
+     */
+    async verificarNIPDetallado(usuarioId, nip) {
+        if (!this.obtenerPorId(usuarioId)) return { ok: false, codigo: 'perfil-inexistente' };
+        const espera = this.segundosBloqueo(usuarioId);
+        if (espera > 0) return { ok: false, codigo: 'bloqueado', segundos: espera };
+        if (!/^\d{4}$/.test(String(nip))) return { ok: false, codigo: 'nip-incorrecto' };
+
+        if (hayRed()) {
+            try {
+                return await this._verificarEnServidor(usuarioId, nip);
+            } catch (error) {
+                if (!error?.sinConexion) throw error;
+                // la red falló a medio camino: se continúa con el verificador local
+            }
+        }
+        return this._verificarLocal(usuarioId, nip);
+    }
+
+    async _verificarLocal(usuarioId, nip) {
+        const coincide = await this._comprobarNIPLocal(usuarioId, nip);
+        if (coincide === null) return { ok: false, codigo: 'sin-verificador', sinConexion: true };
+
+        const clave = this._claveLocal('nipIntentos', usuarioId);
+        if (coincide) {
+            this._escribirLocal(clave, null);
+            return { ok: true, sinConexion: true };
+        }
+        const estado = siguienteEstadoFallo(this._leerLocal(clave), Date.now());
+        this._escribirLocal(clave, estado);
+        return estado.bloqueadoHasta > 0
+            ? { ok: false, codigo: 'bloqueado', segundos: this.segundosBloqueo(usuarioId), sinConexion: true }
+            : { ok: false, codigo: 'nip-incorrecto', restantes: MAX_INTENTOS_NIP - estado.fallos, sinConexion: true };
+    }
+
+    /** Compatibilidad: solo el sí/no */
     async verificarNIP(usuarioId, nip) {
-        const usuario = this.obtenerPorId(usuarioId);
-        if (!usuario || this.segundosBloqueo(usuarioId) > 0) return false;
-
-        // String(): perfiles capturados a mano en la consola pueden tener NIP numérico
-        if (String(usuario.nip) === String(nip)) {
-            this._intentosNIP.delete(usuarioId);
-            return true;
-        }
-
-        const fallos = (this._intentosNIP.get(usuarioId)?.fallos || 0) + 1;
-        this._intentosNIP.set(usuarioId, fallos >= MAX_INTENTOS_NIP
-            ? { fallos: 0, bloqueadoHasta: Date.now() + BLOQUEO_NIP_MS }
-            : { fallos, bloqueadoHasta: 0 });
-        return false;
+        this.ultimoResultadoNIP = await this.verificarNIPDetallado(usuarioId, nip);
+        return this.ultimoResultadoNIP.ok === true;
     }
 
-    async actualizarNIP(usuarioId, nuevoNIP) {
-        if (!window.currentUser) {
-            return { success: false, message: 'No hay usuario autenticado' };
+    /** Texto para mostrar al usuario según el resultado de una verificación */
+    mensajeResultadoNIP(r) {
+        switch (r?.codigo) {
+            case 'bloqueado':
+                return `Demasiados intentos. Espera ${r.segundos || 30} segundos.`;
+            case 'nip-incorrecto':
+                return r.restantes ? `NIP incorrecto. Te quedan ${r.restantes} intentos.` : 'NIP incorrecto.';
+            case 'sin-nip':
+                return 'Este perfil aún no tiene NIP. Pide al administrador que se lo asigne.';
+            case 'sin-verificador':
+                return 'Sin internet: la primera vez que se usa un perfil en este dispositivo hay que ingresar con conexión.';
+            case 'perfil-inexistente':
+                return 'El perfil ya no existe.';
+            default:
+                return 'No se pudo verificar el NIP.';
         }
-        if (!/^\d{4}$/.test(nuevoNIP)) {
+    }
+
+    /**
+     * Confirma, con el servidor, que el perfil en uso tiene vigente el permiso
+     * que firestore.rules exigirá (claim). Si la sesión de seguridad caducó o
+     * otro dispositivo verificó a otro perfil, pide el NIP otra vez
+     * (this.pedirNIP lo conecta app.js).
+     */
+    async _exigirSesionServidor(accion, comprobarClaims) {
+        if (!hayRed()) {
+            return { ok: false, sinConexion: true,
+                message: `Para ${accion} necesitas conexión a internet (se verifica en el servidor).` };
+        }
+        try {
+            const leer = async () => {
+                const { claims } = await window.currentUser.getIdTokenResult(true);
+                const vigente = claims.perfilId === this.usuarioActual.id && Number(claims.perfilHasta) > Date.now();
+                return vigente ? claims : null;
+            };
+
+            let claims = await leer();
+            if (!claims || !comprobarClaims(claims)) {
+                if (typeof this.pedirNIP !== 'function') {
+                    return { ok: false, message: `Vuelve a elegir tu perfil e ingresa tu NIP para ${accion}.` };
+                }
+                const nip = await this.pedirNIP(this.usuarioActual, accion);
+                if (nip === null || nip === undefined) return { ok: false, cancelado: true, message: 'Operación cancelada' };
+                const r = await this._verificarEnServidor(this.usuarioActual.id, nip);
+                if (!r.ok) return { ok: false, message: this.mensajeResultadoNIP(r) };
+                claims = await leer();
+                if (!claims || !comprobarClaims(claims)) {
+                    return { ok: false, message: `Tu perfil no tiene permiso para ${accion}.` };
+                }
+            }
+            return { ok: true };
+        } catch (error) {
+            if (error?.sinConexion) {
+                return { ok: false, sinConexion: true,
+                    message: `No se pudo contactar al servidor para ${accion}. Revisa tu conexión.` };
+            }
+            console.error('Error al validar la autorización:', error);
+            return { ok: false, message: `No se pudo validar la autorización para ${accion}.` };
+        }
+    }
+
+    /**
+     * Autorización para acciones sensibles (cambiar precios, borrar…).
+     * @param {'editarProductos'|'eliminarProductos'|'eliminarProveedores'} requisito
+     * @param {string} accion  texto para los mensajes ("eliminar productos")
+     */
+    async asegurarAutorizacion(requisito, accion) {
+        const regla = REQUISITOS[requisito];
+        if (!regla)             return { ok: false, message: 'Autorización desconocida' };
+        if (!this.usuarioActual) return { ok: false, message: 'Selecciona un perfil para continuar' };
+        if (!this.tienePermiso(regla.permiso)) {
+            return { ok: false, message: `Tu perfil no tiene permiso para ${accion}.` };
+        }
+        return this._exigirSesionServidor(accion, claims => claims[regla.claim] === true);
+    }
+
+    /** Gestionar perfiles: solo administrador con sesión vigente en el servidor */
+    async _asegurarAdministrador(accion) {
+        if (!this.esAdministrador()) {
+            return { ok: false, message: 'Solo un administrador puede gestionar usuarios.' };
+        }
+        return this._exigirSesionServidor(accion, claims => claims.perfilRol === 'administrador');
+    }
+
+    /** Crea o cambia el NIP en el servidor (hash + sal). */
+    async _guardarNIPServidor(perfilId, nip, nipActual = null) {
+        const r = await this._llamarServidorNIP({
+            accion: 'guardar', perfilId, nip: String(nip), ...(nipActual ? { nipActual: String(nipActual) } : {})
+        });
+        if (r.ok) {
+            const perfil = this.obtenerPorId(perfilId);
+            if (perfil) perfil.nipConfigurado = true;
+            // En este equipo el verificador local queda al día con el NIP nuevo
+            if (this.usuarioActual?.id === perfilId) await this._guardarVerificadorLocal(perfilId, nip);
+        }
+        return r;
+    }
+
+    /**
+     * Cambia el NIP de un perfil. El propio perfil debe dar su NIP actual;
+     * un administrador puede restablecer el de un empleado sin conocerlo.
+     */
+    async actualizarNIP(usuarioId, nuevoNIP, nipActual = null) {
+        if (!window.currentUser) return { success: false, message: 'No hay usuario autenticado' };
+        if (!/^\d{4}$/.test(String(nuevoNIP))) {
             return { success: false, message: 'El NIP debe tener exactamente 4 dígitos' };
         }
+        if (!hayRed()) return { success: false, message: 'Para cambiar un NIP necesitas conexión a internet.' };
 
         try {
-            await window.db
-                .collection('users').doc(window.currentUser.uid)
-                .collection('perfiles').doc(usuarioId)
-                .update({
-                    nip: nuevoNIP,
-                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
-
-            const index = this.usuarios.findIndex(u => u.id === usuarioId);
-            if (index !== -1) this.usuarios[index].nip = nuevoNIP;
-
-            return { success: true };
+            const r = await this._guardarNIPServidor(usuarioId, nuevoNIP, nipActual);
+            if (r.ok) return { success: true };
+            return { success: false, message: r.error || this.mensajeResultadoNIP(r) };
         } catch (error) {
+            if (error?.sinConexion) return { success: false, message: 'No se pudo contactar al servidor. Revisa tu conexión.' };
             console.error('Error al actualizar NIP:', error);
             return { success: false, message: 'Error al actualizar NIP' };
         }
+    }
+
+    /**
+     * NIP generado que el usuario debe ver UNA sola vez (no se puede consultar
+     * después). Devuelve { perfilId, nombre, nip } o null, y lo olvida.
+     */
+    consumirNIPGenerado() {
+        const pendiente = this.nipPorMostrar;
+        this.nipPorMostrar = null;
+        return pendiente;
     }
 
     // ─────────────────────────────────────────────────────────
@@ -278,6 +562,8 @@ export class UsuariosManager {
         await this.cargarUsuarios();
         if (this.usuarios.length === 0) {
             await this.crearAdministradorPrincipal();
+        } else {
+            await this._completarPrincipalSinNIP();
         }
         return true;
     }
@@ -291,11 +577,21 @@ export class UsuariosManager {
     /**
      * Los errores de lectura SE PROPAGAN: tratarlos como "no hay perfiles"
      * creaba un segundo administrador principal con otro NIP.
+     *
+     * El NIP (en cuentas antiguas aún en texto plano) se descarta aquí: la
+     * pantalla solo sabe SI el perfil tiene NIP, nunca cuál es.
      */
     async cargarUsuarios() {
         if (!window.currentUser) return [];
         const snapshot = await this._coleccionPerfiles().get();
-        this.usuarios = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        this.usuarios = snapshot.docs.map(doc => {
+            const { nip, ...datos } = doc.data();
+            return {
+                ...datos,
+                id: doc.id,
+                nipConfigurado: datos.nipConfigurado === true || (nip !== undefined && nip !== null)
+            };
+        });
         return this.usuarios;
     }
 
@@ -308,24 +604,45 @@ export class UsuariosManager {
             email:       window.currentUser.email,
             accesoTotal: true,   // el admin del negocio ve todo lo que su plan permite
             esPrincipal: true,
-            nip:         this.generarNIPAleatorio(),
             createdAt:   firebase.firestore.FieldValue.serverTimestamp()
         };
 
         try {
             const ref = this._coleccionPerfiles().doc(ID_ADMIN_PRINCIPAL);
-            const usuario = await window.db.runTransaction(async tx => {
+            const existente = await window.db.runTransaction(async tx => {
                 const snap = await tx.get(ref);
-                if (snap.exists) return { ...snap.data(), id: ID_ADMIN_PRINCIPAL };
+                if (snap.exists) return true;
                 tx.set(ref, adminPrincipal);
-                return { ...adminPrincipal, id: ID_ADMIN_PRINCIPAL };
+                return false;
             });
 
-            this.usuarios = [...this.usuarios.filter(u => u.id !== usuario.id), usuario];
+            await this.cargarUsuarios();
+            const usuario = this.obtenerPorId(ID_ADMIN_PRINCIPAL);
+            // Si otro dispositivo lo creó primero, él se encarga del NIP
+            if (!existente) await this._completarPrincipalSinNIP();
             return { success: true, usuario };
         } catch (error) {
             console.error('Error al crear administrador:', error);
             return { success: false, message: 'Error al crear administrador principal' };
+        }
+    }
+
+    /**
+     * El administrador principal nace sin NIP y se le asigna uno aleatorio en el
+     * servidor. Se muestra UNA vez (consumirNIPGenerado). Si el alta se
+     * interrumpió antes de asignarlo, se reintenta aquí en el siguiente arranque.
+     */
+    async _completarPrincipalSinNIP() {
+        const principal = this.obtenerPorId(ID_ADMIN_PRINCIPAL);
+        if (!principal || principal.nipConfigurado || !hayRed()) return;
+
+        const nip = this.generarNIPAleatorio();
+        try {
+            const r = await this._guardarNIPServidor(ID_ADMIN_PRINCIPAL, nip);
+            // 'sin-permiso': otro dispositivo se adelantó y ya lo configuró
+            if (r.ok) this.nipPorMostrar = { perfilId: ID_ADMIN_PRINCIPAL, nombre: principal.nombre, nip };
+        } catch (error) {
+            console.warn('[NIP] No se pudo asignar el NIP del administrador principal:', error);
         }
     }
 
@@ -337,8 +654,8 @@ export class UsuariosManager {
     obtenerUsuarioActual() { return this.usuarioActual; }
 
     establecerUsuarioActual(usuario) {
-        this.usuarioActual = usuario;
         const { nip: _nip, ...sinNIP } = usuario;
+        this.usuarioActual = sinNIP;
         sessionStorage.setItem('usuarioActual', JSON.stringify(sinNIP));
     }
 
@@ -354,6 +671,11 @@ export class UsuariosManager {
             u.id !== excluirId && String(u.nombre ?? '').trim().toLowerCase() === buscado);
     }
 
+    /**
+     * Crea un perfil. Requiere conexión y un administrador verificado.
+     * Si no se da NIP se genera uno y se devuelve en `nipGenerado` (única vez
+     * que existe en claro).
+     */
     async crearUsuario(datos) {
         if (!window.currentUser) {
             return { success: false, message: 'No hay usuario autenticado' };
@@ -372,10 +694,11 @@ export class UsuariosManager {
         }
         const rol = datos.rol || 'empleado';
         if (!ROLES.includes(rol)) return { success: false, message: 'Rol no válido' };
-        const nip = String(datos.nip || this.generarNIPAleatorio());
-        if (!/^\d{4}$/.test(nip)) {
+        const nipElegido = datos.nip ? String(datos.nip) : '';
+        if (nipElegido && !/^\d{4}$/.test(nipElegido)) {
             return { success: false, message: 'El NIP debe tener exactamente 4 dígitos' };
         }
+        const nip = nipElegido || this.generarNIPAleatorio();
 
         // Respetar techo de cuenta: filtrar permisos que no estén en el plan
         const techo    = this._permisosMaximosCuenta();
@@ -383,33 +706,46 @@ export class UsuariosManager {
             ? datos.permisos.filter(p => techo.includes(p))
             : [];
 
-        const nuevoUsuario = {
-            nombre,
-            rol,
-            permisos,
-            esPrincipal: false,
-            nip,
-            createdAt:   firebase.firestore.FieldValue.serverTimestamp()
-        };
-
         if (this._guardando) {
             return { success: false, enProceso: true, message: 'La operación ya se está procesando' };
         }
         this._guardando = true;
+        let docRef = null;
         try {
-            const docRef = await this._coleccionPerfiles().add(nuevoUsuario);
+            const autorizado = await this._asegurarAdministrador('crear usuarios');
+            if (!autorizado.ok) return { success: false, message: autorizado.message };
 
-            nuevoUsuario.id = docRef.id;
-            this.usuarios.push(nuevoUsuario);
-            return { success: true, usuario: nuevoUsuario };
+            const nuevoUsuario = {
+                nombre, rol, permisos,
+                esPrincipal: false,
+                createdAt:   firebase.firestore.FieldValue.serverTimestamp()
+            };
+            docRef = await conLimite(this._coleccionPerfiles().add(nuevoUsuario),
+                TIEMPO_SERVIDOR_MS, 'El servidor no respondió');
+
+            const r = await this._guardarNIPServidor(docRef.id, nip);
+            if (!r.ok) {
+                // Sin NIP el perfil no sirve: se deshace el alta
+                await this._coleccionPerfiles().doc(docRef.id).delete().catch(() => {});
+                return { success: false, message: r.error || 'No se pudo asignar el NIP' };
+            }
+
+            const usuario = { ...nuevoUsuario, id: docRef.id, nipConfigurado: true };
+            this.usuarios.push(usuario);
+            return { success: true, usuario, nipGenerado: nipElegido ? null : nip };
         } catch (error) {
+            if (docRef) await this._coleccionPerfiles().doc(docRef.id).delete().catch(() => {});
             console.error('Error al crear usuario:', error);
-            return { success: false, message: 'Error al crear usuario' };
+            return { success: false, message: error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'Error al crear usuario' };
         } finally {
             this._guardando = false;
         }
     }
 
+    /**
+     * Actualiza nombre / rol / permisos y, si se da `nip`, lo cambia en el
+     * servidor. Requiere conexión y un administrador verificado.
+     */
     async actualizarUsuario(id, datos) {
         if (!window.currentUser) {
             return { success: false, message: 'No hay usuario autenticado' };
@@ -422,6 +758,7 @@ export class UsuariosManager {
         // Solo campos editables: nunca esPrincipal ni otros campos internos
         const datosActualizados = Object.fromEntries(
             CAMPOS_EDITABLES.filter(c => datos[c] !== undefined).map(c => [c, datos[c]]));
+        const nuevoNIP = datos.nip ? String(datos.nip) : '';
 
         if (datosActualizados.nombre !== undefined) {
             datosActualizados.nombre = String(datosActualizados.nombre).trim();
@@ -433,7 +770,7 @@ export class UsuariosManager {
         if (datosActualizados.rol !== undefined && !ROLES.includes(datosActualizados.rol)) {
             return { success: false, message: 'Rol no válido' };
         }
-        if (datosActualizados.nip !== undefined && !/^\d{4}$/.test(datosActualizados.nip)) {
+        if (nuevoNIP && !/^\d{4}$/.test(nuevoNIP)) {
             return { success: false, message: 'El NIP debe tener exactamente 4 dígitos' };
         }
 
@@ -444,12 +781,15 @@ export class UsuariosManager {
         }
 
         try {
-            await this._coleccionPerfiles().doc(id).update({
+            const autorizado = await this._asegurarAdministrador('editar usuarios');
+            if (!autorizado.ok) return { success: false, message: autorizado.message };
+
+            await conLimite(this._coleccionPerfiles().doc(id).update({
                 ...datosActualizados,
                 // Limpiar campo booleano legacy si aún existe
                 accesoTotal: firebase.firestore.FieldValue.delete(),
                 updatedAt:   firebase.firestore.FieldValue.serverTimestamp()
-            });
+            }), TIEMPO_SERVIDOR_MS, 'El servidor no respondió');
 
             const index = this.usuarios.findIndex(u => u.id === id);
             if (index !== -1) {
@@ -459,13 +799,21 @@ export class UsuariosManager {
                 if (this.usuarioActual?.id === id) this.establecerUsuarioActual(this.usuarios[index]);
             }
 
+            if (nuevoNIP) {
+                const r = await this._guardarNIPServidor(id, nuevoNIP);
+                if (!r.ok) {
+                    return { success: false, message: `Se guardaron los datos, pero el NIP no cambió: ${r.error || this.mensajeResultadoNIP(r)}` };
+                }
+            }
+
             return { success: true };
         } catch (error) {
             console.error('Error al actualizar usuario:', error);
-            return { success: false, message: 'Error al actualizar usuario' };
+            return { success: false, message: error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'Error al actualizar usuario' };
         }
     }
 
+    /** Borra el perfil y su hash en el servidor. Requiere administrador verificado. */
     async eliminarUsuario(id) {
         if (!window.currentUser) {
             return { success: false, message: 'No hay usuario autenticado' };
@@ -476,16 +824,19 @@ export class UsuariosManager {
         if (usuario.esPrincipal) return { success: false, message: 'No se puede eliminar el administrador principal' };
 
         try {
-            await window.db
-                .collection('users').doc(window.currentUser.uid)
-                .collection('perfiles').doc(id)
-                .delete();
+            const autorizado = await this._asegurarAdministrador('eliminar usuarios');
+            if (!autorizado.ok) return { success: false, message: autorizado.message };
 
+            const r = await this._llamarServidorNIP({ accion: 'eliminar', perfilId: id });
+            if (!r.ok) return { success: false, message: r.error || 'No se pudo eliminar el usuario' };
+
+            this._escribirLocal(this._claveLocal('nipLocal', id), null);
+            this._escribirLocal(this._claveLocal('nipIntentos', id), null);
             this.usuarios = this.usuarios.filter(u => u.id !== id);
             return { success: true };
         } catch (error) {
             console.error('Error al eliminar usuario:', error);
-            return { success: false, message: 'Error al eliminar usuario' };
+            return { success: false, message: error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'Error al eliminar usuario' };
         }
     }
 
@@ -506,7 +857,8 @@ export class UsuariosManager {
                 'productos_eliminar': 'Eliminar Productos'
             },
             'Ventas': {
-                'ventas': 'Realizar Ventas'
+                'ventas':          'Realizar Ventas',
+                'ventas_devolver': 'Devolver Ventas (repone stock y resta del reporte)'
             },
             'Proveedores': {
                 'proveedores':          'Acceder a Proveedores',

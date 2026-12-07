@@ -1,0 +1,16 @@
+{
+  "name": "SaiTeck - Sistema de Gestión",
+  "short_name": "SaiTeck",
+  "description": "Inventario, ventas, proveedores y reportes para tu tienda. Funciona sin conexión.",
+  "lang": "es-MX",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#667eea",
+  "theme_color": "#667eea",
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

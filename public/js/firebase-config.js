@@ -18,6 +18,25 @@ window.auth = firebase.auth();
 window.db   = firebase.firestore();
 
 // ─────────────────────────────────────────────────────────────
+// PERSISTENCIA EN EL DISPOSITIVO (ventas sin conexión)
+//
+// Firestore guarda en el dispositivo lo que ya leyó y las escrituras que no
+// pudo enviar, y las manda solo cuando vuelve la red. Debe activarse ANTES de
+// cualquier otra operación de Firestore.
+//   'activa'            → todo disponible sin conexión
+//   'multiples-pestanas'→ otra pestaña la tiene en modo incompatible
+//   'no-soportada'      → el navegador no lo permite (modo privado, etc.)
+// ─────────────────────────────────────────────────────────────
+window.persistenciaOffline = 'pendiente';
+window.db.settings({ cacheSizeBytes: firebase.firestore.CACHE_SIZE_UNLIMITED, merge: true });
+window.persistenciaLista = window.db.enablePersistence({ synchronizeTabs: true })
+  .then(() => { window.persistenciaOffline = 'activa'; })
+  .catch((error) => {
+    window.persistenciaOffline = error.code === 'failed-precondition' ? 'multiples-pestanas' : 'no-soportada';
+    console.warn('[Persistencia] No se pudo activar el modo sin conexión:', error.code || error);
+  });
+
+// ─────────────────────────────────────────────────────────────
 // ESTADO GLOBAL DE LA CUENTA
 // ─────────────────────────────────────────────────────────────
 window.currentUser       = null;
@@ -26,6 +45,8 @@ window.cuentaAccesoTotal = false;   // Techo máximo de la cuenta
 // ─────────────────────────────────────────────────────────────
 // Lee el documento raíz de la cuenta y extrae el plan de suscripción.
 // ─────────────────────────────────────────────────────────────
+const CLAVE_PLAN = (uid) => `saiteck.plan.${uid}`;
+
 async function cargarSuscripcionCuenta(uid) {
   try {
     const docSnap = await window.db.collection('users').doc(uid).get();
@@ -49,13 +70,24 @@ async function cargarSuscripcionCuenta(uid) {
       window.cuentaMaxUsuarios = 5;
     }
 
+    // Copia local: sin conexión y sin lectura previa, una cuenta Pro bajaría a Basic
+    try {
+      localStorage.setItem(CLAVE_PLAN(uid), JSON.stringify({
+        accesoTotal: window.cuentaAccesoTotal, maxUsuarios: window.cuentaMaxUsuarios
+      }));
+    } catch (_) { /* almacenamiento lleno o bloqueado: no es crítico */ }
+
     console.log(
       `[Suscripción] ${uid} → plan: ${window.cuentaAccesoTotal ? 'Pro' : 'Basic'} | maxUsuarios: ${window.cuentaMaxUsuarios}`
     );
   } catch (error) {
     console.error('Error al leer suscripción de cuenta:', error);
-    window.cuentaAccesoTotal = false;
-    window.cuentaMaxUsuarios = 5;
+    // Último plan conocido en ESTE dispositivo; si no hay, el más restringido
+    let guardado = null;
+    try { guardado = JSON.parse(localStorage.getItem(CLAVE_PLAN(uid)) || 'null'); } catch (_) { /* dato dañado */ }
+    window.cuentaAccesoTotal = guardado?.accesoTotal === true;
+    window.cuentaMaxUsuarios = typeof guardado?.maxUsuarios === 'number' ? guardado.maxUsuarios : 5;
+    console.warn(`[Suscripción] Sin lectura del servidor: se usa el último plan conocido (${window.cuentaAccesoTotal ? 'Pro' : 'Basic'}).`);
   }
 }
 

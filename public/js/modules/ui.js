@@ -1,6 +1,6 @@
 // ui.js - Módulo para manejo de la interfaz de usuario
 import { leerColor, mezclar } from './tema.js';
-import { escaparHTML as esc, fechaLocalDesdeISO, esFechaISOValida, redondearCantidad } from './util.js';
+import { escaparHTML as esc, fechaLocalDesdeISO, esFechaISOValida, redondearCantidad, stockVisible, stockFaltante } from './util.js';
 import { dialogos } from './dialogos.js';
 //
 // Todo dato capturado por usuarios se inserta con esc(): evita inyectar código
@@ -143,16 +143,23 @@ export class UIManager {
         const tienePermisoEliminar = window.appInstance?.usuariosManager.tienePermiso('productos_eliminar') || false;
 
         tbody.innerHTML = productos.map((producto) => {
+            // Stock negativo = se vendió sin existencias registradas: se muestra 0
+            // y la diferencia queda marcada "por conciliar" hasta corregir el stock
+            const visible     = stockVisible(producto);
+            const faltante    = stockFaltante(producto);
             const stockTexto  = producto.esGranel
-                ? `${parseFloat(producto.stock).toFixed(3)} kg`
-                : esc(producto.stock);
+                ? `${visible.toFixed(3)} kg`
+                : esc(visible);
+            const porConciliar = faltante > 0
+                ? ` <span class="badge badge-warning" title="Se vendieron ${producto.esGranel ? faltante.toFixed(3) + ' kg' : faltante} sin existencias registradas. Edita el producto para corregir el stock.">⚖️ Por conciliar: ${producto.esGranel ? faltante.toFixed(3) + ' kg' : faltante}</span>`
+                : '';
             const precioTexto = producto.esGranel
                 ? `$${producto.precioVenta.toFixed(2)}/kg`
                 : `$${producto.precioVenta.toFixed(2)}`;
             const granelBadge = producto.esGranel
                 ? '<span class="badge badge-primary">⚖ Granel</span>'
                 : '';
-            const stockBajo = producto.esGranel ? producto.stock < 1 : producto.stock < 5;
+            const stockBajo = producto.esGranel ? visible < 1 : visible < 5;
 
             return `
                 <tr>
@@ -160,7 +167,7 @@ export class UIManager {
                     <td>${esc(producto.nombre)}${granelBadge}</td>
                     <td>$${producto.precioCompra.toFixed(2)}</td>
                     <td>${precioTexto}</td>
-                    <td class="${stockBajo ? 'low-stock' : ''}">${stockTexto}</td>
+                    <td class="${stockBajo ? 'low-stock' : ''}">${stockTexto}${porConciliar}</td>
                     <td>
                         <div class="table-actions">
                             ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${esc(producto.id)}">✏️ Editar</button>`   : ''}
@@ -178,8 +185,8 @@ export class UIManager {
         if (!select) return;
         const opciones = productos.map((producto, index) => {
             const stockTexto = producto.esGranel
-                ? `${parseFloat(producto.stock).toFixed(2)} kg`
-                : `Stock: ${esc(producto.stock)}`;
+                ? `${stockVisible(producto).toFixed(2)} kg`
+                : `Stock: ${esc(stockVisible(producto))}`;
             const granelTag = producto.esGranel ? ' ⚖' : '';
             return `<option value="${index}">${esc(producto.nombre)}${granelTag} - ${stockTexto}</option>`;
         }).join('');
@@ -192,7 +199,7 @@ export class UIManager {
 
         if (producto.esGranel) {
             const kgEnCarrito     = stockEnCarrito / 1000;
-            const kgDisponible    = producto.stock - kgEnCarrito;
+            const kgDisponible    = Math.max(0, stockVisible(producto) - kgEnCarrito);
             const stockBajo       = kgDisponible < 0.5;
 
             contenedor.innerHTML = `
@@ -205,7 +212,7 @@ export class UIManager {
                 </div>
             `;
         } else {
-            const stockDisponible = producto.stock - stockEnCarrito;
+            const stockDisponible = Math.max(0, stockVisible(producto) - stockEnCarrito);
             contenedor.innerHTML = `
                 <div class="info-panel">
                     <strong>${esc(producto.nombre)}</strong><br>
@@ -365,6 +372,7 @@ export class UIManager {
         const um = window.appInstance?.usuariosManager;
         const puedeVerVentas  = um ? um.tienePermiso('reportes_ventas')  : true;
         const puedeGenerarRep = um ? um.tienePermiso('reportes_generar') : true;
+        const puedeDevolverPerm = um ? um.tienePermiso('ventas_devolver') : true;
 
         const porcentajeGanancia = reporte.totalVentas > 0
             ? ((reporte.ganancia / reporte.totalVentas) * 100).toFixed(2) : 0;
@@ -388,6 +396,12 @@ export class UIManager {
                     <div class="stat-value">$${reporte.ganancia.toFixed(2)}</div>
                     <small>${porcentajeGanancia}% de margen</small>
                 </div>
+                ${reporte.cantidadDevoluciones > 0 ? `
+                <div class="stat-card">
+                    <h4>Devoluciones</h4>
+                    <div class="stat-value">${reporte.cantidadDevoluciones}</div>
+                    <small>−$${Math.abs(reporte.totalDevoluciones || 0).toFixed(2)} ya restado de los ingresos</small>
+                </div>` : ''}
             </div>
         `;
 
@@ -442,13 +456,22 @@ export class UIManager {
                         <tbody>
                             ${reporte.ventas.map((venta) => {
                                 // Mismo número que se entregó en el ticket de la venta
-                                const numeroTicket = reportesManager.ventasManager.obtenerNumeroTicket(venta);
+                                const ventasManager = reportesManager.ventasManager;
+                                const numeroTicket = ventasManager.obtenerNumeroTicket(venta);
+                                const esDev = venta.tipo === 'devolucion';
                                 const usuarioNombre = venta.usuario?.nombre || 'Sistema';
                                 const usuarioRol    = venta.usuario?.rol    || 'sistema';
                                 const iconoRol = usuarioRol === 'administrador' ? '👑' : '👤';
+                                const puedeDevolver = !esDev && puedeDevolverPerm && ventasManager.puedeDevolverse(venta);
+                                const etiquetaDev = esDev
+                                    ? ` <span class="badge badge-warning" title="Devolución del ticket #${esc(venta.ticketOriginal ?? '')}">↩ Devolución de #${esc(venta.ticketOriginal ?? '?')}</span>`
+                                    : (ventasManager.obtenerDevolucionesDe(venta.id).length > 0
+                                        ? ' <span class="badge badge-warning">↩ Con devolución</span>' : '');
+                                const etiquetaPendiente = ventasManager.estadoSync?.idsPendientes?.includes(venta.id)
+                                    ? ' <span class="badge" title="Aún no se sincroniza con el servidor">⏳ Pendiente</span>' : '';
                                 return `
-                                    <tr>
-                                        <td>#${numeroTicket}${venta.incidencias?.length ? ` <span class="text-danger" title="${esc(venta.incidencias.join(' | '))}">⚠️</span>` : ''}</td>
+                                    <tr${esDev ? ' class="is-devolucion"' : ''}>
+                                        <td>#${esc(numeroTicket)}${etiquetaDev}${etiquetaPendiente}${venta.incidencias?.length ? ` <span class="text-danger" title="${esc(venta.incidencias.join(' | '))}">⚠️</span>` : ''}</td>
                                         <td>${new Date(venta.fecha).toLocaleString()}</td>
                                         <td>
                                             <div class="ticket-usuario">
@@ -456,13 +479,21 @@ export class UIManager {
                                             </div>
                                         </td>
                                         <td>${venta.items.length} producto(s)</td>
-                                        <td>$${venta.total.toFixed(2)}</td>
+                                        <td${esDev ? ' class="text-danger"' : ''}>${venta.total < 0 ? '−' : ''}$${Math.abs(venta.total).toFixed(2)}</td>
                                         <td>
-                                            <button class="btn btn-secondary btn-sm"
-                                                data-accion="descargar-ticket"
-                                                data-id="${esc(venta.id)}">
-                                                📥 Descargar Ticket
-                                            </button>
+                                            <div class="table-actions">
+                                                <button class="btn btn-secondary btn-sm"
+                                                    data-accion="descargar-ticket"
+                                                    data-id="${esc(venta.id)}">
+                                                    📥 Descargar Ticket
+                                                </button>
+                                                ${puedeDevolver ? `
+                                                <button class="btn btn-warning btn-sm"
+                                                    data-accion="devolver-venta"
+                                                    data-id="${esc(venta.id)}">
+                                                    ↩ Devolver
+                                                </button>` : ''}
+                                            </div>
                                         </td>
                                     </tr>
                                 `;

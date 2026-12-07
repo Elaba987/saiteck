@@ -103,3 +103,54 @@ export async function sinDuplicar(enCurso, llave, tarea) {
         enCurso.delete(llave);
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VENTAS Y DEVOLUCIONES
+//
+// Una devolución es un registro más de la colección `ventas` con
+// tipo: 'devolucion'. Guarda los MISMOS importes en positivo (lo que se
+// devuelve) y un `total` NEGATIVO: así toda suma de totales (dashboard,
+// reportes, caja) la resta sola, y los costos usan signoVenta().
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const esDevolucion = venta => venta?.tipo === 'devolucion';
+
+/** +1 para una venta, -1 para una devolución */
+export const signoVenta = venta => (esDevolucion(venta) ? -1 : 1);
+
+/** Costo de la mercancía de una lista de renglones (sin signo) */
+export function costoItems(items = []) {
+    return items.reduce((suma, item) => {
+        if (item.esGranel) {
+            const costo = (item.costoGranel != null)
+                ? item.costoGranel
+                : (item.producto?.precioCompra || 0) * ((item.gramos || 0) / 1000);
+            return suma + costo;
+        }
+        return suma + ((item.producto?.precioCompra || 0) * item.cantidad);
+    }, 0);
+}
+
+/** Costo de una venta CON signo: una devolución recupera el costo */
+export function costoVenta(venta) {
+    return signoVenta(venta) * costoItems(venta.items);
+}
+
+/**
+ * ¿El error significa "no hay conexión"? Distingue una caída de red (la venta
+ * puede guardarse en el dispositivo) de un rechazo real del servidor.
+ */
+export function esErrorDeRed(error) {
+    const codigo = String(error?.code || '');
+    if (['unavailable', 'deadline-exceeded', 'network-request-failed'].some(c => codigo.includes(c))) return true;
+    return /offline|network|unavailable|Failed to fetch/i.test(String(error?.message || ''));
+}
+
+/** Stock que se muestra: nunca negativo (un negativo significa "por conciliar") */
+export const stockVisible = producto => Math.max(0, Number(producto?.stock) || 0);
+
+/** Unidades (o kg) vendidas sin existencias registradas; 0 si el stock es correcto */
+export const stockFaltante = producto => {
+    const stock = Number(producto?.stock);
+    return Number.isFinite(stock) && stock < 0 ? redondearCantidad(-stock) : 0;
+};

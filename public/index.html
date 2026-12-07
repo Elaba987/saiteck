@@ -8,6 +8,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="SaiTeck">
     <title>SaiTeck - Sistema de Gestión</title>
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="mobile-web-app-capable" content="yes">
     <link rel="icon" type="image/png" href="img/logo_saiteck.png">
     <link rel="apple-touch-icon" href="img/logo_saiteck.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -566,6 +568,21 @@
                         </small>
                     </div>
 
+                    <!-- Vender sin existencias (K-02) -->
+                    <div class="config-section">
+                        <h4>📦 Vender sin existencias</h4>
+                        <p class="section-desc">
+                            Permite cobrar un producto aunque el sistema marque 0 en existencias, para que
+                            la fila en caja nunca se detenga por un inventario desactualizado. Lo vendido de
+                            más queda <strong>por conciliar</strong> en el Panel de Control hasta que corrijas el stock.
+                        </p>
+                        <label class="check-label" for="chkPermitirSinExistencias">
+                            <input type="checkbox" id="chkPermitirSinExistencias" checked>
+                            Permitir vender sin existencias
+                        </label>
+                        <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste.</small>
+                    </div>
+
                     <!-- ── TERMINALES MERCADO PAGO (solo administradores) ── -->
                     <div id="seccionTerminales" class="config-section">
                         <div class="terminales-section-header">
@@ -708,6 +725,34 @@
     ═══════════════════════════════════════════════════════ -->
 
     <!-- Modal Editar Producto -->
+    <!-- ═══ Devolución de venta (K-03) ═══ -->
+    <div id="modalDevolucion" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>↩ Devolución</h3>
+                <button class="modal-close" id="cerrarModalDevolucion">×</button>
+            </div>
+            <p id="devolucionResumen" class="section-desc"></p>
+            <p class="field-hint">
+                Indica qué se devuelve. El ticket original no cambia: se crea un ticket de devolución
+                que repone el stock y se resta de los reportes y de la caja.
+            </p>
+            <div id="devolucionRenglones" class="devolucion-lista"></div>
+            <div class="form-group">
+                <label for="devolucionMotivo">Motivo (opcional)</label>
+                <input type="text" id="devolucionMotivo" maxlength="200" placeholder="Ej: producto en mal estado">
+            </div>
+            <div id="devolucionAvisoTarjeta" class="alert alert-warning hidden">
+                La venta fue con tarjeta: el reembolso al cliente se hace aparte, en la terminal o en Mercado Pago.
+            </div>
+            <div id="devolucionTotal" class="info-panel is-primary"></div>
+            <div class="btn-row">
+                <button type="button" class="btn btn-secondary" id="btnCancelarDevolucion">Cancelar</button>
+                <button type="button" class="btn btn-warning" id="btnConfirmarDevolucion">↩ Registrar devolución</button>
+            </div>
+        </div>
+    </div>
+
     <div id="modalEditarProducto" class="modal-overlay hidden" style="display:none;">
         <div class="modal-content">
             <div class="modal-header">

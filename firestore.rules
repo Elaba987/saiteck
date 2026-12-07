@@ -20,7 +20,24 @@ service cloud.firestore {
         && request.resource.data.accesoTotal == false
         && request.resource.data.maxUsuarios == 5;
 
+      // ── Perfil activo (K-05) ──
+      // La Cloud Function nipPerfil, tras verificar el NIP, escribe en el token
+      // de la cuenta el rol y los permisos sensibles del perfil. Caducan a las
+      // 8 h. Reflejan al ÚLTIMO perfil verificado en cualquier dispositivo de
+      // la cuenta (los claims son por cuenta, no por dispositivo).
+      function perfilVigente() {
+        return esDueno() && request.auth.token.get('perfilHasta', 0) > request.time.toMillis();
+      }
+      function perfilAdmin() {
+        return perfilVigente() && request.auth.token.get('perfilRol', '') == 'administrador';
+      }
+      function perfilPuede(claim) {
+        return perfilVigente() && request.auth.token.get(claim, false) == true;
+      }
+
       // ── Registros históricos: se agregan, nunca se alteran ni se borran ──
+      // Las devoluciones (K-03) son ventas nuevas de tipo 'devolucion': el
+      // ticket original no se toca.
       match /ventas/{id} {
         allow read, create: if esDueno();
       }
@@ -37,12 +54,53 @@ service cloud.firestore {
         allow update, delete: if esDueno() && resource.data.get('completado', false) != true;
       }
 
-      // ── Resto de colecciones (productos, proveedores, perfiles, etc.) ──
+      // ── Productos ──
+      // Vender (descontar stock) lo puede hacer cualquier perfil; cambiar
+      // precios y borrar exigen que el perfil verificado tenga ese permiso.
+      match /productos/{id} {
+        allow read, create: if esDueno();
+        allow update: if esDueno() && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['precioCompra', 'precioVenta', 'precioKilo'])
+          || perfilPuede('pEditar')
+        );
+        allow delete: if perfilPuede('pEliminar');
+      }
+
+      // ── Proveedores: borrar exige el permiso del perfil verificado ──
+      match /proveedores/{id} {
+        allow read, create, update: if esDueno();
+        allow delete: if perfilPuede('pProveedores');
+      }
+
+      // ── Perfiles ──
+      // Solo un administrador verificado los gestiona; el NIP NO se guarda
+      // aquí (vive como hash en 'seguridad', que escribe solo el servidor).
+      // El administrador principal puede crearse una única vez, con la cuenta.
+      match /perfiles/{perfilId} {
+        allow read: if esDueno();
+        allow create: if esDueno()
+          && !('nip' in request.resource.data)
+          && (perfilAdmin()
+              || (perfilId == 'principal'
+                  && !exists(/databases/$(database)/documents/users/$(uid)/perfiles/principal)));
+        allow update: if perfilAdmin()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['nip', 'esPrincipal']);
+        allow delete: if perfilAdmin() && perfilId != 'principal';
+      }
+
+      // ── Hashes de NIP: ningún cliente los lee ni los escribe ──
+      match /seguridad/{perfilId} {
+        allow read, write: if false;
+      }
+
+      // ── Resto de colecciones (configuración, terminales, devolucionesVenta…) ──
       // Las reglas se SUMAN (basta que una permita), por eso este comodín
-      // excluye expresamente las colecciones protegidas de arriba.
+      // excluye expresamente las colecciones que tienen reglas propias.
       match /{coleccion}/{documento=**} {
         allow read, write: if esDueno()
-          && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos']);
+          && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos',
+                             'productos', 'proveedores', 'perfiles', 'seguridad']);
       }
     }
   }

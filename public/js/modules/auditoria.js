@@ -3,6 +3,9 @@
 import { descargarArchivoTexto } from './descargas.js';
 import { celdaCSV } from './util.js';
 
+/** Máximo que se espera la confirmación del servidor antes de seguir (queda en cola) */
+const ESPERA_REGISTRO_MS = 4000;
+
 /** La consulta trae como máximo este número de registros (los más recientes) */
 export const LIMITE_REGISTROS = 1000;
 
@@ -20,10 +23,14 @@ export const TIPOS_OPERACION = {
     PRODUCTO_EDITAR_STOCK:      { label: 'Modificó stock de producto',     icono: '📊✏️', categoria: 'Productos' },
     PRODUCTO_ELIMINAR:          { label: 'Eliminó producto',               icono: '📦🗑️', categoria: 'Productos' },
     PRODUCTO_STOCK_REDUCIDO:    { label: 'Stock reducido por venta',       icono: '📉',   categoria: 'Productos' },
+    PRODUCTO_STOCK_REPUESTO:    { label: 'Stock repuesto por devolución',  icono: '📈',   categoria: 'Productos' },
+    PRODUCTO_STOCK_POR_CONCILIAR:{ label: 'Venta sin existencias registradas', icono: '⚖️⚠️', categoria: 'Productos' },
+    PEDIDO_STOCK_SUMADO:        { label: 'Stock sumado por pedido recibido', icono: '📦📈', categoria: 'Productos' },
 
     // ── Ventas ──
     VENTA_CREAR:                { label: 'Realizó venta',                  icono: '💰✅', categoria: 'Ventas' },
     VENTA_TICKET_DESCARGADO:    { label: 'Descargó ticket de venta',       icono: '🎫📥', categoria: 'Ventas' },
+    VENTA_DEVOLUCION:           { label: 'Registró devolución de venta',   icono: '↩️💰', categoria: 'Ventas' },
 
     // ── Pagos con tarjeta (Mercado Pago Orders API) ──
     PAGO_TARJETA_INICIADO:      { label: 'Inició cobro con tarjeta',       icono: '💳📡', categoria: 'Ventas' },
@@ -74,6 +81,7 @@ export const TIPOS_OPERACION = {
     CONFIG_COLORES_RESET:       { label: 'Restableció colores predeterminados', icono: '🎨↩️', categoria: 'Configuración' },
     CONFIG_MODO_OSCURO:         { label: 'Cambió el modo oscuro',          icono: '🌙✏️', categoria: 'Configuración' },
     CONFIG_META_VENTAS:         { label: 'Cambió meta de ventas diaria',   icono: '🎯✏️', categoria: 'Configuración' },
+    CONFIG_VENTA_SIN_EXISTENCIAS:{ label: 'Cambió la venta sin existencias', icono: '⚖️✏️', categoria: 'Configuración' },
 };
 
 // Lista de categorías únicas (para filtros en la UI)
@@ -91,43 +99,91 @@ export class AuditoriaManager {
 
     // ─── NÚCLEO: REGISTRAR UNA OPERACIÓN ──────────────────────────────────
 
-    async registrar(tipo, detalles = {}, usuario = null) {
-        if (!this._habilitado) return;
-        if (!window.currentUser) return;
-
-        const tipoInfo = TIPOS_OPERACION[tipo];
-        if (!tipoInfo) {
-            console.warn(`[Auditoría] Tipo desconocido: ${tipo}`);
-            return;
-        }
-
+    _usuarioDelRegistro(usuario) {
         const u = usuario
             || window.appInstance?.usuariosManager?.obtenerUsuarioActual?.()
             || null;
+        return u
+            ? sinIndefinidos({ id: u.id, nombre: u.nombre, rol: u.rol })
+            : { id: 'system', nombre: 'Sistema', rol: 'sistema' };
+    }
 
-        const registro = {
+    /** Arma el documento de auditoría. Lanza error si el tipo no existe. */
+    prepararRegistro(tipo, detalles = {}, usuario = null) {
+        const tipoInfo = TIPOS_OPERACION[tipo];
+        if (!tipoInfo) throw new Error(`[Auditoría] Tipo desconocido: ${tipo}`);
+        return {
             tipo,
             label:     tipoInfo.label,
             icono:     tipoInfo.icono,
             categoria: tipoInfo.categoria,
             detalles:  sinIndefinidos(detalles),
-            usuario: u
-                ? sinIndefinidos({ id: u.id, nombre: u.nombre, rol: u.rol })
-                : { id: 'system', nombre: 'Sistema', rol: 'sistema' },
-            fecha: new Date().toISOString()
+            usuario:   this._usuarioDelRegistro(usuario),
+            fecha:     new Date().toISOString()
+        };
+    }
+
+    _coleccion() {
+        return window.db.collection('users').doc(window.currentUser.uid).collection('auditoria');
+    }
+
+    /**
+     * Escribe el registro DENTRO de una transacción o un lote (`escritor` es la
+     * transacción o el lote). Se aplica o falla junto con la operación que
+     * describe: ya no puede existir una venta o un ajuste de stock sin su
+     * registro, ni al revés. Lanza error si no se puede preparar.
+     */
+    registrarEn(escritor, tipo, detalles = {}, usuario = null) {
+        if (!window.currentUser) throw new Error('[Auditoría] No hay sesión para registrar la operación');
+        const registro = this.prepararRegistro(tipo, detalles, usuario);
+        const ref = this._coleccion().doc();
+        escritor.set(ref, { ...registro, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+        return ref.id;
+    }
+
+    /**
+     * Registro independiente (operaciones sin transacción: sesiones, usuarios,
+     * configuración…). Devuelve true/false y, si falla, AVISA en pantalla: un
+     * fallo ya no pasa inadvertido.
+     */
+    async registrar(tipo, detalles = {}, usuario = null) {
+        if (!this._habilitado) return false;
+        if (!window.currentUser) return false;
+
+        let registro;
+        try {
+            registro = this.prepararRegistro(tipo, detalles, usuario);
+        } catch (err) {
+            console.warn(err.message);
+            return false;
+        }
+
+        const avisarFallo = (err) => {
+            console.error('[Auditoría] Error al registrar:', err);
+            window.appInstance?.notificarFalloAuditoria?.(registro, err);
         };
 
         try {
-            await window.db
-                .collection('users')
-                .doc(window.currentUser.uid)
-                .collection('auditoria')
-                .add({
-                    ...registro,
-                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
+            const escritura = this._coleccion().add({
+                ...registro,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            // Sin conexión Firestore guarda el registro en el dispositivo y lo
+            // envía después, pero la promesa no se resuelve hasta entonces:
+            // no se espera para no congelar la pantalla.
+            if (navigator.onLine === false) {
+                escritura.catch(avisarFallo);
+                return true;
+            }
+            const aviso = await Promise.race([
+                escritura.then(() => 'listo'),
+                new Promise(resolver => setTimeout(() => resolver('pendiente'), ESPERA_REGISTRO_MS))
+            ]);
+            if (aviso === 'pendiente') escritura.catch(avisarFallo);
+            return true;
         } catch (err) {
-            console.error('[Auditoría] Error al registrar:', err);
+            avisarFallo(err);
+            return false;
         }
     }
 

@@ -3,7 +3,7 @@
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
 import {
-    leerNumero, leerClave, redondearCantidad, errorNegocio, resultadoError, sinDuplicar
+    leerNumero, leerClave, redondearCantidad, errorNegocio, resultadoError, sinDuplicar, stockVisible
 } from './util.js';
 
 // Colección índice: clavesProducto/{clave} → { productoId }. Permite validar
@@ -16,6 +16,20 @@ const ETIQUETAS_CAMPO = {
 };
 
 const aBooleano = v => v === true || v === 'true';
+
+/** Campos de dinero: cambiarlos (o borrar un producto) exige la autorización de NIP (K-05) */
+const CAMPOS_PRECIO = ['precioCompra', 'precioVenta', 'precioKilo'];
+
+/**
+ * Pide la autorización de seguridad del perfil actual (verificada por el
+ * servidor). Devuelve null si todo bien, o un resultado { success:false }.
+ */
+async function exigirAutorizacion(requisito, accion) {
+    const usuarios = window.appInstance?.usuariosManager;
+    if (!usuarios?.asegurarAutorizacion) return null; // sin gestor de usuarios (pruebas)
+    const auth = await usuarios.asegurarAutorizacion(requisito, accion);
+    return auth.ok ? null : { success: false, message: auth.message };
+}
 
 /** ¿Una referencia guardada (catálogo, lista o pedido) apunta a este producto? */
 export function referenciaApuntaA(ref, producto) {
@@ -155,16 +169,16 @@ export class ProductosManager {
                         updatedAt: StorageManager.marcaServidor()
                     });
                     tx.set(indiceRef, { productoId: ref.id });
-                });
 
-                // ── Auditoría ──
-                this._auditoria?.registrar('PRODUCTO_CREAR', {
-                    clave:        nuevoProducto.clave,
-                    nombre:       nuevoProducto.nombre,
-                    precioCompra: `$${nuevoProducto.precioCompra.toFixed(2)}`,
-                    precioVenta:  `$${nuevoProducto.precioVenta.toFixed(2)}`,
-                    stock:        `${nuevoProducto.stock}${esGranel ? ' kg' : ' uds'}`,
-                    tipo:         esGranel ? 'Granel' : 'Normal'
+                    // ── Auditoría: dentro de la MISMA transacción (K-06) ──
+                    this._auditoria?.registrarEn(tx, 'PRODUCTO_CREAR', {
+                        clave:        nuevoProducto.clave,
+                        nombre:       nuevoProducto.nombre,
+                        precioCompra: `$${nuevoProducto.precioCompra.toFixed(2)}`,
+                        precioVenta:  `$${nuevoProducto.precioVenta.toFixed(2)}`,
+                        stock:        `${nuevoProducto.stock}${esGranel ? ' kg' : ' uds'}`,
+                        tipo:         esGranel ? 'Granel' : 'Normal'
+                    });
                 });
                 return { success: true, message: 'Producto registrado exitosamente', id: ref.id };
             } catch (error) {
@@ -207,6 +221,12 @@ export class ProductosManager {
             return { success: false, message: 'La nueva clave ya está en uso por otro producto' };
         }
 
+        // Cambiar un precio exige la autorización del servidor (también lo exigen las reglas)
+        if (CAMPOS_PRECIO.some(c => cambiosPedidos[c] !== undefined)) {
+            const denegado = await exigirAutorizacion('editarProductos', 'cambiar precios');
+            if (denegado) return denegado;
+        }
+
         return sinDuplicar(this._enCurso, `editar:${productoId}`, async () => {
             try {
                 // Si cambia la clave hay que actualizar las referencias guardadas
@@ -215,7 +235,7 @@ export class ProductosManager {
                     : { proveedores: [], pedidos: [] };
 
                 const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
-                const { antes, despues } = await StorageManager.runTransaction(async tx => {
+                await StorageManager.runTransaction(async tx => {
                     const snap = await tx.get(ref);
                     if (!snap.exists) throw errorNegocio('El producto ya no existe');
                     const actual = snap.data();
@@ -256,10 +276,12 @@ export class ProductosManager {
                         tx.set(indiceNuevo, { productoId });
                         referencias.forEach(r => tx.update(r.ref, r.datos));
                     }
-                    return { antes: actual, despues: { ...actual, ...escritura } };
+
+                    // ── Auditoría: dentro de la MISMA transacción (K-06) ──
+                    const { tipo, detalles } = this._detallesEdicion(actual, { ...actual, ...escritura }, cambiosPedidos);
+                    this._auditoria?.registrarEn(tx, tipo, detalles);
                 });
 
-                this._auditarEdicion(antes, despues, cambiosPedidos);
                 return { success: true, message: 'Producto actualizado' };
             } catch (error) {
                 return resultadoError(error, 'Error al actualizar producto');
@@ -267,7 +289,8 @@ export class ProductosManager {
         });
     }
 
-    _auditarEdicion(antes, despues, cambiosPedidos) {
+    /** Tipo y detalles del registro de auditoría de una edición */
+    _detallesEdicion(antes, despues, cambiosPedidos) {
         const dinero = v => `$${(Number(v) || 0).toFixed(2)}`;
         const cambios = {};
         for (const campo of Object.keys(cambiosPedidos)) {
@@ -281,7 +304,7 @@ export class ProductosManager {
         if (cambios.precioVentaAntes || cambios.precioCompraAntes) tipo = 'PRODUCTO_EDITAR_PRECIO';
         else if (cambios.stockAntes) tipo = 'PRODUCTO_EDITAR_STOCK';
 
-        this._auditoria?.registrar(tipo, { clave: antes.clave, nombre: antes.nombre, ...cambios });
+        return { tipo, detalles: { clave: antes.clave, nombre: antes.nombre, ...cambios } };
     }
 
     // ─── DEPENDENCIAS (catálogos, listas frecuentes y pedidos pendientes) ───
@@ -341,6 +364,9 @@ export class ProductosManager {
             return { success: false, message: 'Producto no encontrado' };
         }
 
+        const denegado = await exigirAutorizacion('eliminarProductos', 'eliminar productos');
+        if (denegado) return denegado;
+
         return sinDuplicar(this._enCurso, `eliminar:${productoId}`, async () => {
             try {
                 const dependencias = await this._buscarDependencias(producto);
@@ -353,7 +379,7 @@ export class ProductosManager {
                 }
 
                 const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
-                const eliminado = await StorageManager.runTransaction(async tx => {
+                await StorageManager.runTransaction(async tx => {
                     const snap = await tx.get(ref);
                     if (!snap.exists) throw errorNegocio('El producto ya había sido eliminado');
                     const actual = { ...snap.data(), id: productoId };
@@ -365,14 +391,14 @@ export class ProductosManager {
                     tx.delete(ref);
                     if (indiceSnap.exists && indiceSnap.data().productoId === productoId) tx.delete(indiceRef);
                     referencias.forEach(r => tx.update(r.ref, r.datos));
-                    return actual;
-                });
 
-                // ── Auditoría ──
-                this._auditoria?.registrar('PRODUCTO_ELIMINAR', {
-                    clave:  eliminado.clave,
-                    nombre: eliminado.nombre,
-                    stock:  `${eliminado.stock}${eliminado.esGranel ? ' kg' : ' uds'}`
+                    // ── Auditoría: dentro de la MISMA transacción (K-06) ──
+                    this._auditoria?.registrarEn(tx, 'PRODUCTO_ELIMINAR', {
+                        clave:  actual.clave,
+                        nombre: actual.nombre,
+                        stock:  `${actual.stock}${actual.esGranel ? ' kg' : ' uds'}`
+                    });
+                    return actual;
                 });
                 return { success: true, message: 'Producto eliminado' };
             } catch (error) {
@@ -409,9 +435,18 @@ export class ProductosManager {
         });
     }
 
+    /**
+     * Productos vendidos sin existencias registradas (stock negativo). Su
+     * cantidad real es desconocida hasta que se cuenten y se corrija el stock.
+     */
+    obtenerPorConciliar() {
+        return this.productos.filter(p => Number(p.stock) < 0);
+    }
+
     generarArchivoAlmacen() {
-        const totalCompra = this.productos.reduce((sum, p) => sum + (p.precioCompra * p.stock), 0);
-        const totalVenta  = this.productos.reduce((sum, p) => sum + (p.precioVenta  * p.stock), 0);
+        // Un stock negativo (por conciliar) no resta valor al inventario
+        const totalCompra = this.productos.reduce((sum, p) => sum + (p.precioCompra * stockVisible(p)), 0);
+        const totalVenta  = this.productos.reduce((sum, p) => sum + (p.precioVenta  * stockVisible(p)), 0);
 
         return `INVENTARIO COMPLETO DE ALMACÉN
 Generado el: ${new Date().toLocaleString()}
@@ -420,7 +455,8 @@ Generado el: ${new Date().toLocaleString()}
 ${this.productos.map((p, i) => {
     const margen     = p.precioVenta - p.precioCompra;
     const porcentaje = p.precioCompra > 0 ? ((margen / p.precioCompra) * 100).toFixed(1) : '0.0';
-    const tipoStock  = p.esGranel ? `${p.stock.toFixed(3)} kg` : `${p.stock} unidades`;
+    const stockVis   = stockVisible(p);
+    const tipoStock  = (p.esGranel ? `${stockVis.toFixed(3)} kg` : `${stockVis} unidades`) + (p.stock < 0 ? ' (por conciliar)' : '');
     const tipoPrecio = p.esGranel ? `$${p.precioVenta.toFixed(2)}/kg` : `$${p.precioVenta.toFixed(2)}`;
 
     return `Producto #${i + 1}${p.esGranel ? ' [GRANEL]' : ''}

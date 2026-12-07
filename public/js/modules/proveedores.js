@@ -225,6 +225,13 @@ export class ProveedoresManager {
         const proveedor = this.obtenerPorId(proveedorId);
         if (!proveedor) return { success: false, message: 'Proveedor no encontrado' };
 
+        // Borrar exige la autorización de NIP verificada por el servidor (K-05)
+        const usuarios = window.appInstance?.usuariosManager;
+        if (usuarios?.asegurarAutorizacion) {
+            const auth = await usuarios.asegurarAutorizacion('eliminarProveedores', 'eliminar proveedores');
+            if (!auth.ok) return { success: false, message: auth.message };
+        }
+
         return sinDuplicar(this._enCurso, `eliminar:${proveedorId}`, async () => {
             try {
                 const ref = StorageManager.getDocRef(STORAGE_KEYS.PROVEEDORES, proveedorId);

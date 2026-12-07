@@ -1,7 +1,7 @@
 // reportes.js - Módulo optimizado para generación de reportes
 
 import { filtrarPorPeriodo, tituloPeriodo } from './fechasUtil.js';
-import { fechaLocalDesdeISO, redondearMoneda, redondearCantidad } from './util.js';
+import { fechaLocalDesdeISO, redondearMoneda, redondearCantidad, esDevolucion, signoVenta, costoVenta } from './util.js';
 
 export class ReportesManager {
     constructor(ventasManager, pedidosManager = null) {
@@ -30,7 +30,9 @@ export class ReportesManager {
         return {
             titulo,
             ventas,
-            cantidadVentas: ventas.length,
+            cantidadVentas:      ventas.filter(v => !esDevolucion(v)).length,
+            cantidadDevoluciones: ventas.filter(esDevolucion).length,
+            totalDevoluciones:   redondearMoneda(ventas.filter(esDevolucion).reduce((s, v) => s + Math.abs(v.total), 0)),
             totalVentas:  this.calcularTotal(ventas),
             totalCostos:  this.calcularCostos(ventas),
             ganancia:     this.calcularGanancia(ventas)
@@ -126,20 +128,11 @@ export class ReportesManager {
      * al momento de crear el ítem). Si no existe el campo (ventas antiguas),
      * recalcula: precioCompra/kg × (gramos / 1000).
      * Para productos normales: precioCompra × cantidad (sin cambios).
+     * Las devoluciones restan (ver util.costoVenta).
      */
     calcularCostos(ventas) {
-        return redondearMoneda(ventas.reduce((sum, v) => {
-            const costoVenta = v.items.reduce((itemSum, item) => {
-                if (item.esGranel) {
-                    const costo = (item.costoGranel != null)
-                        ? item.costoGranel
-                        : (item.producto.precioCompra || 0) * ((item.gramos || 0) / 1000);
-                    return itemSum + costo;
-                }
-                return itemSum + ((item.producto.precioCompra || 0) * item.cantidad);
-            }, 0);
-            return sum + costoVenta;
-        }, 0));
+        // Una devolución recupera el costo de lo devuelto (costoVenta ya trae el signo)
+        return redondearMoneda(ventas.reduce((sum, v) => sum + costoVenta(v), 0));
     }
 
     calcularGanancia(ventas) {
@@ -158,6 +151,7 @@ export class ReportesManager {
         const productos = {};
 
         ventas.forEach(venta => {
+            const signo = signoVenta(venta); // las devoluciones restan unidades, ventas y costos
             venta.items.forEach(item => {
                 const { clave } = item.producto;
                 const grupo = `${clave}|${item.producto.nombre}|${item.esGranel ? 'g' : 'u'}`;
@@ -175,17 +169,17 @@ export class ReportesManager {
 
                 const fila = productos[grupo];
                 if (item.esGranel) {
-                    fila.cantidadVendida += item.gramos || 0;
+                    fila.cantidadVendida += signo * (item.gramos || 0);
                     const costo = (item.costoGranel != null)
                         ? item.costoGranel
                         : (item.producto.precioCompra || 0) * ((item.gramos || 0) / 1000);
-                    fila.totalCostos += costo;
+                    fila.totalCostos += signo * costo;
                 } else {
-                    fila.cantidadVendida += item.cantidad;
-                    fila.totalCostos += (item.producto.precioCompra || 0) * item.cantidad;
+                    fila.cantidadVendida += signo * item.cantidad;
+                    fila.totalCostos += signo * (item.producto.precioCompra || 0) * item.cantidad;
                 }
 
-                fila.totalVentas += item.subtotal;
+                fila.totalVentas += signo * item.subtotal;
             });
         });
 
@@ -242,6 +236,9 @@ export class ReportesManager {
     //
     // Por diseño pueden diferir: se muestran juntas, con la nota arriba,
     // en vez de forzarlas a coincidir.
+    //
+    // Devoluciones: son ventas con total y pago NEGATIVOS, así que restan solas
+    // de las entradas (efectivo que sale de la caja o reembolso de tarjeta).
     // ═══════════════════════════════════════════════════════════════
 
     generarReporteFlujo(tipo, parametros = {}) {
@@ -276,7 +273,8 @@ export class ReportesManager {
             neto: redondearMoneda(entradas - salidas),
             totalVentas,
             gananciaNeta,
-            cantidadVentas:  ventas.length,
+            cantidadVentas:       ventas.filter(v => !esDevolucion(v)).length,
+            cantidadDevoluciones: ventas.filter(esDevolucion).length,
             cantidadCompras: compras.length,
             ventas,
             compras

@@ -14,7 +14,7 @@ import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
 import { MercadoPagoManager }  from './modules/mercadopago.js';
 import { PedidosManager }      from './modules/pedidos.js';
-import { escaparHTML as esc, aFechaISOLocal, redondearMoneda, leerNumero } from './modules/util.js';
+import { escaparHTML as esc, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
 
 // El simulador de pagos aprueba cobros SIN cobrar nada: solo existe cuando la
 // app se sirve desde la propia computadora (desarrollo).
@@ -92,6 +92,13 @@ class TiendaApp {
         this.inicializarModalNIP();
         this.inicializarEscaner();
         this.inicializarFormulariosColapsables();
+        this.inicializarModalDevolucion();
+        this.inicializarIndicadorConexion();
+        this.registrarServiceWorker();
+
+        // Acciones sensibles: si la sesión de seguridad caducó, se vuelve a pedir el NIP
+        this.usuariosManager.pedirNIP = (usuario, accion) =>
+            this.solicitarNIP(usuario.id, { capturar: true, accion });
 
         this.inicializarDetalleProveedor();
         this.inicializarPedidos();
@@ -119,6 +126,242 @@ class TiendaApp {
         ['añoMesEspecifico', 'añoEspecifico'].forEach(id => {
             const input = document.getElementById(id);
             if (input) input.value = anio;
+        });
+    }
+
+    // ============================================================
+    // DEVOLUCIONES (K-03) — se abren desde Reportes → tickets, sin pestaña nueva
+    // ============================================================
+    inicializarModalDevolucion() {
+        const modal = document.getElementById('modalDevolucion');
+        if (!modal) return;
+        document.getElementById('cerrarModalDevolucion')?.addEventListener('click', () => this.cerrarModal('modalDevolucion'));
+        document.getElementById('btnCancelarDevolucion')?.addEventListener('click', () => this.cerrarModal('modalDevolucion'));
+        modal.addEventListener('click', (e) => { if (e.target === modal) this.cerrarModal('modalDevolucion'); });
+        document.getElementById('devolucionRenglones')?.addEventListener('input', () => this._actualizarTotalDevolucion());
+        document.getElementById('devolucionRenglones')?.addEventListener('change', () => this._actualizarTotalDevolucion());
+        document.getElementById('btnConfirmarDevolucion')?.addEventListener('click', () => this.confirmarDevolucion());
+    }
+
+    abrirModalDevolucion(ventaId) {
+        if (!this.usuariosManager.tienePermiso('ventas_devolver')) {
+            this.uiManager.advertencia('Tu perfil no tiene permiso para registrar devoluciones');
+            return;
+        }
+        if (navigator.onLine === false) {
+            this.uiManager.advertencia('Las devoluciones requieren conexión a internet. Inténtalo cuando vuelva la red.');
+            return;
+        }
+        const venta = this.ventasManager.obtenerTodas().find(v => v.id === ventaId);
+        if (!venta) { this.uiManager.error('La venta ya no está disponible'); return; }
+
+        const renglones = this.ventasManager.obtenerRenglonesDevolvibles(venta).filter(r => r.maximo > 0);
+        if (renglones.length === 0) {
+            this.uiManager.info('Este ticket ya se devolvió por completo.');
+            return;
+        }
+
+        this._devolucionEnCurso = {
+            ventaId,
+            venta,
+            // Se genera al abrir: si se repite el envío no se duplica la devolución
+            idOperacion: this.ventasManager.nuevoIdOperacion()
+        };
+
+        const ticket = this.ventasManager.obtenerNumeroTicket(venta);
+        document.getElementById('devolucionResumen').textContent =
+            `Ticket #${ticket} · ${new Date(venta.fecha).toLocaleString()} · ${venta.metodoPago === 'tarjeta' ? 'Tarjeta' : 'Efectivo'}`;
+        document.getElementById('devolucionMotivo').value = '';
+
+        document.getElementById('devolucionRenglones').innerHTML = renglones.map(r => {
+            const nombre = esc(r.producto.nombre);
+            if (r.esGranel) {
+                return `
+                    <label class="check-label devolucion-renglon">
+                        <input type="checkbox" data-indice="${r.indice}">
+                        <span>${nombre} — ${r.gramos} g · $${r.subtotal.toFixed(2)}</span>
+                    </label>`;
+            }
+            return `
+                <div class="devolucion-renglon">
+                    <span>${nombre} <small>(vendidos ${r.vendida}${r.devuelta ? `, ya devueltos ${r.devuelta}` : ''})</small></span>
+                    <input type="number" min="0" max="${r.maximo}" step="1" value="0"
+                        data-indice="${r.indice}" aria-label="Unidades a devolver de ${nombre}">
+                </div>`;
+        }).join('');
+
+        const aviso = document.getElementById('devolucionAvisoTarjeta');
+        if (aviso) aviso.classList.toggle('hidden', venta.metodoPago !== 'tarjeta');
+
+        this._actualizarTotalDevolucion();
+        this.abrirModal('modalDevolucion');
+    }
+
+    /** Renglones marcados en el formulario → [{ indice, cantidad }] */
+    _leerLineasDevolucion() {
+        return [...document.querySelectorAll('#devolucionRenglones [data-indice]')]
+            .map(el => ({
+                indice:   Number(el.dataset.indice),
+                cantidad: el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.floor(leerNumero(el.value)) || 0,
+                maximo:   el.type === 'checkbox' ? 1 : Number(el.max)
+            }))
+            .filter(l => l.cantidad > 0)
+            .map(l => ({ ...l, cantidad: Math.min(l.cantidad, l.maximo) }));
+    }
+
+    _actualizarTotalDevolucion() {
+        const actual = this._devolucionEnCurso;
+        const destino = document.getElementById('devolucionTotal');
+        if (!actual || !destino) return;
+        const total = this._leerLineasDevolucion().reduce((suma, l) => {
+            const item = actual.venta.items[l.indice];
+            if (!item) return suma;
+            return suma + (item.esGranel ? item.subtotal : item.producto.precioVenta * l.cantidad);
+        }, 0);
+        destino.textContent = `A devolver al cliente: $${redondearMoneda(total).toFixed(2)}`;
+    }
+
+    async confirmarDevolucion() {
+        const actual = this._devolucionEnCurso;
+        if (!actual) return;
+        const lineas = this._leerLineasDevolucion().map(({ indice, cantidad }) => ({ indice, cantidad }));
+        if (lineas.length === 0) {
+            this.uiManager.advertencia('Indica qué productos se devuelven');
+            return;
+        }
+
+        const boton = document.getElementById('btnConfirmarDevolucion');
+        if (boton) boton.disabled = true;
+        let resultado;
+        try {
+            resultado = await this.ventasManager.devolverVenta(actual.ventaId, lineas, {
+                idOperacion: actual.idOperacion,
+                motivo:      document.getElementById('devolucionMotivo').value
+            });
+        } finally {
+            if (boton) boton.disabled = false;
+        }
+
+        if (resultado.enProceso) return;
+        if (!resultado.success) { this.uiManager.error(resultado.message); return; }
+
+        this._devolucionEnCurso = null;
+        this.cerrarModal('modalDevolucion');
+        const dev = resultado.devolucion;
+        const notas = [];
+        if (resultado.reembolsoTarjeta) notas.push('La venta fue con tarjeta: el reembolso se hace aparte en la terminal o en Mercado Pago.');
+        if (dev.incidencias?.length) notas.push(`Revisa el inventario:\n- ${dev.incidencias.join('\n- ')}`);
+        await this.uiManager.dialogo({
+            tipo:    notas.length ? 'advertencia' : 'exito',
+            titulo:  'Devolución registrada',
+            mensaje: `Ticket de devolución #${resultado.ticket} (del ticket #${dev.ticketOriginal}). El stock se repuso y se restó de los reportes.`,
+            detalles: [{ etiqueta: 'Devolver al cliente', valor: `$${Math.abs(dev.total).toFixed(2)}`, destacado: true }],
+            nota:    notas.join('\n\n') || undefined,
+            botones: [
+                { id: 'cerrar',    texto: 'Cerrar',             variante: 'secondary', cancelar: true },
+                { id: 'descargar', texto: '📥 Descargar ticket', variante: 'primary',   predeterminado: true }
+            ]
+        }).then(r => {
+            if (r.id === 'descargar') this.ventasManager.descargarTicket(dev, resultado.ticket);
+        });
+    }
+
+    /** Desde el tablero: abre la edición del producto cuyo stock está por conciliar */
+    conciliarProducto(id) {
+        this._navegarA('productos');
+        this.mostrarModalEditarProducto(id);
+    }
+
+    // ============================================================
+    // SIN CONEXIÓN (K-01) — service worker, indicador y avisos
+    // ============================================================
+    registrarServiceWorker() {
+        if (!('serviceWorker' in navigator)) return;
+        // localhost sirve archivos que cambian a cada rato: ahí no se guarda nada
+        if (['localhost', '127.0.0.1'].includes(window.location.hostname)) return;
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('sw.js').catch(error =>
+                console.warn('[SW] No se pudo registrar el modo sin conexión:', error));
+        });
+    }
+
+    /** Franja discreta: sin conexión / sincronizando ventas guardadas en el equipo */
+    inicializarIndicadorConexion() {
+        const barra = document.createElement('div');
+        barra.id = 'indicadorConexion';
+        barra.className = 'indicador-conexion hidden';
+        barra.setAttribute('role', 'status');
+        barra.setAttribute('aria-live', 'polite');
+        document.body.appendChild(barra);
+        this._indicadorConexion = barra;
+
+        window.addEventListener('online',  () => this.actualizarIndicadorConexion());
+        window.addEventListener('offline', () => this.actualizarIndicadorConexion());
+        this.actualizarIndicadorConexion();
+    }
+
+    actualizarIndicadorConexion() {
+        const barra = this._indicadorConexion;
+        if (!barra) return;
+        const enLinea    = navigator.onLine !== false;
+        const pendientes = this.ventasManager.estadoSync?.pendientes || 0;
+
+        if (!enLinea) {
+            barra.textContent = pendientes > 0
+                ? `📴 Sin conexión · ${pendientes} venta(s) guardada(s) en este equipo`
+                : '📴 Sin conexión · puedes seguir vendiendo, todo se guarda en este equipo';
+            barra.classList.remove('hidden', 'is-sync');
+        } else if (pendientes > 0) {
+            barra.textContent = `🔄 Sincronizando ${pendientes} venta(s)…`;
+            barra.classList.remove('hidden');
+            barra.classList.add('is-sync');
+        } else {
+            barra.classList.add('hidden');
+        }
+    }
+
+    /** Lo llama VentasManager cuando una venta hecha sin conexión fue rechazada al llegar */
+    notificarVentaNoSincronizada({ ticket }, error) {
+        console.error('[Ventas] Venta sin sincronizar', ticket, error);
+        this.uiManager.error(
+            `La venta con ticket ${ticket} se hizo sin conexión, pero el servidor no la aceptó. ` +
+            'Revisa tu inventario y, si el cliente ya pagó, vuelve a capturarla.',
+            { titulo: 'Venta sin sincronizar', persistente: true });
+    }
+
+    /** Lo llama AuditoriaManager cuando un registro de auditoría no se pudo guardar */
+    notificarFalloAuditoria(registro, error) {
+        console.error('[Auditoría] No se guardó un registro', registro?.tipo, error);
+        const ahora = Date.now();
+        if (ahora - (this._ultimoAvisoAuditoria || 0) < 60000) return;
+        this._ultimoAvisoAuditoria = ahora;
+        this.uiManager.advertencia(
+            'No se pudo guardar el registro de auditoría de una operación. La operación sí se realizó.',
+            { titulo: 'Auditoría' });
+    }
+
+    /** Resultados de conciliar las ventas hechas sin conexión con el servidor */
+    _procesarConciliacion(ventas, estado) {
+        const { sincronizadas, rechazadas } = this.ventasManager.conciliarPendientes(ventas, estado);
+        if (sincronizadas.length > 0) {
+            this.uiManager.exito(`${sincronizadas.length} venta(s) hecha(s) sin conexión ya se sincronizaron.`);
+        }
+        for (const p of rechazadas) {
+            this.notificarVentaNoSincronizada({ id: p.id, ticket: p.ticket }, new Error('Rechazada al sincronizar'));
+        }
+    }
+
+    /** El NIP generado (administrador principal o usuario nuevo) se ve UNA sola vez */
+    async _mostrarNIPGenerado() {
+        const generado = this.usuariosManager.consumirNIPGenerado();
+        if (!generado) return;
+        await this.uiManager.dialogo({
+            tipo:    'advertencia',
+            titulo:  'Anota este NIP',
+            mensaje: `NIP de ${generado.nombre}. Por seguridad no se guarda a la vista: no podrás consultarlo después.`,
+            detalles: [{ etiqueta: 'NIP', valor: generado.nip, destacado: true }],
+            nota:    'Si lo pierdes, el administrador podrá asignar uno nuevo a los usuarios; el del administrador principal se restablece desde la consola de Firebase.',
+            botones: [{ id: 'ok', texto: 'Ya lo anoté', variante: 'primary', predeterminado: true }]
         });
     }
 
@@ -232,7 +475,8 @@ class TiendaApp {
             if (window.configuracionManager) {
                 await Promise.all([
                     window.configuracionManager.cargarColoresDesdeFirestore(),
-                    window.configuracionManager.cargarMetaVentasDiaria()
+                    window.configuracionManager.cargarMetaVentasDiaria(),
+                    window.configuracionManager.cargarAjustesVenta()
                 ]);
             }
 
@@ -262,7 +506,9 @@ class TiendaApp {
                     this._refrescarListasFrecuentesDetalle();
                 }
             });
-            this.ventasManager.iniciarEscucha(() => {
+            this.ventasManager.iniciarEscucha((ventas, estado) => {
+                this._procesarConciliacion(ventas, estado);
+                this.actualizarIndicadorConexion();
                 this.actualizarDashboard();
                 this._refrescarReporteSiVisible();
             });
@@ -285,10 +531,20 @@ class TiendaApp {
             this.actualizarVistaPedidos();
             this.actualizarMenuSegunPermisos();
             this.actualizarInfoUsuarioEnConfiguracion();
+
+            // K-01: la venta en curso sobrevive a recargas y cierres del navegador
+            const recuperados = this.ventasManager.restaurarCarrito();
+            this.actualizarVistaVentaActual();
             this.datosInicializados = true;
             this.uiManager.ocultarCargando();
+            if (recuperados > 0) {
+                this.uiManager.info(
+                    `Se recuperó la venta en curso (${recuperados} producto(s)). Revísala antes de cobrar.`,
+                    { titulo: 'Venta recuperada', duracion: 9000 });
+            }
             // Cada perfil entra en la primera sección que SÍ puede usar
             this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
+            this._mostrarNIPGenerado();
         } catch (error) {
             // No se opera con datos a medias: se vuelve a la pantalla de perfiles
             console.error('Error al inicializar datos:', error);
@@ -367,7 +623,19 @@ class TiendaApp {
     // ============================================================
     // NIP — SELECCIONAR PERFIL
     // ============================================================
-    async solicitarNIP(perfilId) {
+    /**
+     * Teclado de NIP.
+     *  · Normal: verifica el NIP del perfil (servidor, o este equipo si no hay red)
+     *    y devuelve true/false.
+     *  · opciones.capturar: solo captura los 4 dígitos y los devuelve (string) o
+     *    null si se cancela; sirve para volver a autorizar una acción sensible.
+     */
+    async solicitarNIP(perfilId, opciones = {}) {
+        const resultado = await this._solicitarNIP(perfilId, opciones);
+        return opciones.capturar ? (resultado === false ? null : resultado) : resultado;
+    }
+
+    async _solicitarNIP(perfilId, opciones = {}) {
         this._cancelarNIP?.();
         return new Promise((resolve) => {
             const perfil = this.usuariosManager.obtenerPorId(perfilId);
@@ -378,9 +646,12 @@ class TiendaApp {
             const inputs        = [1,2,3,4].map(i => document.getElementById(`nip${i}`));
             const errorElement  = document.getElementById('nipError');
 
-            nombreElement.textContent = perfil.nombre;
+            nombreElement.textContent = opciones.capturar && opciones.accion
+                ? `${perfil.nombre} · confirma para ${opciones.accion}`
+                : perfil.nombre;
             errorElement.textContent  = '';
             let nipActual = '';
+            let verificando = false;
             inputs.forEach(inp => inp.value = '');
 
             const actualizarDisplay = () => {
@@ -389,17 +660,32 @@ class TiendaApp {
             };
 
             const verificarNIP = async () => {
-                if (nipActual.length === 4) {
-                    const esValido = await this.usuariosManager.verificarNIP(perfilId, nipActual);
-                    if (esValido) {
+                if (nipActual.length === 4 && !verificando) {
+                    if (opciones.capturar) {
+                        modal.classList.add('hidden');
+                        modal.style.display = 'none';
+                        resolve(nipActual);
+                        return;
+                    }
+                    verificando = true;
+                    errorElement.textContent = '⏳ Verificando…';
+                    let detalle;
+                    try {
+                        detalle = await this.usuariosManager.verificarNIPDetallado(perfilId, nipActual);
+                    } catch (error) {
+                        console.error('Error al verificar el NIP:', error);
+                        detalle = { ok: false, codigo: 'error' };
+                    } finally {
+                        verificando = false;
+                    }
+                    if (detalle.ok) {
                         modal.classList.add('hidden');
                         modal.style.display = 'none';
                         resolve(true);
                     } else {
-                        const espera = this.usuariosManager.segundosBloqueo(perfilId);
-                        errorElement.textContent = espera > 0
-                            ? `⏳ Demasiados intentos. Espera ${espera} s.`
-                            : '❌ NIP incorrecto';
+                        errorElement.textContent = detalle.codigo === 'bloqueado'
+                            ? `⏳ ${this.usuariosManager.mensajeResultadoNIP(detalle)}`
+                            : `❌ ${this.usuariosManager.mensajeResultadoNIP(detalle)}`;
                         nipActual = '';
                         actualizarDisplay();
                         const content = modal.querySelector('.nip-modal-content');
@@ -469,6 +755,7 @@ class TiendaApp {
         const contenedor = document.getElementById('profilesList');
         try {
             await this.usuariosManager.inicializar();
+            this._mostrarNIPGenerado();
         } catch (error) {
             console.error('Error al cargar perfiles:', error);
             contenedor.innerHTML = `
@@ -911,7 +1198,12 @@ class TiendaApp {
         const contenedor = document.getElementById('infoProductoVenta');
         if (!producto || !contenedor) return;
 
-        const stockTexto  = producto.esGranel ? `${producto.stock.toFixed(3)} kg` : producto.stock;
+        const stockReal   = stockVisible(producto);
+        const stockTexto  = producto.esGranel ? `${stockReal.toFixed(3)} kg` : stockReal;
+        const faltante    = stockFaltante(producto);
+        const avisoStock  = this.ventasManager.permiteSinExistencias() && stockReal <= 0
+            ? `<br><small class="text-warning">⚠ Sin existencias registradas: se podrá vender y quedará por conciliar${faltante > 0 ? ` (ya hay ${producto.esGranel ? faltante.toFixed(3) + ' kg' : faltante} vendidos sin stock)` : ''}.</small>`
+            : '';
         const precioTexto = producto.esGranel ? `$${producto.precioVenta.toFixed(2)}/kg` : `$${producto.precioVenta.toFixed(2)}`;
 
         contenedor.innerHTML = `
@@ -919,7 +1211,7 @@ class TiendaApp {
                 <strong>${esc(producto.nombre)}</strong>
                 ${producto.esGranel ? '<span class="badge badge-primary">⚖ Granel</span>' : ''}
                 <br>
-                <small>Precio: ${precioTexto} | Stock disponible: ${esc(stockTexto)}</small>
+                <small>Precio: ${precioTexto} | Stock disponible: ${esc(stockTexto)}</small>${avisoStock}
             </div>
         `;
 
@@ -975,9 +1267,9 @@ class TiendaApp {
             const gramos       = gramosInput > 0 ? gramosInput : (precioInput / precioKilo) * 1000;
             const precio       = precioInput > 0 ? precioInput : (gramos / 1000) * precioKilo;
             const kgEnCarrito  = this.ventasManager.obtenerStockEnCarrito(producto.clave) / 1000;
-            const kgDisponible = producto.stock - kgEnCarrito;
+            const kgDisponible = stockVisible(producto) - kgEnCarrito;
 
-            if (gramos / 1000 > kgDisponible + 1e-9) {
+            if (!this.ventasManager.permiteSinExistencias() && gramos / 1000 > kgDisponible + 1e-9) {
                 this.uiManager.advertencia(`Stock insuficiente. Solo quedan ${(kgDisponible * 1000).toFixed(0)} g disponibles.`);
                 return;
             }
@@ -991,9 +1283,9 @@ class TiendaApp {
                 return;
             }
             const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(producto.clave);
-            const stockDisponible = producto.stock - stockEnCarrito;
+            const stockDisponible = stockVisible(producto) - stockEnCarrito;
 
-            if (cantidad > stockDisponible) {
+            if (!this.ventasManager.permiteSinExistencias() && cantidad > stockDisponible) {
                 this.uiManager.advertencia(`Stock insuficiente. Solo quedan ${stockDisponible} unidades disponibles.`);
                 return;
             }
@@ -1030,8 +1322,8 @@ class TiendaApp {
         if (!item) return;
         const vigente         = (item.producto.id && this.productosManager.obtenerPorId(item.producto.id)) || item.producto;
         const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(item.producto.clave);
-        const stockDisponible = vigente.stock - (stockEnCarrito - item.cantidad);
-        if (item.cantidad >= stockDisponible) {
+        const stockDisponible = stockVisible(vigente) - (stockEnCarrito - item.cantidad);
+        if (!this.ventasManager.permiteSinExistencias() && item.cantidad >= stockDisponible) {
             this.uiManager.advertencia(`Stock insuficiente. Máximo disponible: ${stockDisponible}`);
             return;
         }
@@ -1131,18 +1423,24 @@ class TiendaApp {
         this.actualizarVistaVentaActual();
 
         const venta          = resultado.venta;
+        const ticket         = resultado.ticket;
         const usuarioNombre  = venta.usuario?.nombre || 'Sistema';
         const metodoPagoText = metodoPago === 'tarjeta'
             ? `Tarjeta MP — ${venta.infoTarjeta?.terminalNombre || 'terminal'}`
             : 'Efectivo';
-        const notaInventario = venta.incidencias?.length
-            ? `La venta quedó registrada porque la tarjeta ya se cobró, pero revisa el inventario:\n- ${venta.incidencias.join('\n- ')}`
-            : '';
+        const notasVenta = [];
+        if (resultado.sinConexion) {
+            notasVenta.push(`Guardada sin conexión con ticket provisional ${ticket}. Se sincroniza sola cuando vuelva internet.`);
+        }
+        if (venta.incidencias?.length) {
+            notasVenta.push(`Revisa el inventario:\n- ${venta.incidencias.join('\n- ')}`);
+        }
+        const notaInventario = notasVenta.join('\n\n');
 
         // Un solo cuadro: resumen de la venta (con el cambio a la vista) y la
         // pregunta de si se descarga el ticket.
         const detalles = [
-            { etiqueta: 'Ticket',       valor: `#${venta.numeroTicket}` },
+            { etiqueta: 'Ticket',       valor: `#${ticket}` },
             { etiqueta: 'Atendido por', valor: usuarioNombre },
             { etiqueta: 'Método',       valor: metodoPagoText },
             { etiqueta: 'Total',        valor: `$${venta.total.toFixed(2)}` }
@@ -1165,8 +1463,9 @@ class TiendaApp {
             ]
         });
         if (respuesta.id === 'descargar') {
-            this.ventasManager.descargarTicket(venta, venta.numeroTicket);
+            this.ventasManager.descargarTicket(venta, ticket);
         }
+        this.actualizarIndicadorConexion();
 
         setTimeout(() => { document.getElementById('buscarClaveVenta')?.focus(); }, 50);
         return resultado;
@@ -1179,6 +1478,11 @@ class TiendaApp {
     abrirModalCobrarTarjeta() {
         // Cobro en curso: volver a mostrarlo, sin olvidar su order
         if (this._cobro) { this.abrirModal('modalCobrarTarjeta'); return; }
+
+        if (navigator.onLine === false) {
+            this.uiManager.advertencia('El cobro con tarjeta necesita internet. Sin conexión solo se puede cobrar en efectivo.');
+            return;
+        }
 
         const items = this.ventasManager.obtenerVentaActual();
         if (items.length === 0) {
@@ -2567,6 +2871,8 @@ class TiendaApp {
                 // Por id: la posición en la lista cambia cuando llega una venta nueva
                 const venta = reporte.ventas.find(v => v.id === btn.dataset.id);
                 if (venta) this.ventasManager.descargarTicket(venta, this.ventasManager.obtenerNumeroTicket(venta));
+            } else if (btn.dataset.accion === 'devolver-venta') {
+                this.abrirModalDevolucion(btn.dataset.id);
             }
         });
 
@@ -3011,9 +3317,14 @@ class TiendaApp {
             document.getElementById('usuarioId').value     = usuario.id;
             document.getElementById('nombreUsuario').value = usuario.nombre;
             document.getElementById('rolUsuario').value    = usuario.rol;
-            inputNIP.value = usuario.nip || '0000';
+            // El NIP no se puede consultar (solo existe su hash en el servidor):
+            // vacío = conservar el actual; escribir o generar uno = restablecerlo.
+            inputNIP.value = '';
+            inputNIP.placeholder = 'Sin cambio';
+            inputNIP.required = false;
             displayNIP.textContent = '••••';
             displayNIP.classList.add('hidden-nip');
+            nipVisible = false;
             if (usuario.rol === 'empleado' && usuario.permisos) {
                 usuario.permisos.forEach(permiso => {
                     const cb = document.querySelector(`input[name="permisos"][value="${permiso}"]`);
@@ -3023,6 +3334,7 @@ class TiendaApp {
         } else {
             titulo.textContent = 'Crear Usuario';
             const nipGenerado = this.usuariosManager.generarNIPAleatorio();
+            inputNIP.required = true;
             inputNIP.value = nipGenerado;
             displayNIP.textContent = nipGenerado;
             displayNIP.classList.remove('hidden-nip');
@@ -3034,7 +3346,7 @@ class TiendaApp {
             const btn = document.getElementById('toggleNIP');
             if (nipVisible) {
                 displayNIP.classList.remove('hidden-nip');
-                displayNIP.textContent = document.getElementById('inputNIP').value || '0000';
+                displayNIP.textContent = document.getElementById('inputNIP').value || '(sin cambio)';
                 if (btn) btn.textContent = '🙈';
             } else {
                 displayNIP.classList.add('hidden-nip');
@@ -3046,11 +3358,16 @@ class TiendaApp {
         document.getElementById('btnGenerarNIP').addEventListener('click', () => {
             const nuevoNIP = this.usuariosManager.generarNIPAleatorio();
             document.getElementById('inputNIP').value = nuevoNIP;
-            if (nipVisible) displayNIP.textContent = nuevoNIP;
+            // Se muestra siempre: es la única vez que se puede ver antes de guardarlo
+            nipVisible = true;
+            displayNIP.classList.remove('hidden-nip');
+            displayNIP.textContent = nuevoNIP;
+            const btn = document.getElementById('toggleNIP');
+            if (btn) btn.textContent = '🙈';
         });
 
         document.getElementById('inputNIP').addEventListener('input', (e) => {
-            if (nipVisible) displayNIP.textContent = e.target.value || '0000';
+            if (nipVisible) displayNIP.textContent = e.target.value || '(sin cambio)';
         });
 
         this.toggleSeccionPermisos();
@@ -3100,7 +3417,11 @@ class TiendaApp {
         const nip       = document.getElementById('inputNIP').value;
 
         if (!nombre)               { this.uiManager.advertencia('Ingrese un nombre para el usuario'); return; }
-        if (!/^\d{4}$/.test(nip)) { this.uiManager.advertencia('El NIP debe tener exactamente 4 dígitos'); return; }
+        // Al editar, el NIP vacío significa "conservar el actual"
+        if ((!usuarioId || nip) && !/^\d{4}$/.test(nip)) {
+            this.uiManager.advertencia('El NIP debe tener exactamente 4 dígitos');
+            return;
+        }
 
         let permisos = [];
         if (rol === 'empleado') {
@@ -3112,7 +3433,7 @@ class TiendaApp {
             }
         }
 
-        const datos     = { nombre, rol, permisos, nip };
+        const datos     = { nombre, rol, permisos, ...(nip && { nip }) };
         const resultado = usuarioId
             ? await this.usuariosManager.actualizarUsuario(usuarioId, datos)
             : await this.usuariosManager.crearUsuario(datos);
@@ -3127,6 +3448,16 @@ class TiendaApp {
             this.cerrarModalUsuario();
             this.cargarListaUsuarios();
             this.uiManager.exito(usuarioId ? 'Usuario actualizado correctamente' : 'Usuario creado correctamente');
+            // Última vez que se ve este NIP: después solo existe su hash en el servidor
+            if (nip) {
+                await this.uiManager.dialogo({
+                    tipo:    'advertencia',
+                    titulo:  usuarioId ? 'NIP restablecido' : 'NIP del nuevo usuario',
+                    mensaje: `Entrega este NIP a ${nombre}. No se podrá consultar después.`,
+                    detalles: [{ etiqueta: 'NIP', valor: nip, destacado: true }],
+                    botones: [{ id: 'ok', texto: 'Ya lo anoté', variante: 'primary', predeterminado: true }]
+                });
+            }
         } else {
             this.uiManager.error(resultado.message);
         }
@@ -3182,7 +3513,7 @@ class TiendaApp {
                     </div>
                     <div class="permission-tags">${permisosHtml}</div>
                     <div class="user-card-nip">
-                        🔒 NIP: ${esc(usuario.nip || '????')}
+                        ${usuario.nipConfigurado ? '🔒 NIP configurado' : '⚠️ Sin NIP: edita el usuario para asignarle uno'}
                     </div>
                 </div>
             `;

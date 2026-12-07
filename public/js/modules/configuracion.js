@@ -24,6 +24,10 @@ export class ConfiguracionManager {
         // Meta de ventas diaria en memoria (se carga desde Firestore)
         this.metaVentasDiaria = 0;
 
+        // Vender aunque el sistema marque 0 existencias (K-02). Activo por
+        // defecto: el cajero no debe detener la fila por un dato desactualizado.
+        this.ventaSinExistencias = true;
+
         // Referencia al manager de auditoría (se inyecta desde app.js)
         this._auditoria = null;
 
@@ -239,6 +243,75 @@ export class ConfiguracionManager {
     }
 
     // =============================================
+    // AJUSTES DE VENTA (K-02): VENDER SIN EXISTENCIAS
+    // =============================================
+
+    /** ¿Se permite cobrar un producto sin existencias registradas? */
+    permitirVentaSinExistencias() {
+        return this.ventaSinExistencias;
+    }
+
+    async cargarAjustesVenta() {
+        const clave = `saiteck.ajustesVenta.${window.currentUser?.uid}`;
+        if (!window.currentUser) return this.ventaSinExistencias;
+        try {
+            const doc = await window.db
+                .collection('users')
+                .doc(window.currentUser.uid)
+                .collection('configuracion')
+                .doc('ventas')
+                .get();
+            // Sin documento = nunca se cambió = activo
+            this.ventaSinExistencias = doc.exists ? doc.data().permitirSinExistencias !== false : true;
+            try { localStorage.setItem(clave, JSON.stringify(this.ventaSinExistencias)); } catch (_) { /* no crítico */ }
+        } catch (error) {
+            console.error('Error al cargar ajustes de venta:', error);
+            // Sin lectura (p. ej. sin conexión): último valor conocido en este dispositivo
+            try {
+                const guardado = JSON.parse(localStorage.getItem(clave) || 'null');
+                this.ventaSinExistencias = guardado !== false;
+            } catch (_) { this.ventaSinExistencias = true; }
+        }
+        this.actualizarInputsAjustesVenta();
+        return this.ventaSinExistencias;
+    }
+
+    async guardarPermitirVentaSinExistencias(permitir) {
+        if (!window.currentUser) return false;
+        const rol = window.appInstance?.usuariosManager?.obtenerUsuarioActual?.()?.rol;
+        if (rol && rol !== 'administrador') return false;
+
+        const valor = permitir === true;
+        try {
+            await window.db
+                .collection('users')
+                .doc(window.currentUser.uid)
+                .collection('configuracion')
+                .doc('ventas')
+                .set({
+                    permitirSinExistencias: valor,
+                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                }, { merge: true });
+
+            this.ventaSinExistencias = valor;
+            try { localStorage.setItem(`saiteck.ajustesVenta.${window.currentUser.uid}`, JSON.stringify(valor)); } catch (_) { /* no crítico */ }
+
+            this._auditoria?.registrar('CONFIG_VENTA_SIN_EXISTENCIAS', {
+                accion: valor ? 'Se permite vender sin existencias' : 'Se bloquea vender sin existencias'
+            });
+            return true;
+        } catch (error) {
+            console.error('Error al guardar ajuste de venta sin existencias:', error);
+            return false;
+        }
+    }
+
+    actualizarInputsAjustesVenta() {
+        const casilla = document.getElementById('chkPermitirSinExistencias');
+        if (casilla) casilla.checked = this.ventaSinExistencias;
+    }
+
+    // =============================================
     // INICIALIZACIÓN DE LA UI DE CONFIGURACIÓN
     // =============================================
 
@@ -359,6 +432,23 @@ export class ConfiguracionManager {
                 } else {
                     dialogos.error('Error al guardar la meta.');
                 }
+            });
+        }
+
+        // ── Vender sin existencias (K-02) ──
+        const casillaSinExistencias = document.getElementById('chkPermitirSinExistencias');
+        if (casillaSinExistencias) {
+            casillaSinExistencias.addEventListener('change', async () => {
+                const deseado = casillaSinExistencias.checked;
+                const ok = await this.guardarPermitirVentaSinExistencias(deseado);
+                if (!ok) {
+                    casillaSinExistencias.checked = this.ventaSinExistencias; // se deshace en pantalla
+                    dialogos.error('No se pudo guardar el ajuste. Solo un administrador con conexión puede cambiarlo.');
+                    return;
+                }
+                dialogos.exito(deseado
+                    ? 'Ahora se puede vender un producto aunque el sistema marque 0 existencias. Quedará "por conciliar" en el tablero.'
+                    : 'Ahora no se podrá vender más de lo que marca el inventario.');
             });
         }
 
