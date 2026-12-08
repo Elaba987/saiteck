@@ -1,21 +1,41 @@
 // dashboard.js - Panel de control con alertas de stock y próximas visitas
 
-import { escaparHTML, costoVenta, stockFaltante, stockVisible } from './util.js';
+import { escaparHTML, costoVenta, stockFaltante, redondearMoneda } from './util.js';
+import { calcularPorPedir } from './reposicion.js';
 
 export class DashboardManager {
     constructor(productosManager, proveedoresManager, ventasManager) {
         this.productosManager   = productosManager;
         this.proveedoresManager = proveedoresManager;
         this.ventasManager      = ventasManager;
+        // Opcional (N-05): origen de los gastos del día. Debe ofrecer obtenerTotalDelDia().
+        // Sin él, el panel muestra solo la utilidad bruta.
+        this.gastosManager      = null;
+    }
+
+    setGastosManager(mgr) { this.gastosManager = mgr; }
+
+    /** Lista «Por pedir» (F-02), agrupada por proveedor */
+    obtenerPorPedir() {
+        return calcularPorPedir({
+            productos:   this.productosManager.productos,
+            ventas:      this.ventasManager.obtenerTodas(),
+            proveedores: this.proveedoresManager.obtenerTodos()
+        });
     }
 
     // ─── ESTADÍSTICAS RÁPIDAS ────────────────────────────────────────────
     obtenerEstadisticas() {
+        const utilidadBruta = this.calcularUtilidadBruta();
+        const gastosHoy = this.gastosManager?.obtenerTotalDelDia
+            ? redondearMoneda(Number(this.gastosManager.obtenerTotalDelDia()) || 0) : null;
         return {
             ventasHoy:          this.calcularVentasHoy(),
-            gananciaNeta:       this.calcularGananciaNeta(),
+            utilidadBruta,
+            gastosHoy,
+            utilidadEstimada:   gastosHoy === null ? null : redondearMoneda(utilidadBruta - gastosHoy),
             proveedoresHoy:     this.proveedoresManager.obtenerProveedoresHoy().length,
-            productosBajoStock: this.productosManager.obtenerBajoStock(5).length,
+            productosPorPedir:  this.obtenerPorPedir().total,
             productosPorConciliar: this.productosManager.obtenerPorConciliar().length
         };
     }
@@ -26,13 +46,14 @@ export class DashboardManager {
         return ventasHoy.reduce((sum, v) => sum + v.total, 0);
     }
 
-    calcularGananciaNeta() {
+    /** Ventas − costo de lo vendido (el margen bruto). No descuenta gastos. */
+    calcularUtilidadBruta() {
         const hoy       = new Date();
         const ventasHoy = this.ventasManager.obtenerVentasPorFecha(hoy);
         const ingresos  = ventasHoy.reduce((sum, v) => sum + v.total, 0);
         // Las devoluciones recuperan su costo (costoVenta trae el signo)
         const costos    = ventasHoy.reduce((sum, v) => sum + costoVenta(v), 0);
-        return ingresos - costos;
+        return redondearMoneda(ingresos - costos);
     }
 
     // ─── RENDER PRINCIPAL ────────────────────────────────────────────────
@@ -45,17 +66,14 @@ export class DashboardManager {
                 <h4>Ventas Hoy</h4>
                 <div class="stat-value">$${stats.ventasHoy.toFixed(2)}</div>
             </div>
-            <div class="stat-card is-success">
-                <h4>Ganancia Neta Hoy</h4>
-                <div class="stat-value">$${stats.gananciaNeta.toFixed(2)}</div>
-            </div>
+            ${this._tarjetaUtilidad(stats)}
             <div class="stat-card is-clickable" data-section="proveedores">
                 <h4>Proveedores Hoy</h4>
                 <div class="stat-value">${stats.proveedoresHoy}</div>
             </div>
             <div class="stat-card is-clickable" data-section="productos">
-                <h4>Bajo Stock</h4>
-                <div class="stat-value">${stats.productosBajoStock}</div>
+                <h4>Por pedir</h4>
+                <div class="stat-value">${stats.productosPorPedir}</div>
             </div>
         `;
 
@@ -63,6 +81,32 @@ export class DashboardManager {
         this._renderizarBotonInventario();
         this.renderizarAlertasStock();
         this.renderizarProximasVisitas();
+    }
+
+    // ─── UTILIDAD DEL DÍA (F-01) ─────────────────────────────────────────
+    // Con gastos registrados la cifra principal es la utilidad ESTIMADA
+    // (utilidad bruta − gastos) y el detalle queda plegado. Sin gastos solo se
+    // puede afirmar la utilidad BRUTA, y así se llama.
+    _tarjetaUtilidad(stats) {
+        const dinero = n => `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`;
+        if (stats.utilidadEstimada === null) {
+            return `
+            <div class="stat-card is-success">
+                <h4>Utilidad bruta hoy</h4>
+                <div class="stat-value">${dinero(stats.utilidadBruta)}</div>
+                <small class="text-muted">Ventas − costo de lo vendido</small>
+            </div>`;
+        }
+        return `
+            <div class="stat-card ${stats.utilidadEstimada >= 0 ? 'is-success' : 'is-danger'}">
+                <h4>Utilidad estimada del día</h4>
+                <div class="stat-value">${dinero(stats.utilidadEstimada)}</div>
+                <details class="stat-detalle">
+                    <summary>Ver detalle</summary>
+                    <div>Utilidad bruta: ${dinero(stats.utilidadBruta)}</div>
+                    <div>Gastos del día: −${dinero(stats.gastosHoy)}</div>
+                </details>
+            </div>`;
     }
 
     // ─── BARRA DE PROGRESO DE META ───────────────────────────────────────
@@ -148,7 +192,7 @@ export class DashboardManager {
             });
     }
 
-    // ─── ALERTAS DE STOCK BAJO ───────────────────────────────────────────
+    // ─── POR PEDIR (F-02) ────────────────────────────────────────────────
     renderizarAlertasStock() {
         const contenedor = document.getElementById('alertasStock');
         if (!contenedor) return;
@@ -156,20 +200,19 @@ export class DashboardManager {
         // Vendidos sin existencias registradas (stock negativo): primero, aparte
         const porConciliar = this.productosManager.obtenerPorConciliar()
             .sort((a, b) => parseFloat(a.stock) - parseFloat(b.stock));
-        const bajStock = this.productosManager.obtenerBajoStock(5)
-            .filter(p => !(parseFloat(p.stock) < 0))
-            .sort((a, b) => parseFloat(a.stock) - parseFloat(b.stock));
+        const { grupos, total } = this.obtenerPorPedir();
 
-        if (porConciliar.length === 0 && bajStock.length === 0) {
+        if (porConciliar.length === 0 && total === 0) {
             contenedor.innerHTML = `
                 <div class="empty-state empty-state-success">
                     <span class="empty-state-icon">✅</span>
-                    <p>Sin alertas — todo el inventario está en buen nivel</p>
+                    <p>Nada por pedir — el inventario está en buen nivel</p>
                 </div>`;
             return;
         }
 
         const unidad = p => (p.esGranel ? 'kg' : 'unidades');
+        const num = (n, granel) => granel ? Number(n).toFixed(1).replace(/\.0$/, '') : String(n);
 
         const htmlConciliar = porConciliar.length === 0 ? '' : `
             <div class="list-item">
@@ -186,32 +229,50 @@ export class DashboardManager {
                     <strong class="text-danger">Faltaron ${escaparHTML(stockFaltante(p))} ${unidad(p)}</strong>
                 </div>`).join('')}`;
 
-        const htmlBajo = bajStock.map(p => {
-            const stockText = p.esGranel
-                ? `${parseFloat(p.stock).toFixed(3)} kg`
-                : `${escaparHTML(p.stock)} unidades`;
-            const urgente   = p.esGranel ? parseFloat(p.stock) < 0.2 : parseInt(p.stock) <= 1;
-            const nivel     = urgente ? 'is-danger' : 'is-warning';
-            const icono     = urgente ? '🔴' : '🟡';
-            const granelTag = p.esGranel
-                ? '<span class="badge badge-primary">⚖ Granel</span>'
+        const puedePedir = window.appInstance?.usuariosManager?.tienePermiso('pedidos_gestionar') || false;
+        const htmlPedir = grupos.map(g => {
+            const nombre = g.proveedor ? escaparHTML(g.proveedor.nombre) : 'Sin proveedor asignado';
+            let visita = '';
+            if (g.proveedor) {
+                visita = g.diasHastaVisita === null ? 'sin visita programada'
+                    : g.diasHastaVisita === 0 ? 'visita HOY'
+                    : g.diasHastaVisita === 1 ? 'visita mañana' : `visita en ${g.diasHastaVisita} días`;
+            }
+            const boton = (g.proveedor && puedePedir)
+                ? `<button type="button" class="btn btn-success btn-xs" data-pedir-proveedor="${escaparHTML(g.proveedor.id)}">🛒 Crear pedido</button>`
                 : '';
-
-            return `
+            const filas = g.items.map(it => {
+                const p = it.producto;
+                const nivel = it.agotado ? 'is-danger' : 'is-warning';
+                const origen = it.minimoAutomatico ? 'mínimo calculado' : 'mínimo fijado';
+                return `
                 <div class="list-item list-item-row ${nivel}">
                     <div class="list-item-main">
-                        <span>${icono}</span>
-                        <strong>${escaparHTML(p.nombre)}</strong>${granelTag}
-                        <small class="text-muted">clave: ${escaparHTML(p.clave)}</small>
+                        <span>${it.agotado ? '🔴' : '🟡'}</span>
+                        <strong>${escaparHTML(p.nombre)}</strong>${p.esGranel ? '<span class="badge badge-primary">⚖ Granel</span>' : ''}
+                        <small class="text-muted">clave: ${escaparHTML(p.clave)} · ${origen}: ${num(it.minimo, p.esGranel)}</small>
                     </div>
-                    <strong class="${urgente ? 'text-danger' : 'text-warning'}">${stockText}</strong>
+                    <div class="list-item-side">
+                        <strong class="${it.agotado ? 'text-danger' : 'text-warning'}">Hay ${num(it.stock, p.esGranel)} ${unidad(p)}</strong>
+                        <small class="text-muted">Pedir ~${num(it.sugerido, p.esGranel)}</small>
+                    </div>
                 </div>`;
+            }).join('');
+            return `
+                <div class="list-item list-item-row">
+                    <div class="list-item-main">
+                        <strong>🛒 ${nombre}</strong> <small class="text-muted">(${g.items.length})${visita ? ' · ' + visita : ''}</small>
+                    </div>
+                    ${boton}
+                </div>${filas}`;
         }).join('');
 
-        contenedor.innerHTML = htmlConciliar + htmlBajo;
+        contenedor.innerHTML = htmlConciliar + htmlPedir;
 
-        // Tocar un producto por conciliar abre su edición para corregir el stock
         contenedor.onclick = (e) => {
+            const pedir = e.target.closest('[data-pedir-proveedor]');
+            if (pedir) { window.appInstance?.crearPedidoDesdePorPedir?.(pedir.dataset.pedirProveedor); return; }
+            // Tocar un producto por conciliar abre su edición para corregir el stock
             const fila = e.target.closest('[data-conciliar-id]');
             if (fila) window.appInstance?.conciliarProducto?.(fila.dataset.conciliarId);
         };

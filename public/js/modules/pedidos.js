@@ -2,11 +2,14 @@
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { filtrarPorPeriodo, tituloPeriodo } from './fechasUtil.js';
-import { descargarArchivoTexto } from './descargas.js';
+import { descargarArchivoTexto, descargarCSV } from './descargas.js';
 import {
     leerNumero, leerClave, redondearMoneda, redondearCantidad, cantidadValida,
-    errorNegocio, resultadoError, sinDuplicar
+    errorNegocio, resultadoError, sinDuplicar, exigirAutorizacion, aCSV
 } from './util.js';
+
+/** Qué hacer con el costo del producto al recibir un pedido (F-05) */
+export const MODOS_COSTO = ['no', 'ultimo', 'promedio'];
 
 export class PedidosManager {
     constructor() {
@@ -292,20 +295,21 @@ export class PedidosManager {
     // ═══════════════════════════════════════════════════════════════
     // RECEPCIÓN DE PEDIDO (checklist)
     //
-    // IMPORTANTE — lógica de precios corregida:
+    // Lógica de precios:
     // El precio de compra que se ajusta al recibir (porque llegó distinto
-    // a como se pidió) queda registrado ÚNICAMENTE dentro de este pedido
-    // (itemsFinales[].precioCompra). Ese valor es el que usan el
-    // Historial de Compras y el Reporte de Compras/Salidas para ESTE
-    // pedido en particular. NO se modifica el precioCompra del producto
-    // maestro en Productos — así el costo de venta (ganancia) de todo lo
-    // demás en el sistema no se ve afectado por un ajuste puntual de una
-    // sola recepción.
+    // a como se pidió) queda SIEMPRE registrado dentro de este pedido
+    // (itemsFinales[].precioCompra): el Historial y el Reporte de Compras
+    // usan ese valor para ESTE pedido.
     //
-    // Solo se toca Productos para UNA cosa: sumar la cantidad recibida al
-    // stock. El cierre del pedido y la suma de stock se guardan en UNA sola
-    // transacción: o se aplican los dos o ninguno, y un pedido no puede
-    // recibirse dos veces (ni desde dos dispositivos).
+    // El costo del producto en Productos (el que usa la ganancia de las
+    // ventas futuras) NO cambia solo. Al recibir se pregunta (F-05) y hay
+    // tres respuestas: no actualizar, usar el ÚLTIMO costo, o PROMEDIAR
+    // el costo con lo que ya había en existencia. Las ventas ya hechas
+    // conservan el costo que tenían (se congela en cada venta).
+    //
+    // El cierre del pedido, la suma de stock y el cambio de costo se guardan
+    // en UNA sola transacción: o se aplican todos o ninguno, y un pedido no
+    // puede recibirse dos veces (ni desde dos dispositivos).
     // ═══════════════════════════════════════════════════════════════
 
     /**
@@ -342,7 +346,44 @@ export class PedidosManager {
      *        [{ productoId?, productoClave, productoNombre, cantidad, precioCompra, recibido }]
      *        Si es null, se asume que TODO el pedido llegó tal cual fue creado.
      */
-    async completarPedido(pedidoId, itemsRecibidos = null) {
+    /**
+     * Productos cuyo precio de compra recibido difiere del costo que tienen en
+     * Productos. La app lo usa para preguntar si se actualiza el costo.
+     * @param {string} pedidoId
+     * @param {Array|null} filas  checklist de recepción (null = todo recibido tal cual)
+     * @returns {Array<{productoId, nombre, costoActual, precioRecibido}>}
+     */
+    obtenerDiferenciasCosto(pedidoId, filas = null) {
+        const pedido = this.obtenerPorId(pedidoId);
+        if (!pedido || !this._productosManager) return [];
+        const base = filas || (pedido.items || []).map(i => ({ ...i, recibido: true }));
+        const vistos = new Set();
+        const diferencias = [];
+        for (const fila of base) {
+            if (!fila.recibido) continue;
+            const producto = this._productosManager.obtenerPorReferencia(
+                { productoId: fila.productoId, productoClave: fila.productoClave });
+            const precio = leerNumero(fila.precioCompra);
+            if (!producto || !(precio >= 0) || vistos.has(producto.id)) continue;
+            const costoActual = Number(producto.precioCompra) || 0;
+            if (Math.abs(precio - costoActual) >= 0.005) {
+                vistos.add(producto.id);
+                diferencias.push({
+                    productoId: producto.id, nombre: producto.nombre,
+                    esGranel: Boolean(producto.esGranel),
+                    costoActual: redondearMoneda(costoActual), precioRecibido: redondearMoneda(precio)
+                });
+            }
+        }
+        return diferencias;
+    }
+
+    /**
+     * @param {string} pedidoId
+     * @param {Array|null} itemsRecibidos  checklist (null = todo recibido tal cual)
+     * @param {{actualizarCosto?: 'no'|'ultimo'|'promedio'}} [opciones]
+     */
+    async completarPedido(pedidoId, itemsRecibidos = null, { actualizarCosto = 'no' } = {}) {
         const pedido = this.obtenerPorId(pedidoId);
         if (!pedido) {
             return { success: false, message: 'Pedido no encontrado' };
@@ -350,19 +391,29 @@ export class PedidosManager {
         if (pedido.completado) {
             return { success: false, message: 'Este pedido ya está completado' };
         }
+        if (!MODOS_COSTO.includes(actualizarCosto)) {
+            return { success: false, message: 'Opción de costo no válida' };
+        }
+
+        // Cambiar el costo de un producto es cambiar un precio: exige el NIP
+        if (actualizarCosto !== 'no' && this.obtenerDiferenciasCosto(pedidoId, itemsRecibidos).length > 0) {
+            const denegado = await exigirAutorizacion('editarProductos', 'actualizar costos');
+            if (denegado) return denegado;
+        }
 
         return sinDuplicar(this._enCurso, `pedido:${pedidoId}`, async () => {
             try {
                 const ref = StorageManager.getDocRef(STORAGE_KEYS.PEDIDOS, pedidoId);
                 const resultado = await StorageManager.runTransaction(
-                    tx => this._recibirEnTransaccion(tx, ref, itemsRecibidos));
+                    tx => this._recibirEnTransaccion(tx, ref, itemsRecibidos, actualizarCosto));
 
-                const { actual, cierre, productosNoActualizados } = resultado;
+                const { actual, cierre, productosNoActualizados, costosActualizados } = resultado;
 
                 return {
                     success: true,
                     pedido: { ...actual, ...cierre, id: pedidoId },
-                    productosNoActualizados
+                    productosNoActualizados,
+                    costosActualizados
                 };
             } catch (error) {
                 return resultadoError(error, 'Error al completar pedido. No se modificó el pedido ni el stock');
@@ -370,7 +421,7 @@ export class PedidosManager {
         });
     }
 
-    async _recibirEnTransaccion(tx, ref, itemsRecibidos) {
+    async _recibirEnTransaccion(tx, ref, itemsRecibidos, modoCosto = 'no') {
         const snap = await tx.get(ref);
         if (!snap.exists) throw errorNegocio('El pedido ya no existe');
         const actual = snap.data();
@@ -396,6 +447,7 @@ export class PedidosManager {
 
         // ── 2) Validaciones y cálculo ──
         const incrementos = new Map();
+        const importes    = new Map();   // id → { cantidad, importe } recibido en este pedido
         const productosNoActualizados = [];
         let hayDiferencias = recibidos.length < originales.length;
 
@@ -415,6 +467,10 @@ export class PedidosManager {
 
             if (producto) {
                 incrementos.set(productoId, (incrementos.get(productoId) || 0) + cantidad);
+                const acum = importes.get(productoId) || { cantidad: 0, importe: 0 };
+                acum.cantidad += cantidad;
+                acum.importe  += cantidad * precio;
+                importes.set(productoId, acum);
             } else {
                 productosNoActualizados.push(nombre);
             }
@@ -431,12 +487,35 @@ export class PedidosManager {
         });
 
         // ── 3) Escrituras ──
+        const costosActualizados = [];
         for (const [productoId, incremento] of incrementos) {
-            const stock = Number(productos.get(productoId).stock) || 0;
-            tx.update(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId), {
+            const datos = productos.get(productoId);
+            const stock = Number(datos.stock) || 0;
+            const cambio = {
                 stock:     redondearCantidad(stock + incremento),
                 updatedAt: StorageManager.marcaServidor()
-            });
+            };
+
+            if (modoCosto !== 'no') {
+                const { cantidad, importe } = importes.get(productoId);
+                const costoAntes = Number(datos.precioCompra) || 0;
+                // Promedio ponderado con lo que había en existencia (un stock negativo no pesa)
+                const existencia = Math.max(0, stock);
+                const costoNuevo = redondearMoneda(modoCosto === 'ultimo'
+                    ? importe / cantidad
+                    : (existencia * costoAntes + importe) / (existencia + cantidad));
+                if (Math.abs(costoNuevo - costoAntes) >= 0.005) {
+                    cambio.precioCompra = costoNuevo;
+                    costosActualizados.push({ nombre: datos.nombre, antes: redondearMoneda(costoAntes), despues: costoNuevo });
+                    this._auditoria?.registrarEn(tx, 'PRODUCTO_EDITAR_PRECIO', {
+                        clave: datos.clave, nombre: datos.nombre,
+                        origen: `Recepción de pedido (${modoCosto === 'ultimo' ? 'último costo' : 'costo promedio'})`,
+                        precioCompraAntes:   `$${costoAntes.toFixed(2)}`,
+                        precioCompraDespues: `$${costoNuevo.toFixed(2)}`
+                    });
+                }
+            }
+            tx.update(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId), cambio);
         }
 
         const cierre = {
@@ -447,7 +526,8 @@ export class PedidosManager {
             // Lo que se pidió se conserva junto a lo que realmente llegó
             itemsOriginales: originales,
             totalOriginal:   actual.total ?? this.calcularTotal(originales),
-            stockNoAplicado: productosNoActualizados
+            stockNoAplicado: productosNoActualizados,
+            costosActualizados
         };
         tx.update(ref, { ...cierre, updatedAt: StorageManager.marcaServidor() });
 
@@ -461,10 +541,11 @@ export class PedidosManager {
             recepcionParcial:   hayDiferencias ? 'Sí' : 'No',
             stockSumado:        stockSumado || '-',
             sinActualizarStock: productosNoActualizados.join(', ') || '-',
+            costosActualizados: costosActualizados.map(c => `${c.nombre} $${c.antes.toFixed(2)}→$${c.despues.toFixed(2)}`).join(', ') || '-',
             total:              `$${cierre.total.toFixed(2)}`
         });
 
-        return { actual, cierre, productosNoActualizados, esParcial: hayDiferencias };
+        return { actual, cierre, productosNoActualizados, costosActualizados, esParcial: hayDiferencias };
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -565,15 +646,42 @@ TOTAL GASTADO: $${reporte.totalCompras.toFixed(2)}
 `;
     }
 
-    descargarReporteCompras(reporte) {
-        const contenido     = this.generarTextoReporteCompras(reporte);
-        const fecha         = new Date();
-        const nombreArchivo = `REPORTE_COMPRAS_${fecha.getDate()}-${fecha.getMonth()+1}-${fecha.getFullYear()}.txt`;
+    /** Una fila por producto de cada pedido recibido (F-04) */
+    generarCSVCompras(reporte) {
+        const encabezados = ['Fecha', 'Hora', 'Proveedor', 'Clave', 'Producto', 'Cantidad',
+            'Costo unitario', 'Importe'];
+        const filas = [];
+        const ordenados = [...reporte.pedidos].sort((a, b) =>
+            new Date(a.fechaCompletado || a.fechaCreacion) - new Date(b.fechaCompletado || b.fechaCreacion));
+        for (const pedido of ordenados) {
+            const f = new Date(pedido.fechaCompletado || pedido.fechaCreacion);
+            const fecha = `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+            const hora  = `${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}`;
+            for (const item of pedido.items || []) {
+                filas.push([
+                    fecha, hora, pedido.proveedorNombre, String(item.productoClave ?? ''), item.productoNombre,
+                    Number(item.cantidad) || 0, Number(item.precioCompra) || 0, Number(item.subtotal) || 0
+                ]);
+            }
+        }
+        return aCSV(encabezados, filas);
+    }
 
-        descargarArchivoTexto(contenido, nombreArchivo);
+    /** @param {'txt'|'csv'} [formato] */
+    descargarReporteCompras(reporte, formato = 'txt') {
+        const fecha  = new Date();
+        const csv    = formato === 'csv';
+        if (csv) {
+            const aaaammdd = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+            descargarCSV(this.generarCSVCompras(reporte), `COMPRAS_${aaaammdd}.csv`);
+        } else {
+            const nombreArchivo = `REPORTE_COMPRAS_${fecha.getDate()}-${fecha.getMonth()+1}-${fecha.getFullYear()}.txt`;
+            descargarArchivoTexto(this.generarTextoReporteCompras(reporte), nombreArchivo);
+        }
 
         this._auditoria?.registrar('PEDIDO_REPORTE_EXPORTADO', {
             titulo:  reporte.titulo,
+            formato: csv ? 'CSV' : 'TXT',
             pedidos: reporte.cantidadPedidos,
             total:   `$${reporte.totalCompras.toFixed(2)}`
         });

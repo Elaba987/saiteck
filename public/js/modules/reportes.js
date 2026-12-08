@@ -1,7 +1,8 @@
 // reportes.js - Módulo optimizado para generación de reportes
 
 import { filtrarPorPeriodo, tituloPeriodo } from './fechasUtil.js';
-import { fechaLocalDesdeISO, redondearMoneda, redondearCantidad, esDevolucion, signoVenta, costoVenta } from './util.js';
+import { descargarCSV } from './descargas.js';
+import { fechaLocalDesdeISO, redondearMoneda, redondearCantidad, esDevolucion, signoVenta, costoVenta, costoItems, aCSV } from './util.js';
 
 export class ReportesManager {
     constructor(ventasManager, pedidosManager = null) {
@@ -10,6 +11,7 @@ export class ReportesManager {
     }
 
     setPedidosManager(mgr) { this.pedidosManager = mgr; }
+    setAuditoriaManager(mgr) { this._auditoria = mgr; }
 
     generarReporte(tipo, parametros = {}) {
         const generadores = {
@@ -223,8 +225,8 @@ export class ReportesManager {
     // total que YA estaba neto de cambio (`venta.total`), descontándolo
     // dos veces y dando un Neto artificialmente bajo.
     //
-    // ── GANANCIA NETA vs FLUJO NETO — NO SON LO MISMO ────────────────
-    // Ganancia Neta (margen contable) = Ingresos por ventas − Costo de
+    // ── UTILIDAD BRUTA vs FLUJO NETO — NO SON LO MISMO ───────────────
+    // Utilidad bruta (margen contable) = Ingresos por ventas − Costo de
     // la mercancía VENDIDA (precio de compra congelado al momento de
     // cada venta). Es una medida de rentabilidad, sin importar cuándo se
     // pagó esa mercancía al proveedor.
@@ -259,10 +261,10 @@ export class ReportesManager {
         const salidasProveedor = compras.reduce((sum, p) => sum + p.total, 0);
         const salidas = redondearMoneda(salidasCambio + salidasProveedor);
 
-        // Para contexto: ganancia neta (margen contable) del mismo periodo.
+        // Para contexto: utilidad bruta (ventas − costo de lo vendido) del mismo periodo.
         const totalVentas  = this.calcularTotal(ventas);
         const costoVentas   = this.calcularCostos(ventas);
-        const gananciaNeta  = redondearMoneda(totalVentas - costoVentas);
+        const utilidadBruta = redondearMoneda(totalVentas - costoVentas);
 
         return {
             titulo:  `Entradas y Salidas — ${tituloPeriodo(tipo, parametros)}`,
@@ -272,12 +274,59 @@ export class ReportesManager {
             salidas,
             neto: redondearMoneda(entradas - salidas),
             totalVentas,
-            gananciaNeta,
+            utilidadBruta,
             cantidadVentas:       ventas.filter(v => !esDevolucion(v)).length,
             cantidadDevoluciones: ventas.filter(esDevolucion).length,
             cantidadCompras: compras.length,
             ventas,
             compras
         };
+    }
+
+    // ─── EXPORTAR VENTAS A CSV (F-04) ───────────────────────────────────
+    // Una fila por renglón de cada ticket. Las devoluciones salen con importes
+    // NEGATIVOS, así que sumar la columna da el neto del periodo.
+
+    generarCSVVentas(reporte) {
+        const encabezados = ['Fecha', 'Hora', 'Ticket', 'Tipo', 'Método de pago', 'Atendió', 'Clave',
+            'Producto', 'Cantidad (pzas o kg)', 'Precio unitario', 'Importe', 'Costo'];
+        const filas = [];
+        const ordenadas = [...(reporte.ventas || [])].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+        for (const venta of ordenadas) {
+            const f = new Date(venta.fecha);
+            const signo = signoVenta(venta);
+            const ticket = this.ventasManager?.obtenerNumeroTicket?.(venta) ?? '';
+            const base = [
+                `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`,
+                `${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}`,
+                ticket,
+                esDevolucion(venta) ? 'Devolución' : 'Venta',
+                venta.metodoPago === 'tarjeta' ? 'Tarjeta' : 'Efectivo',
+                venta.usuario?.nombre || 'Sistema'
+            ];
+            for (const item of venta.items || []) {
+                const cantidad = item.esGranel ? (Number(item.gramos) || 0) / 1000 : Number(item.cantidad) || 0;
+                filas.push([
+                    ...base,
+                    String(item.producto?.clave ?? ''), item.producto?.nombre ?? '',
+                    signo * redondearCantidad(cantidad),
+                    Number(item.producto?.precioVenta) || 0,
+                    signo * redondearMoneda(Number(item.subtotal) || 0),
+                    signo * redondearMoneda(costoItems([item]))
+                ]);
+            }
+        }
+        return aCSV(encabezados, filas);
+    }
+
+    descargarCSVVentas(reporte) {
+        const f = new Date();
+        const nombre = `VENTAS_${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}.csv`;
+        descargarCSV(this.generarCSVVentas(reporte), nombre);
+        this._auditoria?.registrar('REPORTE_VENTAS_EXPORTADO', {
+            titulo: reporte.titulo, formato: 'CSV',
+            tickets: (reporte.ventas || []).length,
+            total: `$${(Number(reporte.totalVentas) || 0).toFixed(2)}`
+        });
     }
 }

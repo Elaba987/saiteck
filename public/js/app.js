@@ -454,6 +454,7 @@ class TiendaApp {
             this.proveedoresManager.setAuditoriaManager(this.auditoriaManager);
             this.terminalesManager.setAuditoriaManager(this.auditoriaManager);
             this.pedidosManager.setAuditoriaManager(this.auditoriaManager);
+            this.reportesManager.setAuditoriaManager(this.auditoriaManager);
             this.pedidosManager.setProductosManager(this.productosManager);
 
             // ── Limpieza de la sesión de perfil anterior ──
@@ -942,6 +943,7 @@ class TiendaApp {
         document.getElementById('buscarProducto').addEventListener('input', () => this.actualizarVistaProductos());
         document.getElementById('ordenarStock').addEventListener('change',  () => this.actualizarVistaProductos());
         document.getElementById('btnDescargarAlmacen').addEventListener('click', () => this.productosManager.descargarArchivoAlmacen());
+        document.getElementById('btnDescargarAlmacenCSV')?.addEventListener('click', () => this.productosManager.descargarInventarioCSV());
 
         document.getElementById('tablaProductos').addEventListener('click', (e) => {
             const btn = e.target.closest('button');
@@ -968,11 +970,15 @@ class TiendaApp {
             grupoKilos?.classList.remove('hidden');
             grupoKilosPV?.classList.remove('hidden');
             if (labelStock)   labelStock.textContent   = 'Kilos disponibles (opcional)';
+            const labelMin = document.getElementById('labelStockMinimo');
+            if (labelMin) labelMin.textContent = 'Mínimo en kg (opcional)';
             if (labelPrecioV) labelPrecioV.textContent = 'Precio por kilo (Venta) *';
         } else {
             grupoKilos?.classList.add('hidden');
             grupoKilosPV?.classList.add('hidden');
             if (labelStock)   labelStock.textContent   = 'Stock (opcional)';
+            const labelMin = document.getElementById('labelStockMinimo');
+            if (labelMin) labelMin.textContent = 'Mínimo (opcional)';
             if (labelPrecioV) labelPrecioV.textContent = 'Precio de Venta *';
         }
     }
@@ -1002,6 +1008,7 @@ class TiendaApp {
             precioCompra: document.getElementById('precioCompra').value,
             precioVenta:  document.getElementById('precioVenta').value,
             stock:        document.getElementById('stock').value,
+            stockMinimo:  document.getElementById('stockMinimo')?.value ?? '',
             esGranel
         };
         const resultado = await this.productosManager.agregar(producto);
@@ -1037,6 +1044,7 @@ class TiendaApp {
         document.getElementById('editPrecioCompra').value = producto.precioCompra;
         document.getElementById('editPrecioVenta').value  = producto.precioVenta;
         document.getElementById('editStock').value        = producto.stock;
+        document.getElementById('editStockMinimo').value  = producto.stockMinimo ?? '';
         const chkEditGranel = document.getElementById('editEsGranel');
         if (chkEditGranel) {
             chkEditGranel.checked = producto.esGranel || false;
@@ -1054,6 +1062,7 @@ class TiendaApp {
             precioCompra: document.getElementById('editPrecioCompra').value,
             precioVenta:  document.getElementById('editPrecioVenta').value,
             stock:        document.getElementById('editStock').value,
+            stockMinimo:  document.getElementById('editStockMinimo').value,
             esGranel
         };
         const original  = this._productoEnEdicion?.id === productoId ? this._productoEnEdicion : null;
@@ -1086,7 +1095,10 @@ class TiendaApp {
         let productos  = this.productosManager.buscar(busqueda);
         productos      = ordenar ? this.productosManager.ordenar(ordenar, productos) : productos;
         const tbody    = document.querySelector('#tablaProductos tbody');
-        this.uiManager.renderizarTablaProductos(productos, tbody);
+        // Productos bajo su mínimo (fijado o calculado con las ventas): se marcan en la tabla
+        const idsPorPedir = new Set(this.dashboardManager.obtenerPorPedir()
+            .grupos.flatMap(g => g.items.map(it => it.producto.id)));
+        this.uiManager.renderizarTablaProductos(productos, tbody, idsPorPedir);
     }
 
     // ============================================================
@@ -3029,6 +3041,38 @@ class TiendaApp {
         }
     }
 
+    /** «Crear pedido» desde la lista Por pedir del panel: cantidades sugeridas por producto */
+    async crearPedidoDesdePorPedir(proveedorId) {
+        if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
+            this.uiManager.advertencia('No tienes permiso para crear pedidos');
+            return;
+        }
+        const proveedor = this.proveedoresManager.obtenerPorId(proveedorId);
+        const grupo = this.dashboardManager.obtenerPorPedir().grupos.find(g => g.proveedor?.id === proveedorId);
+        if (!proveedor || !grupo) { this.uiManager.info('Ya no hay productos por pedir a este proveedor'); return; }
+
+        const itemsCatalogo = grupo.items.map(it => ({
+            productoId:     it.producto.id,
+            productoClave:  it.producto.clave,
+            productoNombre: it.producto.nombre,
+            precioCompra:   it.producto.precioCompra,
+            cantidad:       it.sugerido
+        }));
+        if (!await this.uiManager.confirmar(
+            `¿Crear un pedido a "${proveedor.nombre}" con ${itemsCatalogo.length} producto(s) por pedir? Podrás ajustar las cantidades antes de enviarlo.`,
+            { titulo: 'Crear pedido', textoAceptar: 'Crear pedido' }
+        )) return;
+
+        const resultado = await this.pedidosManager.crearPedidoDesdeCatalogo(proveedor, itemsCatalogo);
+        if (resultado.enProceso) return;
+        if (resultado.success) {
+            this.uiManager.exito('Pedido creado con las cantidades sugeridas. Revísalo en Proveedores → Pedidos.');
+            this.actualizarVistaPedidos();
+        } else {
+            this.uiManager.error(resultado.message);
+        }
+    }
+
     // ============================================================
     // RECEPCIÓN DE PEDIDO (checklist con cantidad y precio reales)
     // ============================================================
@@ -3062,6 +3106,39 @@ class TiendaApp {
         this.abrirModal('modalRecepcionPedido');
     }
 
+    /**
+     * F-05: si lo recibido llegó a un precio distinto del costo del producto,
+     * pregunta qué hacer. Devuelve 'no' | 'ultimo' | 'promedio'.
+     */
+    async _preguntarActualizarCosto(pedidoId, itemsRecibidos) {
+        if (!this.usuariosManager.tienePermiso('productos_editar')) return 'no';
+        const diferencias = this.pedidosManager.obtenerDiferenciasCosto(pedidoId, itemsRecibidos);
+        if (diferencias.length === 0) return 'no';
+
+        const dinero = n => `$${n.toFixed(2)}`;
+        const MAXIMO = 6;
+        const detalles = diferencias.slice(0, MAXIMO).map(d => ({
+            etiqueta: d.nombre,
+            valor: `${dinero(d.costoActual)} → ${dinero(d.precioRecibido)}${d.esGranel ? '/kg' : ''}`
+        }));
+        if (diferencias.length > MAXIMO) {
+            detalles.push({ etiqueta: 'Y otros', valor: `${diferencias.length - MAXIMO} producto(s) más` });
+        }
+        const respuesta = await this.uiManager.dialogo({
+            tipo:    'pregunta',
+            titulo:  '¿Actualizar el costo del producto?',
+            mensaje: 'Algunos productos llegaron a un precio distinto del costo que tienen registrado.',
+            detalles,
+            nota:    'Último costo: el costo queda como lo pagaste ahora. Promediar: se mezcla con el costo de lo que ya tenías en existencia. Las ventas ya hechas no cambian.',
+            botones: [
+                { id: 'no',       texto: 'No actualizar',    variante: 'secondary', predeterminado: true, cancelar: true },
+                { id: 'ultimo',   texto: 'Usar último costo', variante: 'primary' },
+                { id: 'promedio', texto: 'Promediar',         variante: 'primary' }
+            ]
+        });
+        return ['ultimo', 'promedio'].includes(respuesta?.id) ? respuesta.id : 'no';
+    }
+
     async _confirmarRecepcionPedido() {
         if (!this._pedidoRecepcionId) return;
 
@@ -3084,7 +3161,9 @@ class TiendaApp {
         if (boton) boton.disabled = true;
         let resultado;
         try {
-            resultado = await this.pedidosManager.completarPedido(this._pedidoRecepcionId, itemsRecibidos);
+            const modoCosto = await this._preguntarActualizarCosto(this._pedidoRecepcionId, itemsRecibidos);
+            resultado = await this.pedidosManager.completarPedido(
+                this._pedidoRecepcionId, itemsRecibidos, { actualizarCosto: modoCosto });
         } finally {
             if (boton) boton.disabled = false;
         }
@@ -3093,7 +3172,9 @@ class TiendaApp {
         if (resultado.success) {
             this.cerrarModal('modalRecepcionPedido');
 
-            this.uiManager.exito('Pedido recibido. El stock de los productos marcados ya fue actualizado.');
+            const costos = resultado.costosActualizados || [];
+            this.uiManager.exito('Pedido recibido. El stock de los productos marcados ya fue actualizado.' +
+                (costos.length ? ` Costo actualizado en ${costos.length} producto(s).` : ''));
             if (resultado.productosNoActualizados?.length > 0) {
                 this.uiManager.advertencia(
                     `No se pudo actualizar el stock de: ${resultado.productosNoActualizados.join(', ')} ` +
@@ -3136,6 +3217,8 @@ class TiendaApp {
         if (tipoDato !== 'compras') {
             document.getElementById('btnExportarReporteCompras')?.remove();
         }
+        // El botón de CSV pertenece al reporte que se muestra: se vuelve a poner al generarlo
+        document.getElementById('btnExportarReporteCSV')?.remove();
 
         document.getElementById('opcionProveedorReporte')?.classList.toggle('hidden', tipoDato !== 'compras');
         if (tipoDato === 'compras') this._poblarSelectProveedorReporte();
@@ -3206,6 +3289,7 @@ class TiendaApp {
 
         // No estamos en Compras: si quedó el botón de exportar de una vista anterior, se quita.
         document.getElementById('btnExportarReporteCompras')?.remove();
+        if (tipoDato === 'flujo') document.getElementById('btnExportarReporteCSV')?.remove();
 
         if (tipoDato === 'flujo') { this._generarReporteFlujo(silencioso); return; }
 
@@ -3233,6 +3317,8 @@ class TiendaApp {
         const todasVentas = this.ventasManager.obtenerTodas();
         this.uiManager.renderizarReporte(reporte, contenedor, todasVentas, this.reportesManager);
         this.inicializarEventListenersReporte(reporte, todasVentas);
+        this._insertarBotonExportarReporte(contenedor, () => this.reportesManager.descargarCSVVentas(reporte),
+            { id: 'btnExportarReporteCSV', texto: '📊 Exportar ventas (CSV / Excel)' });
     }
 
     _generarReporteCompras(silencioso = false) {
@@ -3262,6 +3348,8 @@ class TiendaApp {
             if (pedido) this.pedidosManager.descargarTicketPedido(pedido);
         });
 
+        this._insertarBotonExportarReporte(contenedor, () => this.pedidosManager.descargarReporteCompras(reporte, 'csv'),
+            { id: 'btnExportarReporteCSV', texto: '📊 Exportar compras (CSV / Excel)' });
         this._insertarBotonExportarReporte(contenedor, () => this.pedidosManager.descargarReporteCompras(reporte));
     }
 
@@ -3281,13 +3369,14 @@ class TiendaApp {
         this.uiManager.renderizarReporteFlujo(reporte, contenedor);
     }
 
-    _insertarBotonExportarReporte(contenedor, onClick) {
-        let btnExportar = document.getElementById('btnExportarReporteCompras');
+    _insertarBotonExportarReporte(contenedor, onClick,
+        { id = 'btnExportarReporteCompras', texto = '📥 Exportar Reporte de Compras (.txt)' } = {}) {
+        let btnExportar = document.getElementById(id);
         if (!btnExportar) {
             btnExportar = document.createElement('button');
-            btnExportar.id = 'btnExportarReporteCompras';
+            btnExportar.id = id;
             btnExportar.className = 'btn btn-success mt-sm';
-            btnExportar.textContent = '📥 Exportar Reporte de Compras';
+            btnExportar.textContent = texto;
             contenedor.parentElement.insertBefore(btnExportar, contenedor);
         }
         btnExportar.onclick = onClick;

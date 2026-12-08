@@ -125,7 +125,7 @@
                 <div id="dashboardBotonInventario"></div>
 
                 <div class="card">
-                    <h3>⚠️ Alertas de Stock Bajo</h3>
+                    <h3>🛒 Por pedir</h3>
                     <div id="alertasStock"></div>
                 </div>
 
@@ -192,6 +192,11 @@
                                     📦 Cantidad en kilogramos disponibles
                                 </small>
                             </div>
+                            <div class="form-group" id="grupoStockMinimo">
+                                <label id="labelStockMinimo" for="stockMinimo">Mínimo (opcional)</label>
+                                <input type="number" step="0.001" min="0" id="stockMinimo" placeholder="Vacío = se calcula solo">
+                                <small class="field-hint">Si lo dejas vacío, el sistema lo calcula con tus ventas recientes y la próxima visita del proveedor.</small>
+                            </div>
                             <button type="submit" class="btn btn-primary">Registrar Producto</button>
                         </form>
                     </div>
@@ -208,6 +213,9 @@
                         </button>
                         <button id="btnDescargarAlmacen" class="btn btn-success">
                             📥 Descargar Inventario Completo
+                        </button>
+                        <button id="btnDescargarAlmacenCSV" class="btn btn-success">
+                            📊 Inventario en CSV / Excel
                         </button>
                     </div>
                     <div class="search-bar">
@@ -933,6 +941,10 @@
                 <div class="form-group">
                     <label id="labelEditStock">Stock</label>
                     <input type="number" step="0.001" id="editStock" required>
+                </div>
+                <div class="form-group">
+                    <label for="editStockMinimo">Mínimo (opcional)</label>
+                    <input type="number" step="0.001" min="0" id="editStockMinimo" placeholder="Vacío = se calcula solo">
                 </div>
                 <button type="submit" class="btn btn-primary">Guardar Cambios</button>
             </form>

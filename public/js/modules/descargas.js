@@ -22,3 +22,11 @@ export function descargarArchivoTexto(contenido, nombreArchivo, tipoMime = 'text
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 }
+
+/**
+ * Descarga un CSV. Lleva la marca BOM de UTF-8 para que Excel muestre bien
+ * acentos y la ñ.
+ */
+export function descargarCSV(contenido, nombreArchivo) {
+    descargarArchivoTexto('\uFEFF' + contenido, nombreArchivo, 'text/csv;charset=utf-8');
+}

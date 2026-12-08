@@ -1389,3 +1389,9 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 /* ── Llegó mercancía (UX-06) ── */
 #tablaLlegada input[type="number"] { width: 100px; }
 #tablaLlegada .llegada-costo-actualizar { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; margin-top: 4px; }
+
+
+/* ── Utilidad del día con detalle plegado (F-01) ── */
+.stat-detalle { margin-top: 6px; font-size: 0.85rem; color: var(--ink-soft); }
+.stat-detalle summary { cursor: pointer; }
+.stat-detalle > div { padding-top: 2px; }

@@ -1,10 +1,11 @@
 // productos.js - Módulo para gestión de productos con Firestore
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
-import { descargarArchivoTexto } from './descargas.js';
+import { descargarArchivoTexto, descargarCSV } from './descargas.js';
 import { codigoInternoDesdeSecuencia, esEAN13Valido, generarPlantillaEtiquetas, MAXIMO_SECUENCIA } from './codigos.js';
 import {
-    leerNumero, leerClave, redondearCantidad, errorNegocio, resultadoError, sinDuplicar, stockVisible
+    leerNumero, leerClave, redondearCantidad, errorNegocio, resultadoError, sinDuplicar, stockVisible,
+    exigirAutorizacion, aCSV
 } from './util.js';
 
 // Colección índice: clavesProducto/{clave} → { productoId }. Permite validar
@@ -20,29 +21,25 @@ const INTENTOS_CODIGO      = 50;
 /** Texto sin acentos ni mayúsculas, para comparar lo que escribe el cajero */
 const normalizar = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+const esVacio = (v) => v === undefined || v === null || String(v).trim() === '';
+
+/** Valor de un campo para comparar: un mínimo ausente y uno vacío (null) son lo mismo */
+const valorDe = (obj, campo) => campo === 'esGranel' ? aBooleano(obj?.[campo])
+    : campo === 'stockMinimo' ? (obj?.[campo] ?? null)
+    : obj?.[campo];
+
 /** Campo opcional vacío → 0 (costo y stock iniciales no son obligatorios) */
 const opcionalONulo = (v) => (v === undefined || v === null || String(v).trim() === '') ? 0 : v;
 
 const ETIQUETAS_CAMPO = {
     clave: 'clave', nombre: 'nombre', precioCompra: 'precio de compra',
-    precioVenta: 'precio de venta', stock: 'stock', esGranel: 'tipo (granel)'
+    precioVenta: 'precio de venta', stock: 'stock', stockMinimo: 'mínimo', esGranel: 'tipo (granel)'
 };
 
 const aBooleano = v => v === true || v === 'true';
 
 /** Campos de dinero: cambiarlos (o borrar un producto) exige la autorización de NIP (K-05) */
 const CAMPOS_PRECIO = ['precioCompra', 'precioVenta', 'precioKilo'];
-
-/**
- * Pide la autorización de seguridad del perfil actual (verificada por el
- * servidor). Devuelve null si todo bien, o un resultado { success:false }.
- */
-async function exigirAutorizacion(requisito, accion) {
-    const usuarios = window.appInstance?.usuariosManager;
-    if (!usuarios?.asegurarAutorizacion) return null; // sin gestor de usuarios (pruebas)
-    const auth = await usuarios.asegurarAutorizacion(requisito, accion);
-    return auth.ok ? null : { success: false, message: auth.message };
-}
 
 /** ¿Una referencia guardada (catálogo, lista o pedido) apunta a este producto? */
 export function referenciaApuntaA(ref, producto) {
@@ -63,6 +60,10 @@ function convertirCampos(datos) {
     for (const campo of ['precioCompra', 'precioVenta', 'stock']) {
         if (datos[campo] !== undefined) campos[campo] = leerNumero(datos[campo]);
     }
+    if (datos.stockMinimo !== undefined) {
+        // Opcional: vacío = sin mínimo propio (se calcula con las ventas)
+        campos.stockMinimo = esVacio(datos.stockMinimo) ? null : leerNumero(datos.stockMinimo);
+    }
     if (datos.esGranel !== undefined) campos.esGranel = aBooleano(datos.esGranel);
     return campos;
 }
@@ -79,6 +80,12 @@ function validarProducto(p, revisar) {
     if (revisar.includes('precioVenta') || revisar.includes('esGranel')) {
         if (!(p.precioVenta >= 0)) throw errorNegocio('El precio de venta debe ser un número mayor o igual a 0');
         if (p.esGranel && !(p.precioVenta > 0)) throw errorNegocio('El precio por kilo debe ser mayor a 0');
+    }
+    if ((revisar.includes('stockMinimo') || revisar.includes('esGranel')) && p.stockMinimo !== null && p.stockMinimo !== undefined) {
+        if (!(p.stockMinimo >= 0)) throw errorNegocio('El mínimo debe ser un número mayor o igual a 0');
+        if (!p.esGranel && !Number.isInteger(p.stockMinimo)) {
+            throw errorNegocio('El mínimo de un producto por unidad debe ser un número entero');
+        }
     }
     if (revisar.includes('stock') || revisar.includes('esGranel')) {
         if (!(p.stock >= 0)) throw errorNegocio('El stock debe ser un número mayor o igual a 0');
@@ -246,9 +253,10 @@ export class ProductosManager {
                 precioCompra: opcionalONulo(producto.precioCompra),
                 precioVenta:  producto.precioVenta ?? '',
                 stock:        opcionalONulo(producto.stock),
+                stockMinimo:  producto.stockMinimo ?? '',
                 esGranel:     producto.esGranel ?? false
             });
-            validarProducto(nuevoProducto, ['nombre', 'precioCompra', 'precioVenta', 'stock', 'esGranel']);
+            validarProducto(nuevoProducto, ['nombre', 'precioCompra', 'precioVenta', 'stock', 'stockMinimo', 'esGranel']);
         } catch (error) {
             return resultadoError(error, 'Error al registrar producto');
         }
@@ -260,6 +268,7 @@ export class ProductosManager {
 
         const esGranel = nuevoProducto.esGranel;
         nuevoProducto.stock = redondearCantidad(nuevoProducto.stock);
+        if (nuevoProducto.stockMinimo === null) delete nuevoProducto.stockMinimo;   // sin mínimo: no se guarda el campo
         if (esGranel) nuevoProducto.precioKilo = nuevoProducto.precioVenta;
 
         return sinDuplicar(this._enCurso, `crear:${claveAutomatica ? 'auto:' + normalizar(nuevoProducto.nombre) : nuevoProducto.clave}`, async () => {
@@ -325,7 +334,7 @@ export class ProductosManager {
         try {
             const campos = convertirCampos(datos);
             cambiosPedidos = Object.fromEntries(Object.entries(campos).filter(([k, v]) =>
-                v !== (k === 'esGranel' ? aBooleano(base.esGranel) : base[k])
+                v !== valorDe(base, k)
             ));
         } catch (error) {
             return resultadoError(error, 'Error al actualizar producto');
@@ -360,8 +369,8 @@ export class ProductosManager {
                     const actual = snap.data();
 
                     for (const [campo, valor] of Object.entries(cambiosPedidos)) {
-                        const deBase   = campo === 'esGranel' ? aBooleano(base[campo])   : base[campo];
-                        const deServer = campo === 'esGranel' ? aBooleano(actual[campo]) : actual[campo];
+                        const deBase   = valorDe(base, campo);
+                        const deServer = valorDe(actual, campo);
                         if (deServer !== deBase && deServer !== valor) {
                             throw errorNegocio(
                                 `El ${ETIQUETAS_CAMPO[campo]} cambió mientras editabas (ahora es ${actual[campo]}). ` +
@@ -700,11 +709,34 @@ export class ProductosManager {
             : [...lista];
     }
 
-    obtenerBajoStock(umbral = 5) {
-        return this.productos.filter(p => {
-            if (p.esGranel) return p.stock < 1;
-            return p.stock < umbral;
+    // ─── EXPORTAR INVENTARIO A CSV (F-04) ─────────────────────────────────
+
+    /** Una fila por producto; los importes salen como números para poder sumarlos en la hoja */
+    generarCSVInventario() {
+        const encabezados = ['Clave', 'Nombre', 'Tipo', 'Costo', 'Precio de venta', 'Existencias',
+            'Por conciliar', 'Mínimo', 'Valor a costo', 'Valor a venta', 'Margen %'];
+        const dinero = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+        const filas = this.productos.map(p => {
+            const visible = stockVisible(p);
+            const costo = Number(p.precioCompra) || 0;
+            const venta = Number(p.precioVenta) || 0;
+            return [
+                String(p.clave), p.nombre, p.esGranel ? 'Granel (kg)' : 'Pieza',
+                dinero(costo), dinero(venta), visible,
+                Number(p.stock) < 0 ? Math.abs(Number(p.stock)) : 0,
+                (p.stockMinimo ?? null),
+                dinero(costo * visible), dinero(venta * visible),
+                costo > 0 ? Math.round(((venta - costo) / costo) * 1000) / 10 : null
+            ];
         });
+        return aCSV(encabezados, filas);
+    }
+
+    descargarInventarioCSV() {
+        const f = new Date();
+        const nombre = `INVENTARIO_${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}.csv`;
+        descargarCSV(this.generarCSVInventario(), nombre);
+        this._auditoria?.registrar('INVENTARIO_EXPORTADO', { formato: 'CSV', productos: this.productos.length });
     }
 
     /**

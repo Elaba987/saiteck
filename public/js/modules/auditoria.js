@@ -26,6 +26,7 @@ export const TIPOS_OPERACION = {
     PRODUCTO_STOCK_REPUESTO:    { label: 'Stock repuesto por devolución',  icono: '📈',   categoria: 'Productos' },
     PRODUCTO_STOCK_POR_CONCILIAR:{ label: 'Venta sin existencias registradas', icono: '⚖️⚠️', categoria: 'Productos' },
     PEDIDO_STOCK_SUMADO:        { label: 'Stock sumado por pedido recibido', icono: '📦📈', categoria: 'Productos' },
+    INVENTARIO_EXPORTADO:       { label: 'Exportó el inventario',            icono: '📊📥', categoria: 'Productos' },
     MERCANCIA_ENTRADA:          { label: 'Llegó mercancía',                  icono: '📦',   categoria: 'Productos' },
     CODIGOS_GENERADOS:          { label: 'Códigos de barras creados',        icono: '🏷️',   categoria: 'Productos' },
 
@@ -62,6 +63,7 @@ export const TIPOS_OPERACION = {
     PEDIDO_COMPLETAR:           { label: 'Recibió pedido',                 icono: '🛒✅', categoria: 'Pedidos' },
     PEDIDO_ELIMINAR:            { label: 'Eliminó pedido',                 icono: '🛒🗑️', categoria: 'Pedidos' },
     PEDIDO_DESDE_CATALOGO:      { label: 'Creó pedido desde catálogo del proveedor', icono: '🛒🔗', categoria: 'Pedidos' },
+    REPORTE_VENTAS_EXPORTADO:   { label: 'Exportó reporte de ventas',      icono: '📊📥', categoria: 'Ventas' },
     PEDIDO_REPORTE_EXPORTADO:   { label: 'Exportó reporte de compras',     icono: '📊📥', categoria: 'Pedidos' },
 
     // ── Terminales Mercado Pago ──

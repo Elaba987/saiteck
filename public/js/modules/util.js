@@ -154,3 +154,39 @@ export const stockFaltante = producto => {
     const stock = Number(producto?.stock);
     return Number.isFinite(stock) && stock < 0 ? redondearCantidad(-stock) : 0;
 };
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CSV (F-04) — se abre directo en Excel / Hojas de cálculo
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Un texto que empieza con = + - @ se tomaría como fórmula al abrirlo en Excel */
+function valorCSV(valor) {
+    if (valor === null || valor === undefined) return '';
+    if (typeof valor === 'number') return Number.isFinite(valor) ? String(valor) : '';
+    if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
+    let texto = String(valor);
+    if (/^[=+\-@\t\r]/.test(texto)) texto = `'${texto}`;
+    return /[",\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+}
+
+/**
+ * Arma el contenido de un CSV. Los números salen como números (sin "$"), para
+ * que la hoja de cálculo pueda sumarlos. Separador coma, saltos CRLF.
+ * @param {string[]} encabezados
+ * @param {Array<Array<string|number|boolean|null>>} filas
+ */
+export function aCSV(encabezados, filas) {
+    return [encabezados, ...filas].map(f => f.map(valorCSV).join(',')).join('\r\n') + '\r\n';
+}
+
+/**
+ * Pide la autorización de seguridad del perfil actual (verificada por el
+ * servidor). Devuelve null si todo bien, o un resultado { success:false }.
+ */
+export async function exigirAutorizacion(requisito, accion) {
+    const usuarios = window.appInstance?.usuariosManager;
+    if (!usuarios?.asegurarAutorizacion) return null; // sin gestor de usuarios (pruebas)
+    const auth = await usuarios.asegurarAutorizacion(requisito, accion);
+    return auth.ok ? null : { success: false, message: auth.message };
+}

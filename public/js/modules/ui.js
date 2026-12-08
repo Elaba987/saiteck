@@ -136,7 +136,8 @@ export class UIManager {
     }
 
     // === RENDERIZADO DE PRODUCTOS ===
-    renderizarTablaProductos(productos, tbody) {
+    /** @param {Set<string>|null} idsPorPedir  productos bajo su mínimo (de la lista «Por pedir») */
+    renderizarTablaProductos(productos, tbody, idsPorPedir = null) {
         if (!tbody) return;
 
         const tienePermisoEditar   = window.appInstance?.usuariosManager.tienePermiso('productos_editar')   || false;
@@ -159,7 +160,10 @@ export class UIManager {
             const granelBadge = producto.esGranel
                 ? '<span class="badge badge-primary">⚖ Granel</span>'
                 : '';
-            const stockBajo = producto.esGranel ? visible < 1 : visible < 5;
+            // Bajo su mínimo: el fijado en el producto o el calculado con las ventas (F-02)
+            const stockBajo = idsPorPedir
+                ? idsPorPedir.has(producto.id)
+                : (producto.stockMinimo != null && visible < Number(producto.stockMinimo));
 
             return `
                 <tr>
@@ -167,7 +171,7 @@ export class UIManager {
                     <td>${esc(producto.nombre)}${granelBadge}</td>
                     <td>$${producto.precioCompra.toFixed(2)}</td>
                     <td>${precioTexto}</td>
-                    <td class="${stockBajo ? 'low-stock' : ''}">${stockTexto}${porConciliar}</td>
+                    <td class="${stockBajo ? 'low-stock' : ''}"${stockBajo ? ' title="Por debajo de su mínimo: toca pedirlo"' : ''}>${stockTexto}${porConciliar}</td>
                     <td>
                         <div class="table-actions">
                             ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${esc(producto.id)}">✏️ Editar</button>`   : ''}
@@ -392,7 +396,7 @@ export class UIManager {
                     <div class="stat-value">$${reporte.totalCostos.toFixed(2)}</div>
                 </div>
                 <div class="stat-card is-success">
-                    <h4>Ganancia Neta</h4>
+                    <h4>Utilidad bruta</h4>
                     <div class="stat-value">$${reporte.ganancia.toFixed(2)}</div>
                     <small>${porcentajeGanancia}% de margen</small>
                 </div>
@@ -1033,7 +1037,7 @@ export class UIManager {
         if (!contenedor) return;
 
         const netoPositivo  = reporte.neto >= 0;
-        const gananciaClase = reporte.gananciaNeta >= 0 ? 'text-success' : 'text-danger';
+        const gananciaClase = reporte.utilidadBruta >= 0 ? 'text-success' : 'text-danger';
 
         contenedor.innerHTML = `
             <div class="stats-grid">
@@ -1070,13 +1074,13 @@ export class UIManager {
             </div>
 
             <div class="note-panel">
-                <strong>💹 Ganancia Neta (margen contable) de este periodo</strong>
+                <strong>💹 Utilidad bruta (ventas − costo de lo vendido) de este periodo</strong>
                 <div class="note-panel-value ${gananciaClase}">
-                    $${reporte.gananciaNeta.toFixed(2)}
+                    $${reporte.utilidadBruta.toFixed(2)}
                 </div>
                 <p class="note-panel-text">
                     <strong>¿Por qué puede ser distinto al Flujo Neto?</strong> El Flujo Neto es el dinero que
-                    realmente entró y salió de caja en este periodo. La Ganancia Neta es el margen de lo que
+                    realmente entró y salió de caja en este periodo. La Utilidad bruta es el margen de lo que
                     <em>vendiste</em> (ingresos menos costo de esa mercancía), sin importar cuándo se le pagó
                     al proveedor. Si compraste inventario para vender después, o vendiste mercancía comprada en
                     otro periodo, es normal que los dos números no coincidan — ambas cifras son correctas, solo
