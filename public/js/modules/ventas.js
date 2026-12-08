@@ -11,6 +11,11 @@
 //   K-03  Devoluciones: una venta de tipo «devolucion» ligada al ticket
 //         original. Repone stock y resta de reportes y de caja sin modificar
 //         el registro original (la colección ventas es solo de agregar).
+//   UX-01 El lector de códigos agrega solo: «3*código» fija la cantidad.
+//   UX-02 Un solo cuadro de búsqueda (código o nombre) con sugerencias.
+//   UX-03 Código desconocido → «No registrado» (la pantalla ofrece darlo de alta).
+//   UX-04 Billetes de $50/$100/$200/$500 y pago exacto.
+//   UX-05 Hasta tres ventas en espera, guardadas en el dispositivo.
 //   K-06  La auditoría se escribe DENTRO de la misma transacción (o lote) que
 //         la venta, la devolución y el ajuste de stock.
 
@@ -18,7 +23,7 @@ import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
 import {
     leerNumero, redondearMoneda, redondearCantidad, cantidadValida, errorNegocio,
-    esDevolucion, esErrorDeRed
+    esDevolucion, esErrorDeRed, stockVisible
 } from './util.js';
 
 const METODOS_PAGO = ['efectivo', 'tarjeta'];
@@ -38,6 +43,33 @@ const CLAVE_CARRITO      = uid => `saiteck.carrito.${uid}`;
 const CLAVE_PENDIENTES   = uid => `saiteck.ventasPendientes.${uid}`;
 const CLAVE_CONTADOR_TKT = uid => `saiteck.ticketProvisional.${uid}`;
 const CLAVE_DISPOSITIVO  = 'saiteck.dispositivo';
+const CLAVE_ESPERA       = uid => `saiteck.ventasEspera.${uid}`;
+
+/** Ventas que pueden quedar en espera a la vez (UX-05) */
+export const MAXIMO_EN_ESPERA = 3;
+
+/** Billetes del mostrador (UX-04) */
+export const BILLETES = [50, 100, 200, 500];
+
+const MAXIMO_MULTIPLICADOR = 999;
+
+/**
+ * Entrada del cuadro de venta. «3*7501055300000» o «3×leche» → cantidad 3.
+ * Solo * y × cuentan como multiplicador: una «x» suelta puede ser parte de un
+ * nombre («2x1», «Maxi x6»).
+ * @returns {{cantidad: number, termino: string, explicita: boolean}}
+ */
+export function interpretarEntrada(texto) {
+    const crudo = String(texto ?? '').trim();
+    const m = crudo.match(/^(\d{1,3})\s*[*×]\s*(.+)$/);
+    if (m) {
+        const cantidad = Number(m[1]);
+        if (cantidad >= 1 && cantidad <= MAXIMO_MULTIPLICADOR) {
+            return { cantidad, termino: m[2].trim(), explicita: true };
+        }
+    }
+    return { cantidad: 1, termino: crudo, explicita: false };
+}
 
 // Sin 0/O ni 1/I/L: la serie se lee y se dicta en el mostrador
 const ALFABETO_SERIE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -107,6 +139,9 @@ export class VentasManager {
 
         // Estado de sincronización de la escucha en tiempo real
         this.estadoSync = { pendientes: 0, desdeCache: false };
+
+        // Ventas en espera (UX-05): [{ id, creadaEn, items }]
+        this.ventasEnEspera = [];
     }
 
     setAuditoriaManager(mgr)  { this._auditoria = mgr; }
@@ -196,7 +231,9 @@ export class VentasManager {
      */
     restaurarCarrito() {
         const uid = window.currentUser?.uid;
-        if (!uid || this.ventaActual.length > 0) return 0;
+        if (!uid) return 0;
+        this._cargarEspera();
+        if (this.ventaActual.length > 0) return 0;
 
         const guardado = leerLocal(CLAVE_CARRITO(uid));
         if (!guardado || guardado.version !== 1 || !Array.isArray(guardado.items)) return 0;
@@ -211,6 +248,166 @@ export class VentasManager {
         this._ventaPendienteId = typeof guardado.ventaPendienteId === 'string' ? guardado.ventaPendienteId : null;
         this._carritoRehecho   = guardado.carritoRehecho === true;
         return items.length;
+    }
+
+    // ── Entrada de venta: un solo cuadro para código o nombre (UX-01/02/03) ──
+
+    /**
+     * Interpreta lo escrito o escaneado SIN modificar el carrito.
+     * @returns {{tipo: 'vacio'}
+     *   | {tipo: 'agregar'|'granel', producto, cantidad}
+     *   | {tipo: 'sugerencias', sugerencias: object[], cantidad}
+     *   | {tipo: 'no-registrado', codigo: string, cantidad}
+     *   | {tipo: 'sin-resultados', termino: string}}
+     */
+    resolverEntrada(texto) {
+        const { cantidad, termino } = interpretarEntrada(texto);
+        const productos = this._productosManager;
+        if (!termino || !productos) return { tipo: 'vacio' };
+
+        const soloDigitos = /^\d+$/.test(termino);
+        const alAgregar = (producto) => ({ tipo: producto.esGranel ? 'granel' : 'agregar', producto, cantidad });
+
+        // Código exacto: lo que dispara el lector. Se agrega sin preguntar.
+        if (soloDigitos) {
+            const exacto = productos.obtenerPorClave(termino);
+            if (exacto) return alAgregar(exacto);
+        }
+
+        const sugerencias = productos.buscarSugerencias(termino);
+        // Un nombre que solo coincide con un producto también se agrega directo
+        if (!soloDigitos && sugerencias.length === 1) return alAgregar(sugerencias[0]);
+        if (sugerencias.length > 0) return { tipo: 'sugerencias', sugerencias, cantidad };
+        return soloDigitos
+            ? { tipo: 'no-registrado', codigo: termino, cantidad }
+            : { tipo: 'sin-resultados', termino };
+    }
+
+    /**
+     * Agrega al carrito comprobando existencias (que no se pasen del stock salvo
+     * que «vender sin existencias» esté activo). Para granel se da `gramos` o
+     * `precio`, y el otro se calcula con el precio por kilo.
+     */
+    agregarConValidacion(producto, { cantidad = 1, gramos = 0, precio = 0 } = {}) {
+        if (!producto) return { success: false, message: 'Seleccione un producto' };
+        const permiteSin = this.permiteSinExistencias();
+
+        if (producto.esGranel) {
+            const g = leerNumero(gramos) || 0;
+            const p = leerNumero(precio) || 0;
+            if (g < 0 || p < 0 || (g === 0 && p === 0)) {
+                return { success: false, message: 'Ingrese los gramos o el precio a cobrar (mayores a 0)' };
+            }
+            const precioKilo   = producto.precioVenta;
+            const gramosFinal  = g > 0 ? g : (p / precioKilo) * 1000;
+            const precioFinal  = p > 0 ? p : (gramosFinal / 1000) * precioKilo;
+            const kgEnCarrito  = this.obtenerStockEnCarrito(producto.clave) / 1000;
+            const kgDisponible = stockVisible(producto) - kgEnCarrito;
+            if (!permiteSin && gramosFinal / 1000 > kgDisponible + 1e-9) {
+                return { success: false, message: `Stock insuficiente. Solo quedan ${(Math.max(0, kgDisponible) * 1000).toFixed(0)} g disponibles.` };
+            }
+            return this.agregarItemGranel(producto, gramosFinal, precioFinal);
+        }
+
+        const unidades = leerNumero(cantidad);
+        if (!Number.isInteger(unidades) || unidades <= 0) {
+            return { success: false, message: 'La cantidad debe ser un número entero mayor a 0' };
+        }
+        const disponible = stockVisible(producto) - this.obtenerStockEnCarrito(producto.clave);
+        if (!permiteSin && unidades > disponible) {
+            return { success: false, message: `Stock insuficiente. Solo quedan ${Math.max(0, disponible)} unidades disponibles.` };
+        }
+        return this.agregarItemVenta(producto, unidades);
+    }
+
+    // ── Ventas en espera (UX-05): hasta tres, guardadas en el dispositivo ──
+
+    _persistirEspera() {
+        const uid = window.currentUser?.uid;
+        if (!uid) return;
+        escribirLocal(CLAVE_ESPERA(uid), this.ventasEnEspera.length === 0
+            ? null
+            : { version: 1, ventas: this.ventasEnEspera });
+    }
+
+    _cargarEspera() {
+        const uid = window.currentUser?.uid;
+        if (!uid) return;
+        const guardado = leerLocal(CLAVE_ESPERA(uid));
+        this.ventasEnEspera = (guardado?.version === 1 && Array.isArray(guardado.ventas) ? guardado.ventas : [])
+            .map(v => ({ ...v, items: Array.isArray(v?.items) ? v.items.filter(renglonValido) : [] }))
+            .filter(v => typeof v.id === 'string' && v.items.length > 0)
+            .slice(0, MAXIMO_EN_ESPERA);
+    }
+
+    _totalDe(items) {
+        return redondearMoneda(items.reduce((sum, item) => sum + item.subtotal, 0));
+    }
+
+    /** Lista para mostrar: id, hora, renglones, total y un resumen corto */
+    obtenerEnEspera() {
+        return this.ventasEnEspera.map(v => ({
+            id:       v.id,
+            creadaEn: v.creadaEn,
+            renglones: v.items.length,
+            total:    this._totalDe(v.items),
+            resumen:  v.items.slice(0, 2).map(i => i.producto.nombre).join(', ') +
+                      (v.items.length > 2 ? '…' : '')
+        }));
+    }
+
+    /** ¿Se puede apartar la venta actual? (hay productos, hay lugar y no hay un cobro a medias) */
+    puedePonerEnEspera() {
+        return this.ventaActual.length > 0 &&
+            this.ventasEnEspera.length < MAXIMO_EN_ESPERA &&
+            !this.carritoBloqueado() && !this._ventaPendienteId;
+    }
+
+    /** Aparta la venta actual para atender a otro cliente */
+    ponerEnEspera() {
+        if (this.carritoBloqueado()) return { success: false, message: MENSAJE_BLOQUEADO };
+        if (this._ventaPendienteId) {
+            return { success: false, message: 'Esta venta ya tiene un cobro iniciado. Termínalo o cancélalo primero.' };
+        }
+        if (this.ventaActual.length === 0) return { success: false, message: 'No hay productos que poner en espera' };
+        if (this.ventasEnEspera.length >= MAXIMO_EN_ESPERA) {
+            return { success: false, message: `Ya hay ${MAXIMO_EN_ESPERA} ventas en espera. Cobra o descarta una.` };
+        }
+        const id = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+        this.ventasEnEspera.push({ id, creadaEn: new Date().toISOString(), items: this.ventaActual });
+        this.ventaActual = [];
+        this._persistirEspera();
+        this._persistirCarrito();
+        return { success: true, id };
+    }
+
+    /** Recupera una venta en espera; si hay una en curso, las intercambia de lugar */
+    recuperarDeEspera(id) {
+        if (this.carritoBloqueado()) return { success: false, message: MENSAJE_BLOQUEADO };
+        if (this._ventaPendienteId) {
+            return { success: false, message: 'Esta venta ya tiene un cobro iniciado. Termínalo o cancélalo primero.' };
+        }
+        const indice = this.ventasEnEspera.findIndex(v => v.id === id);
+        if (indice === -1) return { success: false, message: 'Esa venta ya no está en espera' };
+
+        const elegida = this.ventasEnEspera[indice];
+        if (this.ventaActual.length > 0) {
+            this.ventasEnEspera[indice] = { id: elegida.id, creadaEn: new Date().toISOString(), items: this.ventaActual };
+        } else {
+            this.ventasEnEspera.splice(indice, 1);
+        }
+        this.ventaActual = elegida.items;
+        this._persistirEspera();
+        this._persistirCarrito();
+        return { success: true };
+    }
+
+    descartarEspera(id) {
+        const antes = this.ventasEnEspera.length;
+        this.ventasEnEspera = this.ventasEnEspera.filter(v => v.id !== id);
+        if (this.ventasEnEspera.length === antes) return { success: false, message: 'Esa venta ya no está en espera' };
+        this._persistirEspera();
+        return { success: true };
     }
 
     _copiaProducto(producto, esGranel) {

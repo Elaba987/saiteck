@@ -2,6 +2,7 @@
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
+import { codigoInternoDesdeSecuencia, esEAN13Valido, generarPlantillaEtiquetas, MAXIMO_SECUENCIA } from './codigos.js';
 import {
     leerNumero, leerClave, redondearCantidad, errorNegocio, resultadoError, sinDuplicar, stockVisible
 } from './util.js';
@@ -9,6 +10,18 @@ import {
 // Colección índice: clavesProducto/{clave} → { productoId }. Permite validar
 // dentro de una transacción que dos dispositivos no registren la misma clave.
 const INDICE_CLAVES = 'clavesProducto';
+
+// Contador de los códigos internos de 13 dígitos (UX-07) y bitácora de entradas
+const COLECCION_CONTADORES = 'contadores';
+const DOC_CONTADOR_CODIGOS = 'codigosInternos';
+const COLECCION_ENTRADAS   = 'entradasMercancia';
+const INTENTOS_CODIGO      = 50;
+
+/** Texto sin acentos ni mayúsculas, para comparar lo que escribe el cajero */
+const normalizar = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Campo opcional vacío → 0 (costo y stock iniciales no son obligatorios) */
+const opcionalONulo = (v) => (v === undefined || v === null || String(v).trim() === '') ? 0 : v;
 
 const ETIQUETAS_CAMPO = {
     clave: 'clave', nombre: 'nombre', precioCompra: 'precio de compra',
@@ -134,15 +147,105 @@ export class ProductosManager {
         return indiceRef;
     }
 
+    // ─── CÓDIGOS INTERNOS DE 13 DÍGITOS (UX-07) ───────────────────────────
+
+    /**
+     * Dentro de una transacción: toma el siguiente código interno libre. SOLO
+     * LEE; quien llama escribe `contadorRef` con `{ siguiente: siguiente + 1 }`
+     * y el índice de la clave.
+     */
+    async _tomarCodigoInterno(tx) {
+        const contadorRef = StorageManager.getDocRef(COLECCION_CONTADORES, DOC_CONTADOR_CODIGOS);
+        const contadorSnap = await tx.get(contadorRef);
+        let siguiente = contadorSnap.exists ? Number(contadorSnap.data().siguiente) || 1 : 1;
+
+        for (let intento = 0; intento < INTENTOS_CODIGO; intento++, siguiente++) {
+            if (siguiente > MAXIMO_SECUENCIA) break;
+            const clave     = Number(codigoInternoDesdeSecuencia(siguiente));
+            const indiceRef = StorageManager.getDocRef(INDICE_CLAVES, clave);
+            const indice    = await tx.get(indiceRef);
+            // Un código ya registrado a mano se salta
+            if (!indice.exists) return { clave, indiceRef, contadorRef, siguiente };
+        }
+        throw errorNegocio('No se pudo asignar un código interno. Inténtalo de nuevo.');
+    }
+
+    /**
+     * Reserva `cantidad` códigos internos nuevos (para imprimir etiquetas antes
+     * de que existan los productos). Quedan consumidos del contador: ni los
+     * productos automáticos ni otras reservas los repiten.
+     * @returns {Promise<{success: boolean, codigos?: string[], message?: string}>}
+     */
+    async reservarCodigos(cantidad) {
+        const n = Number(cantidad);
+        if (!Number.isInteger(n) || n < 1 || n > 500) {
+            return { success: false, message: 'Pide entre 1 y 500 códigos' };
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return { success: false, message: 'Para crear códigos nuevos necesitas conexión a internet (así no se repiten entre equipos).' };
+        }
+        return sinDuplicar(this._enCurso, 'reservar-codigos', async () => {
+            try {
+                const codigos = await StorageManager.runTransaction(async tx => {
+                    const contadorRef = StorageManager.getDocRef(COLECCION_CONTADORES, DOC_CONTADOR_CODIGOS);
+                    const snap = await tx.get(contadorRef);
+                    let siguiente = snap.exists ? Number(snap.data().siguiente) || 1 : 1;
+                    if (siguiente + n - 1 > MAXIMO_SECUENCIA) throw errorNegocio('Se agotó la serie de códigos internos');
+                    const lista = [];
+                    for (let i = 0; i < n; i++) lista.push(codigoInternoDesdeSecuencia(siguiente + i));
+                    tx.set(contadorRef, { siguiente: siguiente + n });
+                    this._auditoria?.registrarEn(tx, 'CODIGOS_GENERADOS', {
+                        cantidad: n, primero: lista[0], ultimo: lista[lista.length - 1]
+                    });
+                    return lista;
+                });
+                return { success: true, codigos };
+            } catch (error) {
+                return resultadoError(error, 'Error al crear los códigos');
+            }
+        });
+    }
+
+    /**
+     * Hoja de etiquetas (HTML imprimible) con el código de barras y el número
+     * de los productos que tienen un código EAN-13 válido.
+     * @param {Array<object>} [productos]  por defecto, todos los del inventario
+     */
+    generarEtiquetasProductos(productos = this.productos) {
+        // La clave es numérica: un UPC-A de 12 dígitos equivale a un EAN-13 que empieza con 0
+        const renglones = productos
+            .filter(p => /^\d{12,13}$/.test(String(p.clave)))
+            .map(p => ({
+                codigo: String(p.clave).padStart(13, '0'),
+                nombre: p.nombre,
+                precio: p.esGranel ? undefined : p.precioVenta
+            }));
+        return generarPlantillaEtiquetas(
+            renglones.filter(r => esEAN13Valido(r.codigo)),
+            { titulo: 'Etiquetas de productos' }
+        );
+    }
+
+    /** Hoja de etiquetas para una lista de códigos recién creados */
+    generarEtiquetasCodigos(codigos) {
+        return generarPlantillaEtiquetas(
+            codigos.map(codigo => ({ codigo })),
+            { titulo: 'Códigos nuevos para etiquetar', columnas: 4 }
+        );
+    }
+
     async agregar(producto) {
         let nuevoProducto;
         try {
+            // Solo el nombre y el precio de venta son obligatorios. Sin clave se
+            // asigna un código interno de 13 dígitos al guardar.
+            const sinClave = producto.clave === undefined || producto.clave === null || String(producto.clave).trim() === '';
             nuevoProducto = convertirCampos({
-                clave:        producto.clave ?? '',
+                ...(sinClave ? {} : { clave: producto.clave }),
                 nombre:       producto.nombre ?? '',
-                precioCompra: producto.precioCompra ?? '',
+                precioCompra: opcionalONulo(producto.precioCompra),
                 precioVenta:  producto.precioVenta ?? '',
-                stock:        producto.stock ?? '',
+                stock:        opcionalONulo(producto.stock),
                 esGranel:     producto.esGranel ?? false
             });
             validarProducto(nuevoProducto, ['nombre', 'precioCompra', 'precioVenta', 'stock', 'esGranel']);
@@ -150,7 +253,8 @@ export class ProductosManager {
             return resultadoError(error, 'Error al registrar producto');
         }
 
-        if (this.existeClave(nuevoProducto.clave)) {
+        const claveAutomatica = nuevoProducto.clave === undefined;
+        if (!claveAutomatica && this.existeClave(nuevoProducto.clave)) {
             return { success: false, message: 'Clave en uso' };
         }
 
@@ -158,13 +262,25 @@ export class ProductosManager {
         nuevoProducto.stock = redondearCantidad(nuevoProducto.stock);
         if (esGranel) nuevoProducto.precioKilo = nuevoProducto.precioVenta;
 
-        return sinDuplicar(this._enCurso, `crear:${nuevoProducto.clave}`, async () => {
+        return sinDuplicar(this._enCurso, `crear:${claveAutomatica ? 'auto:' + normalizar(nuevoProducto.nombre) : nuevoProducto.clave}`, async () => {
             try {
                 const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS);
+                let claveFinal = nuevoProducto.clave;
                 await StorageManager.runTransaction(async tx => {
-                    const indiceRef = await this._comprobarClaveLibre(tx, nuevoProducto.clave, ref.id);
+                    // ── Lecturas ──
+                    let indiceRef, contadorRef = null, siguiente = null;
+                    if (claveAutomatica) {
+                        ({ clave: claveFinal, indiceRef, contadorRef, siguiente } = await this._tomarCodigoInterno(tx));
+                    } else {
+                        claveFinal = nuevoProducto.clave;
+                        indiceRef  = await this._comprobarClaveLibre(tx, claveFinal, ref.id);
+                    }
+
+                    // ── Escrituras ──
+                    if (contadorRef) tx.set(contadorRef, { siguiente: siguiente + 1 });
                     tx.set(ref, {
                         ...nuevoProducto,
+                        clave: claveFinal,
                         createdAt: StorageManager.marcaServidor(),
                         updatedAt: StorageManager.marcaServidor()
                     });
@@ -172,7 +288,7 @@ export class ProductosManager {
 
                     // ── Auditoría: dentro de la MISMA transacción (K-06) ──
                     this._auditoria?.registrarEn(tx, 'PRODUCTO_CREAR', {
-                        clave:        nuevoProducto.clave,
+                        clave:        claveFinal,
                         nombre:       nuevoProducto.nombre,
                         precioCompra: `$${nuevoProducto.precioCompra.toFixed(2)}`,
                         precioVenta:  `$${nuevoProducto.precioVenta.toFixed(2)}`,
@@ -180,7 +296,10 @@ export class ProductosManager {
                         tipo:         esGranel ? 'Granel' : 'Normal'
                     });
                 });
-                return { success: true, message: 'Producto registrado exitosamente', id: ref.id };
+                return {
+                    success: true, message: 'Producto registrado exitosamente',
+                    id: ref.id, clave: claveFinal, claveAutomatica
+                };
             } catch (error) {
                 return resultadoError(error, 'Error al registrar producto');
             }
@@ -358,6 +477,130 @@ export class ProductosManager {
         return escrituras;
     }
 
+    // ─── LLEGÓ MERCANCÍA (UX-06) ───────────────────────────────────────────
+
+    /**
+     * Registra la entrada de mercancía sin crear un pedido: suma el stock de
+     * todas las líneas en UNA transacción y, si se pide, actualiza el costo.
+     *
+     * @param {Array<{productoId: string, cantidad: number|string, costo?: number|string|null,
+     *                actualizarCosto?: boolean}>} lineas
+     * @param {{proveedorId?: string|null, proveedorNombre?: string|null}} [opciones]
+     *   proveedor opcional: queda ligado a la entrada
+     */
+    async registrarLlegada(lineas, { proveedorId = null, proveedorNombre = null } = {}) {
+        if (!Array.isArray(lineas) || lineas.length === 0) {
+            return { success: false, message: 'Agrega al menos un producto' };
+        }
+
+        // 1) Validar y juntar las líneas repetidas del mismo producto
+        const porProducto = new Map();
+        try {
+            for (const l of lineas) {
+                const producto = this.obtenerPorId(l.productoId);
+                if (!producto) throw errorNegocio('Un producto de la lista ya no existe');
+                const cantidad = leerNumero(l.cantidad);
+                if (!(cantidad > 0)) throw errorNegocio(`La cantidad de "${producto.nombre}" debe ser mayor a 0`);
+                if (!producto.esGranel && !Number.isInteger(cantidad)) {
+                    throw errorNegocio(`"${producto.nombre}" se cuenta por piezas: la cantidad debe ser un número entero`);
+                }
+                const costoTexto = l.costo === undefined || l.costo === null || String(l.costo).trim() === '' ? null : leerNumero(l.costo);
+                if (costoTexto !== null && !(costoTexto >= 0)) {
+                    throw errorNegocio(`El costo de "${producto.nombre}" debe ser un número mayor o igual a 0`);
+                }
+                const previo = porProducto.get(producto.id);
+                if (previo) {
+                    previo.cantidad += cantidad;
+                    if (costoTexto !== null) { previo.costo = costoTexto; previo.actualizarCosto = previo.actualizarCosto || l.actualizarCosto === true; }
+                } else {
+                    porProducto.set(producto.id, {
+                        productoId: producto.id, cantidad, costo: costoTexto,
+                        actualizarCosto: l.actualizarCosto === true && costoTexto !== null
+                    });
+                }
+            }
+        } catch (error) {
+            return resultadoError(error, 'Error al registrar la mercancía');
+        }
+        const entradas = [...porProducto.values()];
+
+        // 2) Cambiar un costo es cambiar un precio: exige la autorización de NIP
+        const cambiaCostos = entradas.some(e => e.actualizarCosto &&
+            e.costo !== this.obtenerPorId(e.productoId).precioCompra);
+        if (cambiaCostos) {
+            const denegado = await exigirAutorizacion('editarProductos', 'actualizar costos');
+            if (denegado) return denegado;
+        }
+
+        return sinDuplicar(this._enCurso, 'llegada-mercancia', async () => {
+            try {
+                const usuario = window.appInstance?.usuariosManager?.obtenerUsuarioActual?.() || null;
+                const resumen = await StorageManager.runTransaction(async tx => {
+                    // ── Lecturas ──
+                    const refs  = entradas.map(e => StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, e.productoId));
+                    const snaps = [];
+                    for (const ref of refs) snaps.push(await tx.get(ref));
+
+                    // ── Escrituras ──
+                    const items = [];
+                    let totalCosto = 0;
+                    entradas.forEach((e, i) => {
+                        const snap = snaps[i];
+                        if (!snap.exists) throw errorNegocio('Un producto de la lista ya no existe');
+                        const actual   = snap.data();
+                        const stockNuevo = redondearCantidad((Number(actual.stock) || 0) + e.cantidad);
+                        const cambio = { stock: stockNuevo, updatedAt: StorageManager.marcaServidor() };
+
+                        const costoAnterior = Number(actual.precioCompra) || 0;
+                        const costoCambia = e.actualizarCosto && e.costo !== costoAnterior;
+                        if (costoCambia) cambio.precioCompra = e.costo;
+                        tx.update(refs[i], cambio);
+
+                        if (e.costo !== null) totalCosto += e.costo * e.cantidad;
+                        items.push({
+                            productoId: e.productoId, clave: actual.clave, nombre: actual.nombre,
+                            esGranel: aBooleano(actual.esGranel),
+                            cantidad: e.cantidad, stockAntes: Number(actual.stock) || 0, stockDespues: stockNuevo,
+                            costo: e.costo, costoAnterior, costoActualizado: costoCambia
+                        });
+                        if (costoCambia) {
+                            this._auditoria?.registrarEn(tx, 'PRODUCTO_EDITAR_PRECIO', {
+                                clave: actual.clave, nombre: actual.nombre, origen: 'Llegó mercancía',
+                                precioCompraAntes:   `$${costoAnterior.toFixed(2)}`,
+                                precioCompraDespues: `$${e.costo.toFixed(2)}`
+                            });
+                        }
+                    });
+
+                    const entradaRef = StorageManager.getDocRef(COLECCION_ENTRADAS);
+                    tx.set(entradaRef, {
+                        fecha:           new Date().toISOString(),
+                        proveedorId,
+                        proveedorNombre,
+                        usuario:         usuario ? { id: usuario.id ?? null, nombre: usuario.nombre ?? '', rol: usuario.rol ?? '' } : null,
+                        items,
+                        totalCosto:      Math.round((totalCosto + Number.EPSILON) * 100) / 100,
+                        createdAt:       StorageManager.marcaServidor()
+                    });
+                    this._auditoria?.registrarEn(tx, 'MERCANCIA_ENTRADA', {
+                        productos: items.length,
+                        detalle:   items.map(it => `${it.nombre} +${it.cantidad}${it.esGranel ? ' kg' : ''}`).join(', ').slice(0, 300),
+                        proveedor: proveedorNombre || 'Sin proveedor'
+                    });
+                    return items;
+                });
+
+                return {
+                    success: true,
+                    message: `Mercancía registrada (${resumen.length} producto${resumen.length === 1 ? '' : 's'})`,
+                    items: resumen
+                };
+            } catch (error) {
+                return resultadoError(error, 'Error al registrar la mercancía');
+            }
+        });
+    }
+
     async eliminar(productoId) {
         const producto = this.obtenerPorId(productoId);
         if (!producto) {
@@ -413,6 +656,35 @@ export class ProductosManager {
             String(p.nombre ?? '').toLowerCase().includes(busqueda) ||
             String(p.clave ?? '').includes(busqueda)
         );
+    }
+
+    /**
+     * Sugerencias mientras se escribe (UX-02): un solo cuadro para código o
+     * nombre. Sin acentos ni mayúsculas; varias palabras deben aparecer todas.
+     * Orden: código exacto, código que empieza así, nombre que empieza así,
+     * nombre que contiene las palabras.
+     */
+    buscarSugerencias(termino, limite = 8) {
+        const q = normalizar(termino);
+        if (!q) return [];
+        const palabras = q.split(/\s+/);
+
+        const puntuados = [];
+        for (const p of this.productos) {
+            const clave  = String(p.clave ?? '');
+            const nombre = normalizar(p.nombre);
+            let puntos = 0;
+            if (clave === q)                                    puntos = 100;
+            else if (/^\d+$/.test(q) && clave.startsWith(q))   puntos = 80;
+            else if (nombre.startsWith(q))                      puntos = 60;
+            else if (palabras.every(w => nombre.includes(w)))   puntos = nombre.split(/\s+/).some(w => w.startsWith(palabras[0])) ? 45 : 40;
+            else if (q.length >= 3 && clave.includes(q))        puntos = 30;
+            if (puntos > 0) puntuados.push({ p, puntos });
+        }
+        return puntuados
+            .sort((a, b) => b.puntos - a.puntos || String(a.p.nombre).localeCompare(String(b.p.nombre)))
+            .slice(0, limite)
+            .map(x => x.p);
     }
 
     /** Ordena la lista indicada (ej. un resultado de búsqueda) sin modificarla */

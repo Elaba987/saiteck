@@ -57,7 +57,7 @@ export class UIManager {
 
         if (seccionId === 'ventas') {
             setTimeout(() => {
-                const claveInput = document.getElementById('buscarClaveVenta');
+                const claveInput = document.getElementById('buscarVenta');
                 if (claveInput) claveInput.focus();
             }, 100);
         }

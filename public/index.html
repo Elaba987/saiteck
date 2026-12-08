@@ -149,15 +149,15 @@
                         <form id="formProducto">
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label>Clave</label>
+                                    <label for="clave">Código (opcional)</label>
                                     <div class="input-scan-group">
-                                        <input type="number" id="clave" required placeholder="Código del producto">
+                                        <input type="number" id="clave" placeholder="Vacío = código interno automático">
                                         <button type="button" class="btn-scan btn-scan-primary"
                                                 id="btnEscanerProducto" title="Escanear código de barras">📷</button>
                                     </div>
                                 </div>
                                 <div class="form-group">
-                                    <label>Nombre</label>
+                                    <label for="nombre">Nombre *</label>
                                     <input type="text" id="nombre" required placeholder="Nombre del producto">
                                 </div>
                             </div>
@@ -171,14 +171,14 @@
 
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label>Precio de Compra (Proveedor)</label>
-                                    <input type="number" step="0.01" id="precioCompra" required>
+                                    <label for="precioCompra">Costo (opcional)</label>
+                                    <input type="number" step="0.01" id="precioCompra" placeholder="Lo que te cuesta">
                                     <small class="field-hint">
-                                        Este es el precio que usarán automáticamente el Catálogo de Proveedores y los Pedidos.
+                                        Sirve para calcular tu ganancia y lo usan el Catálogo de Proveedores y los Pedidos. Puedes dejarlo para después.
                                     </small>
                                 </div>
                                 <div class="form-group" id="grupoPrecioVenta">
-                                    <label id="labelPrecioVenta">Precio de Venta</label>
+                                    <label id="labelPrecioVenta" for="precioVenta">Precio de Venta *</label>
                                     <input type="number" step="0.01" id="precioVenta" required>
                                     <small id="grupoPrecioVentaKilo" class="field-hint is-accent hidden">
                                         💡 Precio por kilogramo
@@ -186,8 +186,8 @@
                                 </div>
                             </div>
                             <div class="form-group" id="grupoStock">
-                                <label id="labelStock">Stock</label>
-                                <input type="number" step="0.001" id="stock" required>
+                                <label id="labelStock" for="stock">Stock (opcional)</label>
+                                <input type="number" step="0.001" id="stock" placeholder="0">
                                 <small id="grupoKilos" class="field-hint is-accent hidden">
                                     📦 Cantidad en kilogramos disponibles
                                 </small>
@@ -200,6 +200,12 @@
                 <div class="card">
                     <h3>Lista de Productos</h3>
                     <div class="btn-row mb-md">
+                        <button id="btnLlegoMercancia" class="btn btn-primary">
+                            📦 Llegó mercancía
+                        </button>
+                        <button id="btnCodigosEtiquetas" class="btn btn-secondary">
+                            🏷️ Códigos y etiquetas
+                        </button>
                         <button id="btnDescargarAlmacen" class="btn btn-success">
                             📥 Descargar Inventario Completo
                         </button>
@@ -236,78 +242,98 @@
             <!-- ─── VENTAS ─── -->
             <section id="ventas" class="section hidden">
                 <div class="card">
-                    <h3>Realizar Venta</h3>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label>Buscar por Clave</label>
-                            <div class="input-scan-group">
-                                <input type="number" id="buscarClaveVenta" placeholder="Ingrese clave del producto">
-                                <button type="button" class="btn-scan btn-scan-primary"
-                                        id="btnEscanerVenta" title="Escanear código de barras">📷</button>
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label>Buscar por Nombre</label>
-                            <input type="text" id="buscarNombreVenta" placeholder="Buscar por nombre">
+                    <div class="venta-encabezado">
+                        <h3>Realizar Venta</h3>
+                        <div class="espera-barra">
+                            <div id="listaEspera" class="espera-lista"></div>
+                            <button type="button" id="btnPonerEnEspera" class="btn btn-secondary btn-sm"
+                                    title="Aparta esta venta para atender a otro cliente (hasta 3)">
+                                ⏸ Poner en espera
+                            </button>
                         </div>
                     </div>
+
+                    <!-- Un solo cuadro: código (lector o teclado) o nombre -->
                     <div class="form-group">
-                        <label>O seleccionar de la lista</label>
-                        <select id="selectProductoVenta">
-                            <option value="">-- Seleccione --</option>
-                        </select>
+                        <label for="buscarVenta">Código o nombre del producto</label>
+                        <div class="buscador-venta">
+                            <div class="input-scan-group">
+                                <input type="text" id="buscarVenta" autocomplete="off" autocapitalize="off"
+                                       spellcheck="false" role="combobox" aria-expanded="false"
+                                       aria-controls="sugerenciasVenta" aria-autocomplete="list"
+                                       placeholder="Escanea o escribe · 3*código para varias piezas">
+                                <input type="number" id="cantidadVenta" class="input-cantidad" min="1" step="1"
+                                       value="1" aria-label="Cantidad" title="Cantidad">
+                                <button type="button" class="btn btn-secondary" id="btnMultiplicarVenta"
+                                        title="Cambiar la cantidad (×N)">×N</button>
+                                <button type="button" class="btn-scan btn-scan-primary"
+                                        id="btnEscanerVenta" title="Escanear con la cámara">📷</button>
+                            </div>
+                            <ul id="sugerenciasVenta" class="sugerencias hidden" role="listbox"></ul>
+                        </div>
                     </div>
-                    <div id="infoProductoVenta"></div>
 
-                    <div class="form-group" id="cantidadVentaGroup">
-                        <label>Cantidad</label>
-                        <input type="number" id="cantidadVenta" min="1" value="1"
-                               placeholder="Presiona Enter para agregar.">
-                    </div>
+                    <!-- «No registrado», avisos del producto -->
+                    <div id="infoProductoVenta" aria-live="polite"></div>
 
+                    <!-- Producto a granel: gramos o precio -->
                     <div id="granelVentaGroup" style="display:none;">
+                        <p class="granel-titulo" id="granelVentaTitulo"></p>
                         <div class="form-row">
                             <div class="form-group">
-                                <label>💰 Precio a cobrar ($)</label>
+                                <label for="granelPrecio">💰 Precio a cobrar ($)</label>
                                 <input type="number" step="0.01" id="granelPrecio" placeholder="Ingresa el precio">
                             </div>
                             <div class="form-group">
-                                <label>⚖️ Gramaje (gramos)</label>
+                                <label for="granelGramos">⚖️ Gramaje (gramos)</label>
                                 <input type="number" step="1" id="granelGramos" placeholder="O ingresa los gramos">
                             </div>
                         </div>
-                        <p class="field-hint mb-sm">
-                            Puedes calcular uno a partir del otro automáticamente.
-                        </p>
+                        <div class="btn-row">
+                            <button type="button" id="btnAgregarGranel" class="btn btn-success">Agregar (Enter)</button>
+                            <button type="button" id="btnCancelarGranel" class="btn btn-secondary">Cancelar</button>
+                        </div>
                     </div>
-
-                    <button id="btnAgregarVenta" class="btn btn-success">Agregar a Venta</button>
 
                     <div id="listaVenta" class="mt-lg"></div>
 
-                    <!-- ── Sección de cobro ── -->
+                    <!-- ── Cobro ── -->
                     <div class="cobro-panel">
                         <h3>Total: $<span id="totalVenta">0.00</span></h3>
 
+                        <div class="billetes-row" id="billetesVenta" role="group" aria-label="Pago con billete">
+                            <button type="button" class="btn btn-secondary btn-billete" data-billete="50">$50</button>
+                            <button type="button" class="btn btn-secondary btn-billete" data-billete="100">$100</button>
+                            <button type="button" class="btn btn-secondary btn-billete" data-billete="200">$200</button>
+                            <button type="button" class="btn btn-secondary btn-billete" data-billete="500">$500</button>
+                            <button type="button" id="btnPagoExacto" class="btn btn-secondary btn-billete">Exacto</button>
+                        </div>
+
                         <div class="form-row">
                             <div class="form-group">
-                                <label>Pago del Cliente (Efectivo)</label>
+                                <label for="pagoCliente">Pago del cliente (efectivo)</label>
                                 <input type="number" step="0.01" id="pagoCliente" placeholder="0.00">
                             </div>
                             <div class="form-group">
-                                <label>Cambio</label>
-                                <input type="text" id="cambioVenta" readonly>
+                                <label for="cambioVenta">Cambio</label>
+                                <input type="text" id="cambioVenta" class="cambio-grande" readonly>
                             </div>
                         </div>
 
-                        <!-- Botones de pago -->
                         <div class="pago-btns-row">
-                            <button id="btnPagoExacto" class="btn btn-secondary">💵 Pago Exacto</button>
-                            <button id="btnFinalizarVenta" class="btn btn-primary">✅ Cobrar Efectivo</button>
+                            <button id="btnFinalizarVenta" class="btn btn-primary">✅ Cobrar efectivo (Enter)</button>
                             <button id="btnCobrarTarjeta" class="btn-tarjeta" title="Cobrar con Mercado Pago Point">
                                 <span class="mp-logo">💳</span>
                                 Cobrar con Tarjeta
                             </button>
+                        </div>
+
+                        <!-- Resultado del último cobro: el cambio queda a la vista y la siguiente venta ya está lista -->
+                        <div id="resultadoCobro" class="resultado-cobro hidden" role="status" aria-live="polite">
+                            <div class="resultado-cobro-etiqueta" id="resultadoCobroTicket"></div>
+                            <div class="resultado-cobro-cambio" id="resultadoCobroCambio"></div>
+                            <div class="resultado-cobro-nota" id="resultadoCobroNota"></div>
+                            <button type="button" id="btnTicketUltimaVenta" class="btn btn-secondary btn-sm">📥 Descargar ticket</button>
                         </div>
                     </div>
                 </div>
@@ -725,6 +751,120 @@
     ═══════════════════════════════════════════════════════ -->
 
     <!-- Modal Editar Producto -->
+    <!-- ═══ Alta rápida de producto (UX-03 / UX-07) ═══ -->
+    <div id="modalAltaRapida" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>➕ Registrar producto</h3>
+                <button class="modal-close" id="cerrarModalAltaRapida">×</button>
+            </div>
+            <form id="formAltaRapida">
+                <p id="altaRapidaCodigo" class="section-desc"></p>
+                <div class="form-group">
+                    <label for="altaRapidaNombre">Nombre *</label>
+                    <input type="text" id="altaRapidaNombre" required placeholder="Nombre del producto">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="altaRapidaPrecio">Precio de venta *</label>
+                        <input type="number" step="0.01" min="0" id="altaRapidaPrecio" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="altaRapidaCosto">Costo (opcional)</label>
+                        <input type="number" step="0.01" min="0" id="altaRapidaCosto">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="altaRapidaStock">Stock (opcional)</label>
+                        <input type="number" step="0.001" min="0" id="altaRapidaStock" placeholder="0">
+                    </div>
+                    <div class="form-group">
+                        <label class="check-label check-granel" for="altaRapidaGranel">
+                            <input type="checkbox" id="altaRapidaGranel">
+                            ⚖️ A granel (precio por kg)
+                        </label>
+                    </div>
+                </div>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-secondary" id="btnCancelarAltaRapida">Cancelar</button>
+                    <button type="submit" class="btn btn-primary" id="btnGuardarAltaRapida">Registrar y seguir</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ═══ Llegó mercancía (UX-06) ═══ -->
+    <div id="modalLlegada" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content modal-lg">
+            <div class="modal-header">
+                <h3>📦 Llegó mercancía</h3>
+                <button class="modal-close" id="cerrarModalLlegada">×</button>
+            </div>
+            <p class="field-hint">Escanea o busca cada producto, anota cuántos llegaron y, si quieres, su costo. Se suma al stock de una sola vez.</p>
+            <div class="form-group">
+                <label for="llegadaProveedor">Proveedor (opcional)</label>
+                <select id="llegadaProveedor"><option value="">Sin proveedor</option></select>
+            </div>
+            <div class="form-group">
+                <label for="llegadaBuscar">Producto</label>
+                <div class="buscador-venta">
+                    <div class="input-scan-group">
+                        <input type="text" id="llegadaBuscar" autocomplete="off" spellcheck="false"
+                               aria-controls="llegadaSugerencias" placeholder="Escanea o escribe · 12*código para varias piezas">
+                        <button type="button" class="btn-scan btn-scan-primary" id="btnEscanerLlegada" title="Escanear con la cámara">📷</button>
+                    </div>
+                    <ul id="llegadaSugerencias" class="sugerencias hidden" role="listbox"></ul>
+                </div>
+            </div>
+            <div id="llegadaAviso" aria-live="polite"></div>
+            <div class="table-wrap">
+                <table id="tablaLlegada">
+                    <thead><tr><th>Producto</th><th>Cantidad</th><th>Costo (opcional)</th><th></th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <div id="llegadaResumen" class="info-panel is-primary hidden"></div>
+            <div class="btn-row">
+                <button type="button" class="btn btn-secondary" id="btnCancelarLlegada">Cancelar</button>
+                <button type="button" class="btn btn-primary" id="btnRegistrarLlegada">✅ Registrar entrada</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ Códigos de barras y etiquetas (UX-07) ═══ -->
+    <div id="modalCodigos" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🏷️ Códigos y etiquetas</h3>
+                <button class="modal-close" id="cerrarModalCodigos">×</button>
+            </div>
+            <div class="config-section">
+                <h4>Crear códigos nuevos</h4>
+                <p class="section-desc">Códigos de barras propios de 13 dígitos (EAN-13), listos para imprimir y pegar en productos que no traen código. No se repiten.</p>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="codigosCantidad">¿Cuántos?</label>
+                        <input type="number" id="codigosCantidad" min="1" max="500" step="1" value="24">
+                    </div>
+                </div>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-primary" id="btnCrearCodigosDescargar">📥 Crear y descargar hoja</button>
+                    <button type="button" class="btn btn-secondary" id="btnCrearCodigosImprimir">🖨️ Crear e imprimir</button>
+                </div>
+            </div>
+            <div class="config-section">
+                <h4>Etiquetas de mis productos</h4>
+                <p class="section-desc">Hoja con el código de barras, número, nombre y precio de los productos que ya tienen un código de 13 dígitos.</p>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-success" id="btnEtiquetasProductosDescargar">📥 Descargar hoja</button>
+                    <button type="button" class="btn btn-secondary" id="btnEtiquetasProductosImprimir">🖨️ Imprimir</button>
+                </div>
+            </div>
+            <p class="field-hint">La hoja se abre en el navegador: imprímela (Ctrl+P) o guárdala como PDF.</p>
+        </div>
+    </div>
+
     <!-- ═══ Devolución de venta (K-03) ═══ -->
     <div id="modalDevolucion" class="modal-overlay hidden" style="display:none;">
         <div class="modal-content">

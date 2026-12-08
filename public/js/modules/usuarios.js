@@ -555,6 +555,28 @@ export class UsuariosManager {
     }
 
     // ─────────────────────────────────────────────────────────
+    // ENTRADA DIRECTA (UX-08)
+    // ─────────────────────────────────────────────────────────
+
+    /** ¿La cuenta solo tiene al administrador principal? (negocio de una sola persona) */
+    soloAdministradorPrincipal() {
+        return this.usuarios.length === 1 && this.usuarios[0].esPrincipal === true;
+    }
+
+    /**
+     * Con un solo perfil no hay a quién elegir ni NIP que pedir al entrar: se
+     * usa al administrador principal. El NIP queda para las acciones sensibles
+     * (cambiar precios, borrar, gestionar usuarios), que lo piden en el momento
+     * a través de asegurarAutorizacion().
+     * @returns {boolean} true si se entró directo
+     */
+    entrarDirectoSiEsPerfilUnico() {
+        if (!this.soloAdministradorPrincipal()) return false;
+        this.establecerUsuarioActual(this.usuarios[0]);
+        return true;
+    }
+
+    // ─────────────────────────────────────────────────────────
     // INICIALIZACIÓN
     // ─────────────────────────────────────────────────────────
     async inicializar() {

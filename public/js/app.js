@@ -1,7 +1,7 @@
 // app.js - Módulo principal de la aplicación
 
 import { ProductosManager }    from './modules/productos.js';
-import { VentasManager }       from './modules/ventas.js';
+import { VentasManager, interpretarEntrada, MAXIMO_EN_ESPERA } from './modules/ventas.js';
 import { ProveedoresManager }  from './modules/proveedores.js';
 import { ReportesManager }     from './modules/reportes.js';
 import { DashboardManager }    from './modules/dashboard.js';
@@ -14,6 +14,7 @@ import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
 import { MercadoPagoManager }  from './modules/mercadopago.js';
 import { PedidosManager }      from './modules/pedidos.js';
+import { descargarArchivoTexto } from './modules/descargas.js';
 import { escaparHTML as esc, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
 
 // El simulador de pagos aprueba cobros SIN cobrar nada: solo existe cuando la
@@ -583,15 +584,22 @@ class TiendaApp {
         if (btnVenta) {
             btnVenta.addEventListener('click', () => {
                 this.escanerManager.abrir((codigo) => {
-                    const campo = document.getElementById('buscarClaveVenta');
+                    const campo = document.getElementById('buscarVenta');
                     if (!campo) return;
                     campo.value = codigo;
-                    campo.dispatchEvent(new Event('input'));
-                    setTimeout(() => {
-                        campo.dispatchEvent(new KeyboardEvent('keydown', {
-                            key: 'Enter', code: 'Enter', bubbles: true, cancelable: true
-                        }));
-                    }, 80);
+                    this._buscadorVenta?.ejecutar();
+                });
+            });
+        }
+
+        const btnLlegada = document.getElementById('btnEscanerLlegada');
+        if (btnLlegada) {
+            btnLlegada.addEventListener('click', () => {
+                this.escanerManager.abrir((codigo) => {
+                    const campo = document.getElementById('llegadaBuscar');
+                    if (!campo) return;
+                    campo.value = codigo;
+                    this._buscadorLlegada?.ejecutar();
                 });
             });
         }
@@ -755,7 +763,8 @@ class TiendaApp {
         const contenedor = document.getElementById('profilesList');
         try {
             await this.usuariosManager.inicializar();
-            this._mostrarNIPGenerado();
+            // Si se acaba de crear el NIP, se muestra una sola vez antes de entrar
+            await this._mostrarNIPGenerado();
         } catch (error) {
             console.error('Error al cargar perfiles:', error);
             contenedor.innerHTML = `
@@ -765,6 +774,12 @@ class TiendaApp {
                 </div>`;
             document.getElementById('btnReintentarPerfiles')
                 ?.addEventListener('click', () => this.cargarPantallaPerfil());
+            return;
+        }
+        // UX-08: con un único perfil (el administrador principal) no hay a quién
+        // elegir: se entra directo y el NIP solo se pide en acciones sensibles.
+        if (this.usuariosManager.entrarDirectoSiEsPerfilUnico()) {
+            this._iniciarSesionDePerfil(this.usuariosManager.obtenerUsuarioActual());
             return;
         }
         const perfiles = this.usuariosManager.obtenerTodos();
@@ -810,6 +825,11 @@ class TiendaApp {
         if (!nipValido) return;
 
         this.usuariosManager.establecerUsuarioActual(perfil);
+        this._iniciarSesionDePerfil(perfil);
+    }
+
+    /** Pasos comunes al entrar a la app (con NIP o directo) */
+    _iniciarSesionDePerfil(perfil) {
         this.auditoriaManager.registrar('SESION_INICIO', { perfil: perfil.nombre, rol: perfil.rol }, perfil);
 
         if (this.datosInicializados) {
@@ -838,7 +858,8 @@ class TiendaApp {
             { id: 'modalTerminal',        cerrarId: 'cerrarModalTerminal' },
             { id: 'modalDetalleProveedor', cerrarId: 'cerrarModalDetalleProveedor' },
             { id: 'modalPedidoCatalogo',   cerrarId: 'cerrarModalPedidoCatalogo' },
-            { id: 'modalRecepcionPedido',  cerrarId: 'cerrarModalRecepcionPedido' }
+            { id: 'modalRecepcionPedido',  cerrarId: 'cerrarModalRecepcionPedido' },
+            { id: 'modalLlegada',          cerrarId: 'cerrarModalLlegada' }
         ];
         modales.forEach(({ id, cerrarId }) => {
             const modal     = document.getElementById(id);
@@ -899,6 +920,9 @@ class TiendaApp {
     inicializarEventListeners() {
         this.inicializarProductos();
         this.inicializarVentas();
+        this.inicializarAltaRapida();
+        this.inicializarLlegada();
+        this.inicializarCodigos();
         this.inicializarProveedores();
         this.inicializarReportes();
         this.inicializarTerminales();
@@ -943,13 +967,13 @@ class TiendaApp {
         if (esGranel) {
             grupoKilos?.classList.remove('hidden');
             grupoKilosPV?.classList.remove('hidden');
-            if (labelStock)   labelStock.textContent   = 'Kilos disponibles';
-            if (labelPrecioV) labelPrecioV.textContent = 'Precio por kilo (Venta)';
+            if (labelStock)   labelStock.textContent   = 'Kilos disponibles (opcional)';
+            if (labelPrecioV) labelPrecioV.textContent = 'Precio por kilo (Venta) *';
         } else {
             grupoKilos?.classList.add('hidden');
             grupoKilosPV?.classList.add('hidden');
-            if (labelStock)   labelStock.textContent   = 'Stock';
-            if (labelPrecioV) labelPrecioV.textContent = 'Precio de Venta';
+            if (labelStock)   labelStock.textContent   = 'Stock (opcional)';
+            if (labelPrecioV) labelPrecioV.textContent = 'Precio de Venta *';
         }
     }
 
@@ -983,7 +1007,8 @@ class TiendaApp {
         const resultado = await this.productosManager.agregar(producto);
         if (resultado.enProceso) return;
         if (resultado.success) {
-            this.uiManager.mostrarMensaje('mensajeProductos', `✓ ${resultado.message}`, 'success');
+            this.uiManager.mostrarMensaje('mensajeProductos',
+                `✓ ${resultado.message}${resultado.claveAutomatica ? ` — código asignado: ${resultado.clave}` : ''}`, 'success');
             this.uiManager.limpiarFormulario(document.getElementById('formProducto'));
             if (document.getElementById('esGranel')) document.getElementById('esGranel').checked = false;
             this._toggleCamposGranel();
@@ -1068,31 +1093,179 @@ class TiendaApp {
     // VENTAS
     // ============================================================
     inicializarVentas() {
-        const buscarClave = document.getElementById('buscarClaveVenta');
-        buscarClave.addEventListener('input', () => this.buscarProductoPorClave());
-        buscarClave.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                if (this.productoSeleccionado) {
-                    if (this.productoSeleccionado.esGranel) {
-                        document.getElementById('granelGramos')?.focus();
-                    } else {
-                        this.agregarAVenta();
-                    }
-                }
-            }
+        // ── Un solo cuadro para código o nombre (UX-01, UX-02, UX-03) ──
+        this._buscadorVenta = this._crearBuscadorProductos({
+            inputId:    'buscarVenta',
+            listaId:    'sugerenciasVenta',
+            cantidadExtra: () => {
+                const n = Math.floor(leerNumero(document.getElementById('cantidadVenta')?.value));
+                return n >= 1 ? n : 1;
+            },
+            alElegir:       (producto, cantidad) => this._elegirProductoVenta(producto, cantidad),
+            alNoRegistrado: (codigo, cantidad)   => this._mostrarNoRegistrado(codigo, cantidad),
+            alSinResultados:(termino)            => this._mostrarAvisoVenta(`No hay productos que coincidan con «${esc(termino)}».`),
+            alEnterVacio:   () => this._enterSinTexto()
         });
 
-        document.getElementById('buscarNombreVenta').addEventListener('input', () => this.buscarProductoPorNombre());
-        document.getElementById('selectProductoVenta').addEventListener('change', () => this.seleccionarProductoPorNombre());
-        document.getElementById('btnAgregarVenta').addEventListener('click',   () => this.agregarAVenta());
-        document.getElementById('pagoCliente').addEventListener('input',       () => this.calcularCambio());
+        const campoBuscar = document.getElementById('buscarVenta');
+        campoBuscar.addEventListener('input', () => {
+            // Escribir de nuevo descarta avisos y el resultado del cobro anterior
+            document.getElementById('infoProductoVenta').innerHTML = '';
+        });
+
+        // Cantidad: Enter aplica lo escrito (o vuelve al buscador); «×N» lleva el foco ahí
+        const campoCantidad = document.getElementById('cantidadVenta');
+        campoCantidad.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (campoBuscar.value.trim()) this._buscadorVenta.ejecutar();
+            else campoBuscar.focus();
+        });
+        document.getElementById('btnMultiplicarVenta')?.addEventListener('click', () => {
+            campoCantidad.focus();
+            campoCantidad.select();
+        });
+
+        // «No registrado» → «Registrar ahora»
+        document.getElementById('infoProductoVenta').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-accion="registrar-ahora"]');
+            if (btn) this.abrirAltaRapida({ codigo: btn.dataset.codigo, contexto: 'venta', cantidad: Number(btn.dataset.cantidad) || 1 });
+        });
+
+        // ── Granel ──
+        document.getElementById('btnAgregarGranel')?.addEventListener('click', () => this._confirmarGranel());
+        document.getElementById('btnCancelarGranel')?.addEventListener('click', () => this._cerrarGranel());
+        this._inicializarGranelListeners();
+
+        // ── Cobro (UX-04): billetes, exacto, Enter cobra ──
+        const pago = document.getElementById('pagoCliente');
+        pago.addEventListener('input', () => this.calcularCambio());
+        pago.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (!pago.value) this.establecerPagoExacto();
+            this.finalizarVenta();
+        });
+        document.getElementById('billetesVenta')?.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-billete]');
+            if (!btn) return;
+            this.establecerPagoConBillete(Number(btn.dataset.billete));
+        });
         document.getElementById('btnPagoExacto').addEventListener('click',     () => this.establecerPagoExacto());
         document.getElementById('btnFinalizarVenta').addEventListener('click', () => this.finalizarVenta());
-
         document.getElementById('btnCobrarTarjeta')?.addEventListener('click', () => this.abrirModalCobrarTarjeta());
+        document.getElementById('btnTicketUltimaVenta')?.addEventListener('click', () => {
+            if (this._ultimaVenta) this.ventasManager.descargarTicket(this._ultimaVenta.venta, this._ultimaVenta.ticket);
+        });
 
-        this._inicializarGranelListeners();
+        // ── Ventas en espera (UX-05) ──
+        document.getElementById('btnPonerEnEspera')?.addEventListener('click', () => this.ponerVentaEnEspera());
+        document.getElementById('listaEspera')?.addEventListener('click', (e) => this._clicEnEspera(e));
+    }
+
+    /**
+     * Cuadro de búsqueda con sugerencias, reutilizable (venta y «Llegó mercancía»).
+     * El lector de códigos "teclea" el código y pulsa Enter: eso agrega solo.
+     *
+     * @param {object} cfg
+     * @param {string} cfg.inputId / cfg.listaId  elementos del cuadro y de la lista
+     * @param {() => number} cfg.cantidadExtra    cantidad del campo «×N» (1 por defecto)
+     * @param {(producto, cantidad) => void} cfg.alElegir
+     * @param {(codigo, cantidad) => void} [cfg.alNoRegistrado]
+     * @param {(termino) => void} [cfg.alSinResultados]
+     * @param {() => void} [cfg.alEnterVacio]
+     */
+    _crearBuscadorProductos(cfg) {
+        const input = document.getElementById(cfg.inputId);
+        const lista = document.getElementById(cfg.listaId);
+        let sugerencias = [];
+        let activa = -1;
+
+        const ocultar = () => {
+            sugerencias = []; activa = -1;
+            lista.classList.add('hidden');
+            lista.innerHTML = '';
+            input.setAttribute('aria-expanded', 'false');
+        };
+        const marcar = () => {
+            [...lista.children].forEach((li, i) => li.classList.toggle('is-activa', i === activa));
+            lista.children[activa]?.scrollIntoView?.({ block: 'nearest' });
+        };
+        const mostrar = () => {
+            const { termino } = interpretarEntrada(input.value);
+            sugerencias = termino ? this.productosManager.buscarSugerencias(termino) : [];
+            activa = -1;
+            if (sugerencias.length === 0) { ocultar(); return; }
+            lista.innerHTML = sugerencias.map((p, i) => {
+                const stock = stockVisible(p);
+                const precio = p.esGranel ? `$${p.precioVenta.toFixed(2)}/kg` : `$${p.precioVenta.toFixed(2)}`;
+                return `<li class="sugerencia-item" role="option" data-indice="${i}">
+                    <span class="sugerencia-nombre">${esc(p.nombre)}${p.esGranel ? ' ⚖' : ''}</span>
+                    <span class="sugerencia-meta">${esc(p.clave)} · ${precio} · stock ${p.esGranel ? stock.toFixed(2) : stock}</span>
+                </li>`;
+            }).join('');
+            lista.classList.remove('hidden');
+            input.setAttribute('aria-expanded', 'true');
+        };
+
+        const elegir = (producto, textoOriginal) => {
+            const { cantidad, explicita } = interpretarEntrada(textoOriginal);
+            ocultar();
+            input.value = '';
+            cfg.alElegir(producto, explicita ? cantidad : cfg.cantidadExtra());
+        };
+
+        const ejecutar = () => {
+            const texto = input.value;
+            if (!texto.trim()) { cfg.alEnterVacio?.(); return; }
+
+            // Sugerencia resaltada con las flechas: gana sobre lo demás
+            if (activa >= 0 && sugerencias[activa]) { elegir(sugerencias[activa], texto); return; }
+
+            const r = this.ventasManager.resolverEntrada(texto);
+            const { cantidad, explicita } = interpretarEntrada(texto);
+            const cant = explicita ? cantidad : cfg.cantidadExtra();
+            switch (r.tipo) {
+                case 'agregar':
+                case 'granel':
+                    elegir(r.producto, texto); break;
+                case 'sugerencias':
+                    // Varias coincidencias: Enter toma la mejor (la primera de la lista)
+                    elegir(r.sugerencias[0], texto); break;
+                case 'no-registrado':
+                    ocultar();
+                    cfg.alNoRegistrado?.(r.codigo, cant); break;
+                case 'sin-resultados':
+                    ocultar();
+                    cfg.alSinResultados?.(r.termino); break;
+            }
+        };
+
+        input.addEventListener('input', mostrar);
+        input.addEventListener('focus', () => { if (input.value.trim()) mostrar(); });
+        input.addEventListener('blur',  () => setTimeout(ocultar, 150));
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown' && sugerencias.length) {
+                e.preventDefault(); activa = (activa + 1) % sugerencias.length; marcar();
+            } else if (e.key === 'ArrowUp' && sugerencias.length) {
+                e.preventDefault(); activa = activa <= 0 ? sugerencias.length - 1 : activa - 1; marcar();
+            } else if (e.key === 'Escape') {
+                ocultar();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                ejecutar();
+            }
+        });
+        // mousedown (no click): se dispara antes del blur que oculta la lista
+        lista.addEventListener('mousedown', (e) => {
+            const li = e.target.closest('[data-indice]');
+            if (!li) return;
+            e.preventDefault();
+            const producto = sugerencias[Number(li.dataset.indice)];
+            if (producto) elegir(producto, input.value);
+        });
+
+        return { ejecutar, ocultar, enfocar: () => input.focus() };
     }
 
     _inicializarGranelListeners() {
@@ -1108,7 +1281,8 @@ class TiendaApp {
                 if (precio > 0 && granelGramos) granelGramos.value = gramos.toFixed(1);
             });
             granelPrecio.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); this.agregarAVenta(); }
+                if (e.key === 'Enter') { e.preventDefault(); this._confirmarGranel(); }
+                if (e.key === 'Escape') this._cerrarGranel();
             });
         }
 
@@ -1121,186 +1295,461 @@ class TiendaApp {
                 if (gramos > 0 && granelPrecio) granelPrecio.value = precio.toFixed(2);
             });
             granelGramos.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); this.agregarAVenta(); }
+                if (e.key === 'Enter') { e.preventDefault(); this._confirmarGranel(); }
+                if (e.key === 'Escape') this._cerrarGranel();
             });
         }
     }
 
+    /** Ya no hay lista desplegable: se conserva el nombre porque el resto del código lo llama */
     actualizarSelectVentas() {
-        const select = document.getElementById('selectProductoVenta');
-        this._productosEnSelect = this.productosManager.obtenerTodos();
-        this.uiManager.actualizarSelectProductos(this._productosEnSelect, select);
+        this._refrescarAvisoStockVenta();
     }
 
-    buscarProductoPorClave() {
-        const clave = document.getElementById('buscarClaveVenta').value;
-        if (!clave) {
-            this.productoSeleccionado = null;
-            document.getElementById('infoProductoVenta').innerHTML = '';
-            this._ocultarGranel();
-            return;
-        }
-        const producto = this.productosManager.obtenerPorClave(clave);
-        if (producto) {
-            this.productoSeleccionado = producto;
-            document.getElementById('buscarNombreVenta').value   = '';
-            document.getElementById('selectProductoVenta').value = '';
-            this.mostrarInfoProductoVenta();
-        } else {
-            this.productoSeleccionado = null;
-            document.getElementById('infoProductoVenta').innerHTML = '';
-            this._ocultarGranel();
-        }
-    }
-
-    buscarProductoPorNombre() {
-        const termino = document.getElementById('buscarNombreVenta').value;
-        if (!termino) { this.actualizarSelectVentas(); return; }
-        const productos = this.productosManager.buscar(termino);
-        this._productosEnSelect = productos;
-        if (productos.length === 1) {
-            this.productoSeleccionado = productos[0];
-            this.mostrarInfoProductoVenta();
-        } else {
-            // No dejar seleccionado un producto que ya no corresponde a lo escrito
-            this._limpiarSeleccionVenta();
-        }
-        this.uiManager.actualizarSelectProductos(productos, document.getElementById('selectProductoVenta'));
-    }
-
-    _limpiarSeleccionVenta() {
-        this.productoSeleccionado = null;
-        document.getElementById('infoProductoVenta').innerHTML = '';
-        this._ocultarGranel();
-    }
-
-    seleccionarProductoPorNombre() {
-        const select = document.getElementById('selectProductoVenta');
-        const idx    = select.value;
-        if (idx === '' || idx === null || idx === undefined) {
-            this.productoSeleccionado = null;
-            document.getElementById('infoProductoVenta').innerHTML = '';
-            this._ocultarGranel();
-            return;
-        }
-        const lista    = this._productosEnSelect || this.productosManager.obtenerTodos();
-        const producto = lista[parseInt(idx)];
-        if (producto) {
-            this.productoSeleccionado = producto;
-            document.getElementById('buscarClaveVenta').value  = producto.clave;
-            document.getElementById('buscarNombreVenta').value = producto.nombre;
-            this.mostrarInfoProductoVenta();
-        }
-    }
-
-    mostrarInfoProductoVenta() {
-        const producto   = this.productoSeleccionado;
+    _mostrarAvisoVenta(html, tipo = 'warning') {
         const contenedor = document.getElementById('infoProductoVenta');
-        if (!producto || !contenedor) return;
+        if (contenedor) contenedor.innerHTML = `<div class="info-panel is-${tipo}">${html}</div>`;
+    }
 
-        const stockReal   = stockVisible(producto);
-        const stockTexto  = producto.esGranel ? `${stockReal.toFixed(3)} kg` : stockReal;
-        const faltante    = stockFaltante(producto);
-        const avisoStock  = this.ventasManager.permiteSinExistencias() && stockReal <= 0
-            ? `<br><small class="text-warning">⚠ Sin existencias registradas: se podrá vender y quedará por conciliar${faltante > 0 ? ` (ya hay ${producto.esGranel ? faltante.toFixed(3) + ' kg' : faltante} vendidos sin stock)` : ''}.</small>`
-            : '';
-        const precioTexto = producto.esGranel ? `$${producto.precioVenta.toFixed(2)}/kg` : `$${producto.precioVenta.toFixed(2)}`;
+    _refrescarAvisoStockVenta() { /* el aviso de stock se muestra al elegir el producto */ }
 
-        contenedor.innerHTML = `
-            <div class="info-panel is-success">
-                <strong>${esc(producto.nombre)}</strong>
-                ${producto.esGranel ? '<span class="badge badge-primary">⚖ Granel</span>' : ''}
-                <br>
-                <small>Precio: ${precioTexto} | Stock disponible: ${esc(stockTexto)}</small>${avisoStock}
-            </div>
-        `;
+    /** Elegir un producto (lector, Enter, sugerencia): agrega directo; el granel pide peso */
+    _elegirProductoVenta(producto, cantidad) {
+        const vigente = (producto.id && this.productosManager.obtenerPorId(producto.id)) || producto;
+        if (vigente.esGranel) { this._pedirGranel(vigente); return; }
+        this._agregarProductoEnVenta(vigente, { cantidad });
+    }
 
-        if (producto.esGranel) {
-            this._mostrarGranel();
-        } else {
-            this._ocultarGranel();
-            const cantInput = document.getElementById('cantidadVenta');
-            if (cantInput) { cantInput.value = 1; cantInput.focus(); }
+    _agregarProductoEnVenta(producto, opciones) {
+        const resultado = this.ventasManager.agregarConValidacion(producto, opciones);
+        if (!resultado.success) {
+            this.uiManager.advertencia(resultado.message);
+            document.getElementById('buscarVenta')?.focus();
+            return false;
         }
+        this._ocultarResultadoCobro();
+        const campoCantidad = document.getElementById('cantidadVenta');
+        if (campoCantidad) campoCantidad.value = 1;
+        document.getElementById('infoProductoVenta').innerHTML = '';
+
+        // Aviso discreto si lo vendido supera las existencias registradas (K-02)
+        const stock = stockVisible(producto);
+        if (this.ventasManager.permiteSinExistencias() && !producto.esGranel &&
+            this.ventasManager.obtenerStockEnCarrito(producto.clave) > stock) {
+            this._mostrarAvisoVenta(`⚠ «${esc(producto.nombre)}» no tiene existencias registradas: se vende y queda <strong>por conciliar</strong>.`);
+        }
+        this.actualizarVistaVentaActual();
+        document.getElementById('buscarVenta')?.focus();
+        return true;
     }
 
-    _mostrarGranel() {
-        const grupoGranel   = document.getElementById('granelVentaGroup');
-        const cantidadGroup = document.getElementById('cantidadVentaGroup');
-        if (grupoGranel)   grupoGranel.style.display = 'block';
-        if (cantidadGroup) cantidadGroup.style.display = 'none';
-        const granelGramos = document.getElementById('granelGramos');
+    // ── Granel ──
+    _pedirGranel(producto) {
+        this.productoSeleccionado = producto;
+        const grupo = document.getElementById('granelVentaGroup');
+        document.getElementById('granelVentaTitulo').textContent =
+            `${producto.nombre} — $${producto.precioVenta.toFixed(2)}/kg`;
         document.getElementById('granelPrecio').value = '';
-        if (granelGramos) { granelGramos.value = ''; granelGramos.focus(); }
+        const gramos = document.getElementById('granelGramos');
+        gramos.value = '';
+        grupo.style.display = 'block';
+        gramos.focus();
     }
 
-    _ocultarGranel() {
-        const grupoGranel   = document.getElementById('granelVentaGroup');
-        const cantidadGroup = document.getElementById('cantidadVentaGroup');
-        if (grupoGranel)   grupoGranel.style.display = 'none';
-        if (cantidadGroup) cantidadGroup.style.display = 'block';
+    _cerrarGranel() {
+        this.productoSeleccionado = null;
+        const grupo = document.getElementById('granelVentaGroup');
+        if (grupo) grupo.style.display = 'none';
+        document.getElementById('buscarVenta')?.focus();
     }
 
-    agregarAVenta() {
-        if (!this.productoSeleccionado) { this.uiManager.advertencia('Seleccione un producto'); return; }
+    _confirmarGranel() {
+        const producto = this.productoSeleccionado;
+        if (!producto) return;
+        const vigente = (producto.id && this.productosManager.obtenerPorId(producto.id)) || producto;
+        const ok = this._agregarProductoEnVenta(vigente, {
+            gramos: document.getElementById('granelGramos').value,
+            precio: document.getElementById('granelPrecio').value
+        });
+        if (ok) this._cerrarGranel();
+    }
 
-        // Usar los datos vigentes: el precio o el stock pudieron cambiar desde la selección
-        const idElegido = this.productoSeleccionado.id;
-        const producto  = idElegido ? this.productosManager.obtenerPorId(idElegido) : this.productoSeleccionado;
-        if (!producto) {
-            this.uiManager.advertencia('Ese producto ya no existe en Productos');
-            this._limpiarSeleccionVenta();
+    // ── Código desconocido (UX-03) ──
+    _mostrarNoRegistrado(codigo, cantidad) {
+        const contenedor = document.getElementById('infoProductoVenta');
+        const puede = this.usuariosManager.tienePermiso('productos_crear');
+        contenedor.innerHTML = `
+            <div class="aviso-no-registrado">
+                <span>❓ El código <strong>${esc(codigo)}</strong> no está registrado.</span>
+                ${puede ? `<button type="button" class="btn btn-primary btn-sm" data-accion="registrar-ahora"
+                        data-codigo="${esc(codigo)}" data-cantidad="${esc(cantidad)}">➕ Registrar ahora</button>` : ''}
+            </div>`;
+        document.getElementById('buscarVenta')?.focus();
+    }
+
+    /** Enter con el cuadro vacío: cobrar (si ya hay pago) o ir al pago */
+    _enterSinTexto() {
+        const items = this.ventasManager.obtenerVentaActual();
+        if (items.length === 0) return;
+        const total = this.ventasManager.calcularTotal();
+        const pago  = redondearMoneda(parseFloat(document.getElementById('pagoCliente').value) || 0);
+        if (pago >= total) { this.finalizarVenta(); return; }
+        const campoPago = document.getElementById('pagoCliente');
+        campoPago.focus();
+        campoPago.select();
+    }
+
+    // ============================================================
+    // LLEGÓ MERCANCÍA (UX-06)
+    // ============================================================
+    inicializarLlegada() {
+        this._llegada = new Map();   // productoId → { producto, cantidad, costo, actualizar }
+
+        this._buscadorLlegada = this._crearBuscadorProductos({
+            inputId: 'llegadaBuscar',
+            listaId: 'llegadaSugerencias',
+            cantidadExtra: () => 1,
+            alElegir:       (producto, cantidad) => this._agregarALlegada(producto, cantidad),
+            alNoRegistrado: (codigo, cantidad) => {
+                const puede = this.usuariosManager.tienePermiso('productos_crear');
+                document.getElementById('llegadaAviso').innerHTML = `
+                    <div class="aviso-no-registrado">
+                        <span>❓ El código <strong>${esc(codigo)}</strong> no está registrado.</span>
+                        ${puede ? `<button type="button" class="btn btn-primary btn-sm" data-accion="registrar-ahora"
+                            data-codigo="${esc(codigo)}" data-cantidad="${esc(cantidad)}">➕ Registrar ahora</button>` : ''}
+                    </div>`;
+            },
+            alSinResultados: (termino) => {
+                document.getElementById('llegadaAviso').innerHTML =
+                    `<div class="info-panel is-warning">No hay productos que coincidan con «${esc(termino)}».</div>`;
+            }
+        });
+        document.getElementById('llegadaBuscar').addEventListener('input', () => {
+            document.getElementById('llegadaAviso').innerHTML = '';
+        });
+        document.getElementById('llegadaAviso').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-accion="registrar-ahora"]');
+            if (btn) this.abrirAltaRapida({ codigo: btn.dataset.codigo, contexto: 'llegada', cantidad: Number(btn.dataset.cantidad) || 1 });
+        });
+
+        const cuerpo = document.querySelector('#tablaLlegada tbody');
+        cuerpo.addEventListener('input', (e) => {
+            const fila = e.target.closest('tr[data-id]');
+            const linea = fila && this._llegada.get(fila.dataset.id);
+            if (!linea) return;
+            if (e.target.matches('[data-campo="cantidad"]')) linea.cantidad = e.target.value;
+            if (e.target.matches('[data-campo="costo"]')) {
+                linea.costo = e.target.value;
+                this._actualizarOpcionCosto(fila, linea);
+            }
+            this._resumenLlegada();
+        });
+        cuerpo.addEventListener('change', (e) => {
+            const fila = e.target.closest('tr[data-id]');
+            const linea = fila && this._llegada.get(fila.dataset.id);
+            if (linea && e.target.matches('[data-campo="actualizar"]')) linea.actualizar = e.target.checked;
+        });
+        cuerpo.addEventListener('click', (e) => {
+            const quitar = e.target.closest('[data-quitar]');
+            if (!quitar) return;
+            this._llegada.delete(quitar.dataset.quitar);
+            this._renderLlegada();
+            document.getElementById('llegadaBuscar').focus();
+        });
+
+        document.getElementById('btnCancelarLlegada')?.addEventListener('click', () => this.cerrarModal('modalLlegada'));
+        document.getElementById('btnRegistrarLlegada')?.addEventListener('click', () => this.confirmarLlegada());
+        document.getElementById('btnLlegoMercancia')?.addEventListener('click', () => this.abrirModalLlegada());
+    }
+
+    abrirModalLlegada() {
+        if (!this.usuariosManager.tienePermiso('productos_editar')) {
+            this.uiManager.advertencia('No tienes permiso para registrar entradas de mercancía');
             return;
         }
-        let resultado;
+        this._llegada = new Map();
+        const select = document.getElementById('llegadaProveedor');
+        select.innerHTML = '<option value="">Sin proveedor</option>' +
+            this.proveedoresManager.obtenerTodos()
+                .map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
+        document.getElementById('llegadaBuscar').value = '';
+        document.getElementById('llegadaAviso').innerHTML = navigator.onLine === false
+            ? '<div class="info-panel is-warning">Sin conexión: la entrada de mercancía se registra cuando haya internet.</div>' : '';
+        this._renderLlegada();
+        this.abrirModal('modalLlegada');
+        setTimeout(() => document.getElementById('llegadaBuscar')?.focus(), 50);
+    }
 
-        if (producto.esGranel) {
-            const gramosInput = parseFloat(document.getElementById('granelGramos').value) || 0;
-            const precioInput = parseFloat(document.getElementById('granelPrecio').value) || 0;
+    _agregarALlegada(producto, cantidad = 1) {
+        const vigente = (producto.id && this.productosManager.obtenerPorId(producto.id)) || producto;
+        const existente = this._llegada.get(vigente.id);
+        if (existente) existente.cantidad = String((Number(existente.cantidad) || 0) + (Number(cantidad) || 1));
+        else this._llegada.set(vigente.id, { producto: vigente, cantidad: String(cantidad || 1), costo: '', actualizar: true });
+        document.getElementById('llegadaAviso').innerHTML = '';
+        this._renderLlegada();
+        const campo = document.querySelector(`#tablaLlegada tr[data-id="${CSS.escape(vigente.id)}"] [data-campo="cantidad"]`);
+        // El foco vuelve al buscador para seguir escaneando; la cantidad se corrige con clic o con «N*código»
+        document.getElementById('llegadaBuscar').focus();
+        campo?.closest('tr')?.scrollIntoView?.({ block: 'nearest' });
+    }
 
-            if (gramosInput < 0 || precioInput < 0 || (gramosInput === 0 && precioInput === 0)) {
-                this.uiManager.advertencia('Ingrese los gramos o el precio a cobrar (mayores a 0)');
-                return;
-            }
-
-            const precioKilo   = producto.precioVenta;
-            const gramos       = gramosInput > 0 ? gramosInput : (precioInput / precioKilo) * 1000;
-            const precio       = precioInput > 0 ? precioInput : (gramos / 1000) * precioKilo;
-            const kgEnCarrito  = this.ventasManager.obtenerStockEnCarrito(producto.clave) / 1000;
-            const kgDisponible = stockVisible(producto) - kgEnCarrito;
-
-            if (!this.ventasManager.permiteSinExistencias() && gramos / 1000 > kgDisponible + 1e-9) {
-                this.uiManager.advertencia(`Stock insuficiente. Solo quedan ${(kgDisponible * 1000).toFixed(0)} g disponibles.`);
-                return;
-            }
-            resultado = this.ventasManager.agregarItemGranel(producto, gramos, precio);
-
+    _renderLlegada() {
+        const cuerpo = document.querySelector('#tablaLlegada tbody');
+        if (this._llegada.size === 0) {
+            cuerpo.innerHTML = '<tr><td colspan="4" class="empty-state">Escanea o busca un producto para empezar</td></tr>';
         } else {
-            const texto    = document.getElementById('cantidadVenta').value.trim();
-            const cantidad = texto === '' ? 1 : leerNumero(texto);
-            if (!Number.isInteger(cantidad) || cantidad <= 0) {
-                this.uiManager.advertencia('La cantidad debe ser un número entero mayor a 0');
-                return;
-            }
-            const stockEnCarrito  = this.ventasManager.obtenerStockEnCarrito(producto.clave);
-            const stockDisponible = stockVisible(producto) - stockEnCarrito;
-
-            if (!this.ventasManager.permiteSinExistencias() && cantidad > stockDisponible) {
-                this.uiManager.advertencia(`Stock insuficiente. Solo quedan ${stockDisponible} unidades disponibles.`);
-                return;
-            }
-            resultado = this.ventasManager.agregarItemVenta(producto, cantidad);
+            cuerpo.innerHTML = [...this._llegada.entries()].map(([id, l]) => `
+                <tr data-id="${esc(id)}">
+                    <td>${esc(l.producto.nombre)}<br><small>${esc(l.producto.clave)} · costo actual $${(Number(l.producto.precioCompra) || 0).toFixed(2)}</small></td>
+                    <td><input type="number" data-campo="cantidad" min="0" step="${l.producto.esGranel ? '0.001' : '1'}" value="${esc(l.cantidad)}" aria-label="Cantidad"></td>
+                    <td><input type="number" data-campo="costo" min="0" step="0.01" value="${esc(l.costo)}" placeholder="${(Number(l.producto.precioCompra) || 0).toFixed(2)}" aria-label="Costo">
+                        <label class="llegada-costo-actualizar hidden"><input type="checkbox" data-campo="actualizar" ${l.actualizar ? 'checked' : ''}> Actualizar costo</label></td>
+                    <td><button type="button" class="btn btn-danger btn-sm" data-quitar="${esc(id)}" aria-label="Quitar">×</button></td>
+                </tr>`).join('');
+            cuerpo.querySelectorAll('tr[data-id]').forEach(fila => this._actualizarOpcionCosto(fila, this._llegada.get(fila.dataset.id)));
         }
+        this._resumenLlegada();
+    }
 
-        if (!resultado.success) { this.uiManager.advertencia(resultado.message); return; }
+    /** Solo se ofrece actualizar el costo cuando el escrito difiere del registrado */
+    _actualizarOpcionCosto(fila, linea) {
+        const etiqueta = fila.querySelector('.llegada-costo-actualizar');
+        if (!etiqueta) return;
+        const costo = linea.costo === '' ? null : Number(linea.costo);
+        const cambia = costo !== null && Number.isFinite(costo) && costo !== (Number(linea.producto.precioCompra) || 0);
+        etiqueta.classList.toggle('hidden', !cambia);
+    }
 
-        document.getElementById('cantidadVenta').value         = '';
-        document.getElementById('buscarClaveVenta').value      = '';
-        document.getElementById('buscarNombreVenta').value     = '';
-        document.getElementById('selectProductoVenta').value   = '';
-        this._limpiarSeleccionVenta();
+    _resumenLlegada() {
+        const resumen = document.getElementById('llegadaResumen');
+        let piezas = 0, costo = 0;
+        for (const l of this._llegada.values()) {
+            const cant = Number(l.cantidad) || 0;
+            piezas += cant;
+            const c = l.costo === '' ? (Number(l.producto.precioCompra) || 0) : (Number(l.costo) || 0);
+            costo += cant * c;
+        }
+        resumen.classList.toggle('hidden', this._llegada.size === 0);
+        resumen.textContent = `${this._llegada.size} producto(s) · ${piezas} pieza(s)/kg · costo aprox. $${costo.toFixed(2)}`;
+    }
+
+    async confirmarLlegada() {
+        if (this._llegada.size === 0) { this.uiManager.advertencia('Agrega al menos un producto'); return; }
+        const proveedorId = document.getElementById('llegadaProveedor').value || null;
+        const proveedor = proveedorId ? this.proveedoresManager.obtenerTodos().find(p => p.id === proveedorId) : null;
+        const lineas = [...this._llegada.entries()].map(([productoId, l]) => {
+            const costo = l.costo === '' ? null : l.costo;
+            const cambia = costo !== null && Number(costo) !== (Number(l.producto.precioCompra) || 0);
+            return { productoId, cantidad: l.cantidad, costo, actualizarCosto: cambia && l.actualizar };
+        });
+        const boton = document.getElementById('btnRegistrarLlegada');
+        boton.disabled = true;
+        let r;
+        try {
+            r = await this.productosManager.registrarLlegada(lineas, {
+                proveedorId, proveedorNombre: proveedor?.nombre || null
+            });
+        } finally {
+            boton.disabled = false;
+        }
+        if (r.enProceso) return;
+        if (!r.success) { this.uiManager.error(r.message); return; }
+        this.cerrarModal('modalLlegada');
+        this._llegada = new Map();
+        this.uiManager.exito(r.message);
+        this.actualizarVistaProductos();
+    }
+
+    // ============================================================
+    // CÓDIGOS Y ETIQUETAS (UX-07)
+    // ============================================================
+    inicializarCodigos() {
+        document.getElementById('btnCodigosEtiquetas')?.addEventListener('click', () => {
+            if (!this.usuariosManager.tienePermiso('productos_crear')) {
+                this.uiManager.advertencia('No tienes permiso para crear códigos');
+                return;
+            }
+            this.abrirModal('modalCodigos');
+        });
+        const crear = async (imprimir) => {
+            const r = await this.productosManager.reservarCodigos(document.getElementById('codigosCantidad').value);
+            if (r.enProceso) return;
+            if (!r.success) { this.uiManager.error(r.message); return; }
+            const hoja = this.productosManager.generarEtiquetasCodigos(r.codigos);
+            this._entregarHojaEtiquetas(hoja.html, `codigos-${r.codigos[0]}.html`, imprimir);
+            this.uiManager.exito(`${r.codigos.length} código(s) creados`);
+        };
+        document.getElementById('btnCrearCodigosDescargar')?.addEventListener('click', () => crear(false));
+        document.getElementById('btnCrearCodigosImprimir')?.addEventListener('click', () => crear(true));
+
+        const productos = (imprimir) => {
+            const hoja = this.productosManager.generarEtiquetasProductos();
+            if (hoja.incluidos === 0) {
+                this.uiManager.advertencia('Ningún producto tiene aún un código de 13 dígitos válido.');
+                return;
+            }
+            this._entregarHojaEtiquetas(hoja.html, 'etiquetas-productos.html', imprimir);
+            if (hoja.omitidos) this.uiManager.info(`${hoja.omitidos} producto(s) sin código válido de 13 dígitos no se incluyeron.`);
+        };
+        document.getElementById('btnEtiquetasProductosDescargar')?.addEventListener('click', () => productos(false));
+        document.getElementById('btnEtiquetasProductosImprimir')?.addEventListener('click', () => productos(true));
+
+        const modal = document.getElementById('modalCodigos');
+        document.getElementById('cerrarModalCodigos')?.addEventListener('click', () => this.cerrarModal('modalCodigos'));
+        modal?.addEventListener('click', (e) => { if (e.target === modal) this.cerrarModal('modalCodigos'); });
+    }
+
+    _entregarHojaEtiquetas(html, nombreArchivo, imprimir) {
+        if (!imprimir) { descargarArchivoTexto(html, nombreArchivo, 'text/html'); return; }
+        const marco = document.createElement('iframe');
+        marco.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
+        marco.srcdoc = html;
+        marco.onload = () => {
+            marco.contentWindow.focus();
+            marco.contentWindow.print();
+            setTimeout(() => marco.remove(), 60000);
+        };
+        document.body.appendChild(marco);
+    }
+
+    // ── Alta rápida de producto (UX-03 / UX-07) ──
+    inicializarAltaRapida() {
+        const cerrar = () => this.cerrarModal('modalAltaRapida');
+        document.getElementById('cerrarModalAltaRapida')?.addEventListener('click', cerrar);
+        document.getElementById('btnCancelarAltaRapida')?.addEventListener('click', cerrar);
+        const modal = document.getElementById('modalAltaRapida');
+        modal?.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
+        document.getElementById('formAltaRapida')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            this.guardarAltaRapida();
+        });
+    }
+
+    abrirAltaRapida({ codigo = '', contexto = 'venta', cantidad = 1 } = {}) {
+        if (!this.usuariosManager.tienePermiso('productos_crear')) {
+            this.uiManager.advertencia('No tienes permiso para registrar productos');
+            return;
+        }
+        if (navigator.onLine === false) {
+            this.uiManager.advertencia('Registrar un producto necesita internet (así el código no se repite entre equipos). Cobra otro producto o inténtalo cuando vuelva la red.');
+            return;
+        }
+        this._altaRapida = { codigo, contexto, cantidad };
+        document.getElementById('altaRapidaCodigo').textContent = codigo
+            ? `Código: ${codigo}`
+            : 'Se le asignará un código interno de 13 dígitos.';
+        ['altaRapidaNombre', 'altaRapidaPrecio', 'altaRapidaCosto', 'altaRapidaStock'].forEach(id => {
+            document.getElementById(id).value = '';
+        });
+        document.getElementById('altaRapidaGranel').checked = false;
+        this.abrirModal('modalAltaRapida');
+        setTimeout(() => document.getElementById('altaRapidaNombre')?.focus(), 50);
+    }
+
+    async guardarAltaRapida() {
+        const ctx = this._altaRapida;
+        if (!ctx) return;
+        const datos = {
+            clave:        ctx.codigo,
+            nombre:       document.getElementById('altaRapidaNombre').value,
+            precioVenta:  document.getElementById('altaRapidaPrecio').value,
+            precioCompra: document.getElementById('altaRapidaCosto').value,
+            stock:        document.getElementById('altaRapidaStock').value,
+            esGranel:     document.getElementById('altaRapidaGranel').checked
+        };
+        const boton = document.getElementById('btnGuardarAltaRapida');
+        boton.disabled = true;
+        let resultado;
+        try {
+            resultado = await this.productosManager.agregar(datos);
+        } finally {
+            boton.disabled = false;
+        }
+        if (resultado.enProceso) return;
+        if (!resultado.success) { this.uiManager.error(resultado.message); return; }
+
+        this.cerrarModal('modalAltaRapida');
+        this._altaRapida = null;
+        this.uiManager.exito(resultado.claveAutomatica
+            ? `Producto registrado con el código ${resultado.clave}`
+            : 'Producto registrado');
+
+        if (ctx.contexto === 'venta') {
+            // Se vende de inmediato con los datos recién guardados (la lista tarda un instante en llegar)
+            const producto = this.productosManager.obtenerPorId(resultado.id) || {
+                id: resultado.id, clave: resultado.clave, nombre: datos.nombre.trim(),
+                precioCompra: Number(datos.precioCompra) || 0, precioVenta: Number(datos.precioVenta),
+                stock: Number(datos.stock) || 0, esGranel: datos.esGranel
+            };
+            document.getElementById('infoProductoVenta').innerHTML = '';
+            if (producto.esGranel) this._pedirGranel(producto);
+            else this._agregarProductoEnVenta(producto, { cantidad: ctx.cantidad });
+        } else if (ctx.contexto === 'llegada') {
+            const producto = this.productosManager.obtenerPorId(resultado.id);
+            if (producto) this._agregarALlegada(producto, ctx.cantidad);
+            else this.uiManager.info('Producto registrado. Búscalo para agregarlo a la entrada.');
+        }
+    }
+
+    // ── Ventas en espera (UX-05) ──
+    ponerVentaEnEspera() {
+        const r = this.ventasManager.ponerEnEspera();
+        if (!r.success) { this.uiManager.advertencia(r.message); return; }
+        this._ocultarResultadoCobro();
         this.actualizarVistaVentaActual();
-        setTimeout(() => { document.getElementById('buscarClaveVenta')?.focus(); }, 50);
+        document.getElementById('buscarVenta')?.focus();
+    }
+
+    async _clicEnEspera(e) {
+        const quitar = e.target.closest('[data-quitar-espera]');
+        if (quitar) {
+            e.stopPropagation();
+            if (await this.uiManager.confirmar('¿Descartar esta venta en espera?', {
+                tipo: 'peligro', titulo: 'Descartar venta', textoAceptar: 'Descartar'
+            })) {
+                this.ventasManager.descartarEspera(quitar.dataset.quitarEspera);
+                this.actualizarVistaVentaActual();
+            }
+            return;
+        }
+        const chip = e.target.closest('[data-espera]');
+        if (!chip) return;
+        const r = this.ventasManager.recuperarDeEspera(chip.dataset.espera);
+        if (!r.success) { this.uiManager.advertencia(r.message); return; }
+        this._ocultarResultadoCobro();
+        this.actualizarVistaVentaActual();
+        document.getElementById('buscarVenta')?.focus();
+    }
+
+    renderizarEspera() {
+        const lista = document.getElementById('listaEspera');
+        const boton = document.getElementById('btnPonerEnEspera');
+        if (!lista) return;
+        const enEspera = this.ventasManager.obtenerEnEspera();
+        lista.innerHTML = enEspera.map(v => `
+            <span class="espera-chip" data-espera="${esc(v.id)}" role="button" tabindex="0"
+                  title="Recuperar esta venta${this.ventasManager.obtenerVentaActual().length ? ' (se intercambia con la actual)' : ''}">
+                <span class="espera-chip-texto">⏸ $${v.total.toFixed(2)} · ${esc(v.resumen)}</span>
+                <button type="button" class="espera-chip-quitar" data-quitar-espera="${esc(v.id)}" aria-label="Descartar venta en espera">×</button>
+            </span>`).join('');
+        if (boton) {
+            boton.disabled = !this.ventasManager.puedePonerEnEspera();
+            boton.textContent = `⏸ Poner en espera (${enEspera.length}/${MAXIMO_EN_ESPERA})`;
+        }
+    }
+
+    // ── Billetes (UX-04) ──
+    establecerPagoConBillete(billete) {
+        const campo = document.getElementById('pagoCliente');
+        campo.value = billete.toFixed(2);
+        this.calcularCambio();
+        // El foco queda en el pago: Enter cobra
+        campo.focus();
+        campo.select();
+    }
+
+    _ocultarResultadoCobro() {
+        document.getElementById('resultadoCobro')?.classList.add('hidden');
     }
 
     actualizarVistaVentaActual() {
@@ -1310,6 +1759,7 @@ class TiendaApp {
         this.uiManager.renderizarListaVenta(items, contenedor);
         this.uiManager.actualizarTotalVenta(this.ventasManager.calcularTotal(), totalElemento);
         this.calcularCambio();
+        this.renderizarEspera();
     }
 
     _aplicarCambioCarrito(resultado) {
@@ -1422,52 +1872,33 @@ class TiendaApp {
         document.getElementById('cambioVenta').value = '';
         this.actualizarVistaVentaActual();
 
-        const venta          = resultado.venta;
-        const ticket         = resultado.ticket;
-        const usuarioNombre  = venta.usuario?.nombre || 'Sistema';
-        const metodoPagoText = metodoPago === 'tarjeta'
-            ? `Tarjeta MP — ${venta.infoTarjeta?.terminalNombre || 'terminal'}`
-            : 'Efectivo';
-        const notasVenta = [];
+        const venta  = resultado.venta;
+        const ticket = resultado.ticket;
+        this._ultimaVenta = { venta, ticket };
+
+        // UX-04: sin cuadros. El cambio queda grande en pantalla, el ticket es
+        // opcional y la siguiente venta empieza sola.
+        const notas = [];
         if (resultado.sinConexion) {
-            notasVenta.push(`Guardada sin conexión con ticket provisional ${ticket}. Se sincroniza sola cuando vuelva internet.`);
+            notas.push(`Guardada sin conexión con ticket provisional ${ticket}. Se sincroniza sola cuando vuelva internet.`);
         }
         if (venta.incidencias?.length) {
-            notasVenta.push(`Revisa el inventario:\n- ${venta.incidencias.join('\n- ')}`);
+            notas.push(`Revisa el inventario: ${venta.incidencias.join(' · ')}`);
         }
-        const notaInventario = notasVenta.join('\n\n');
-
-        // Un solo cuadro: resumen de la venta (con el cambio a la vista) y la
-        // pregunta de si se descarga el ticket.
-        const detalles = [
-            { etiqueta: 'Ticket',       valor: `#${ticket}` },
-            { etiqueta: 'Atendido por', valor: usuarioNombre },
-            { etiqueta: 'Método',       valor: metodoPagoText },
-            { etiqueta: 'Total',        valor: `$${venta.total.toFixed(2)}` }
-        ];
-        if (metodoPago === 'efectivo') {
-            detalles.push(
-                { etiqueta: 'Pago',   valor: `$${venta.pago.toFixed(2)}` },
-                { etiqueta: 'Cambio', valor: `$${venta.cambio.toFixed(2)}`, destacado: true }
-            );
-        }
-        const respuesta = await this.uiManager.dialogo({
-            tipo:    notaInventario ? 'advertencia' : 'exito',
-            titulo:  'Venta realizada',
-            mensaje: '¿Descargar ticket de venta?',
-            detalles,
-            nota:    notaInventario || undefined,
-            botones: [
-                { id: 'cerrar',    texto: 'Ahora no',           variante: 'secondary', cancelar: true },
-                { id: 'descargar', texto: '📥 Descargar ticket', variante: 'primary',   predeterminado: true }
-            ]
-        });
-        if (respuesta.id === 'descargar') {
-            this.ventasManager.descargarTicket(venta, ticket);
+        const banner = document.getElementById('resultadoCobro');
+        if (banner) {
+            document.getElementById('resultadoCobroTicket').textContent =
+                `Venta ${ticket} guardada · Total $${venta.total.toFixed(2)}` +
+                (metodoPago === 'tarjeta' ? ' · Tarjeta' : '');
+            document.getElementById('resultadoCobroCambio').textContent = metodoPago === 'efectivo'
+                ? `CAMBIO $${venta.cambio.toFixed(2)}`
+                : 'Pago con tarjeta aprobado';
+            document.getElementById('resultadoCobroNota').textContent = notas.join('\n');
+            banner.classList.toggle('con-nota', notas.length > 0);
+            banner.classList.remove('hidden');
         }
         this.actualizarIndicadorConexion();
-
-        setTimeout(() => { document.getElementById('buscarClaveVenta')?.focus(); }, 50);
+        document.getElementById('buscarVenta')?.focus();
         return resultado;
     }
 
@@ -3234,6 +3665,10 @@ class TiendaApp {
         const btnChangeProfile = document.getElementById('btnChangeProfile');
         if (btnChangeProfile) {
             btnChangeProfile.addEventListener('click', async () => {
+                if (this.usuariosManager.soloAdministradorPrincipal()) {
+                    this.uiManager.info('Solo existe el administrador principal. Crea otro usuario si quieres separar perfiles.');
+                    return;
+                }
                 if (await this.uiManager.confirmar('¿Cambiar de perfil? Los datos no guardados se perderán.', {
                     tipo: 'advertencia', titulo: 'Cambiar de perfil', textoAceptar: 'Cambiar de perfil'
                 })) {

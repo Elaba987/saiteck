@@ -12,7 +12,7 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saiteck-v1';
+const VERSION = 'saiteck-v2';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
 const ESPERA_RED_MS = 3000;
@@ -38,6 +38,7 @@ const ARCHIVOS_APP = [
     'js/modules/fechasUtil.js',
     'js/modules/mercadopago.js',
     'js/modules/pedidos.js',
+    'js/modules/codigos.js',
     'js/modules/productos.js',
     'js/modules/proveedores.js',
     'js/modules/reportes.js',
