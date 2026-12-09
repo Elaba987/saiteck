@@ -66,6 +66,21 @@ export const TIPOS_OPERACION = {
     REPORTE_VENTAS_EXPORTADO:   { label: 'Exportó reporte de ventas',      icono: '📊📥', categoria: 'Ventas' },
     PEDIDO_REPORTE_EXPORTADO:   { label: 'Exportó reporte de compras',     icono: '📊📥', categoria: 'Pedidos' },
 
+    BAJA_INVENTARIO:            { label: 'Dio de baja producto (merma)',   icono: '📉🗑️', categoria: 'Productos' },
+
+    // ── Fiado y clientes ──
+    CLIENTE_CREAR:              { label: 'Registró cliente',               icono: '🧑➕', categoria: 'Clientes' },
+    ABONO_REGISTRAR:            { label: 'Registró abono de cliente',      icono: '💵➕', categoria: 'Clientes' },
+    ABONO_ANULAR:               { label: 'Anuló abono de cliente',         icono: '💵🚫', categoria: 'Clientes' },
+
+    // ── Caja y gastos ──
+    CAJA_ABRIR:                 { label: 'Abrió caja',                     icono: '🏧🔓', categoria: 'Caja' },
+    CAJA_CERRAR:                { label: 'Cerró caja (corte)',             icono: '🏧🔒', categoria: 'Caja' },
+    CAJA_RETIRO:                { label: 'Retiró efectivo de caja',        icono: '🏧💸', categoria: 'Caja' },
+    CAJA_RETIRO_ANULAR:         { label: 'Anuló retiro de caja',           icono: '🏧🚫', categoria: 'Caja' },
+    GASTO_REGISTRAR:            { label: 'Registró gasto',                 icono: '🧾➕', categoria: 'Caja' },
+    GASTO_ANULAR:               { label: 'Anuló gasto',                    icono: '🧾🚫', categoria: 'Caja' },
+
     // ── Terminales Mercado Pago ──
     TERMINAL_CREAR:             { label: 'Registró terminal MP',           icono: '🖥️➕', categoria: 'Terminales' },
     TERMINAL_EDITAR:            { label: 'Editó terminal MP',              icono: '🖥️✏️', categoria: 'Terminales' },
@@ -90,7 +105,7 @@ export const TIPOS_OPERACION = {
 
 // Lista de categorías únicas (para filtros en la UI)
 export const CATEGORIAS_OPERACION = [
-    'Productos', 'Ventas', 'Proveedores', 'Pedidos', 'Terminales', 'Usuarios', 'Sesión', 'Configuración'
+    'Productos', 'Ventas', 'Clientes', 'Caja', 'Proveedores', 'Pedidos', 'Terminales', 'Usuarios', 'Sesión', 'Configuración'
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────

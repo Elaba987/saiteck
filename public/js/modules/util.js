@@ -190,3 +190,28 @@ export async function exigirAutorizacion(requisito, accion) {
     const auth = await usuarios.asegurarAutorizacion(requisito, accion);
     return auth.ok ? null : { success: false, message: auth.message };
 }
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AYUDAS DE FASE 4 (fiado, caja, gastos, bajas)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** El perfil que opera ahora, en la forma que se guarda en cada registro */
+export function perfilActual() {
+    const u = window.appInstance?.usuariosManager?.obtenerUsuarioActual?.();
+    return u ? { id: u.id, nombre: u.nombre, rol: u.rol } : { id: 'system', nombre: 'Sistema', rol: 'sistema' };
+}
+
+/** ¿Dos fechas (Date o ISO) caen en el mismo día local? */
+export const mismoDia = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+
+/** Texto sin acentos ni mayúsculas, para buscar por nombre */
+export const sinAcentos = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Monto de dinero positivo con 2 decimales, o null si no es válido */
+export function leerMonto(valor) {
+    const n = leerNumero(valor);
+    if (!Number.isFinite(n) || !(n > 0)) return null;
+    const m = redondearMoneda(n);
+    return m > 0 && m <= 10000000 ? m : null;
+}

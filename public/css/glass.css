@@ -1395,3 +1395,27 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 .stat-detalle { margin-top: 6px; font-size: 0.85rem; color: var(--ink-soft); }
 .stat-detalle summary { cursor: pointer; }
 .stat-detalle > div { padding-top: 2px; }
+
+/* ── Fase 4: caja, clientes/fiado, gastos y bajas ── */
+.caja-panel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding: 14px 16px; }
+.caja-estado { display: flex; flex-direction: column; gap: 2px; min-width: 220px; }
+.caja-panel .btn-row { margin: 0; }
+.caja-subtitulo { margin: 18px 0 8px; font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--ink); }
+.caja-form-fila { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.caja-form-fila input, .caja-form-fila select { flex: 1 1 130px; min-width: 0; }
+.caja-lista { list-style: none; margin: 6px 0; padding: 0; }
+.caja-lista li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid rgba(var(--color-primario-rgb), 0.18); font-size: 0.92rem; }
+.caja-lista li.anulado { opacity: 0.55; text-decoration: line-through; }
+.caja-tabla { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.caja-tabla td { padding: 6px 4px; border-bottom: 1px solid rgba(var(--color-primario-rgb), 0.15); }
+.caja-tabla td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.caja-tabla tr.total td { font-weight: 800; border-top: 2px solid rgba(var(--color-primario-rgb), 0.4); }
+.texto-ok { color: var(--color-exito-ink); }
+.texto-falta { color: var(--color-peligro-ink); font-weight: 600; }
+.btn-link { background: none; border: 0; padding: 0 4px; color: var(--color-primario); text-decoration: underline; cursor: pointer; font: inherit; font-size: 0.85rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.chip { padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(var(--color-primario-rgb), 0.45); background: var(--glass-bg-strong); color: var(--ink); cursor: pointer; font: inherit; }
+.chip:hover, .chip:focus-visible { background: rgba(var(--color-primario-rgb), 0.16); }
+.clientes-lista { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; max-height: 40vh; overflow-y: auto; }
+.cliente-fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(var(--color-primario-rgb), 0.3); background: var(--glass-bg-strong); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
+.cliente-fila:hover, .cliente-fila:focus-visible { background: rgba(var(--color-primario-rgb), 0.14); }

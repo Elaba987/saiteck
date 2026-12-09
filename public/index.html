@@ -114,6 +114,8 @@
                     <h3>📊 Panel de Control</h3>
                     <div id="statsGrid" class="stats-grid"></div>
 
+                    <div id="dashboardCaja"></div>
+
                     <div class="dashboard-meta">
                         <h4 class="dashboard-meta-title">
                             🎯 Progreso de Meta Diaria
@@ -334,6 +336,7 @@
                                 <span class="mp-logo">💳</span>
                                 Cobrar con Tarjeta
                             </button>
+                            <button id="btnCobrarFiado" type="button" class="btn btn-secondary" title="Anotar la venta a un cliente">📒 Fiado</button>
                         </div>
 
                         <!-- Resultado del último cobro: el cambio queda a la vista y la siguiente venta ya está lista -->
@@ -870,6 +873,89 @@
                 </div>
             </div>
             <p class="field-hint">La hoja se abre en el navegador: imprímela (Ctrl+P) o guárdala como PDF.</p>
+        </div>
+    </div>
+
+    <!-- ═══ Gasto rápido (N-05) ═══ -->
+    <div id="modalGasto" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>➖ Registrar gasto</h3>
+                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+            </div>
+            <form id="formGasto">
+                <div class="form-group">
+                    <label for="gastoMonto">Monto</label>
+                    <input type="number" id="gastoMonto" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" required>
+                </div>
+                <div class="form-group">
+                    <label for="gastoConcepto">Concepto</label>
+                    <div id="gastoChips" class="chips"></div>
+                    <input type="text" id="gastoConcepto" maxlength="60" placeholder="Ej: Luz, bolsas, transporte" required>
+                </div>
+                <label class="check-label">
+                    <input type="checkbox" id="gastoDeCaja" checked>
+                    <span>Lo pagué con dinero de la caja</span>
+                </label>
+                <p class="field-hint">Quítalo si lo pagaste de tu bolsa: se anota como gasto pero no descuadra el corte. La fecha es la de hoy.</p>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-secondary" data-cerrar-modal>Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar gasto</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ═══ Corte de caja (N-02) ═══ -->
+    <div id="modalCaja" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🏧 Caja</h3>
+                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+            </div>
+            <div id="cajaContenido"></div>
+        </div>
+    </div>
+
+    <!-- ═══ Clientes y fiado (N-01) ═══ -->
+    <div id="modalClientes" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>👥 Clientes</h3>
+                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+            </div>
+            <div id="clientesContenido"></div>
+        </div>
+    </div>
+
+    <!-- ═══ Baja de inventario (N-03) ═══ -->
+    <div id="modalBaja" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>📉 Baja de inventario</h3>
+                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+            </div>
+            <p id="bajaProducto" class="section-desc"></p>
+            <form id="formBaja">
+                <div class="form-group">
+                    <label for="bajaCantidad" id="bajaCantidadEtiqueta">Cantidad que se pierde</label>
+                    <input type="number" id="bajaCantidad" min="0" step="1" inputmode="decimal" required>
+                </div>
+                <div class="form-group">
+                    <label for="bajaMotivo">Motivo</label>
+                    <select id="bajaMotivo"></select>
+                </div>
+                <div class="form-group">
+                    <label for="bajaNota">Nota (obligatoria si el motivo es «Otro»)</label>
+                    <input type="text" id="bajaNota" maxlength="120" placeholder="Opcional">
+                </div>
+                <div id="bajaCosto" class="info-panel is-primary"></div>
+                <p class="field-hint">Baja el stock y queda registrado con quién y cuándo. Se cuenta como merma en el resumen del día.</p>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-secondary" data-cerrar-modal>Cancelar</button>
+                    <button type="submit" class="btn btn-warning">Dar de baja</button>
+                </div>
+            </form>
         </div>
     </div>
 

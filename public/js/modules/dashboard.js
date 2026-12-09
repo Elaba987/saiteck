@@ -8,12 +8,15 @@ export class DashboardManager {
         this.productosManager   = productosManager;
         this.proveedoresManager = proveedoresManager;
         this.ventasManager      = ventasManager;
-        // Opcional (N-05): origen de los gastos del día. Debe ofrecer obtenerTotalDelDia().
-        // Sin él, el panel muestra solo la utilidad bruta.
-        this.gastosManager      = null;
+        // Opcionales: sin ellos el panel muestra solo lo que sí puede afirmar.
+        this.gastosManager      = null;   // N-05: gastos del día
+        this.clientesManager    = null;   // N-01: lo que los clientes deben
+        this.cajaManager        = null;   // N-02: estado de la caja
     }
 
-    setGastosManager(mgr) { this.gastosManager = mgr; }
+    setGastosManager(mgr)   { this.gastosManager = mgr; }
+    setClientesManager(mgr) { this.clientesManager = mgr; }
+    setCajaManager(mgr)     { this.cajaManager = mgr; }
 
     /** Lista «Por pedir» (F-02), agrupada por proveedor */
     obtenerPorPedir() {
@@ -29,11 +32,15 @@ export class DashboardManager {
         const utilidadBruta = this.calcularUtilidadBruta();
         const gastosHoy = this.gastosManager?.obtenerTotalDelDia
             ? redondearMoneda(Number(this.gastosManager.obtenerTotalDelDia()) || 0) : null;
+        // Mermas (N-03): el costo de lo que se dio de baja también le resta al día
+        const mermasHoy = redondearMoneda(Number(this.productosManager.costoMermasDelDia?.()) || 0);
         return {
             ventasHoy:          this.calcularVentasHoy(),
             utilidadBruta,
             gastosHoy,
-            utilidadEstimada:   gastosHoy === null ? null : redondearMoneda(utilidadBruta - gastosHoy),
+            mermasHoy,
+            utilidadEstimada:   gastosHoy === null ? null : redondearMoneda(utilidadBruta - gastosHoy - mermasHoy),
+            porCobrar:          this.clientesManager ? this.clientesManager.totalPorCobrar() : null,
             proveedoresHoy:     this.proveedoresManager.obtenerProveedoresHoy().length,
             productosPorPedir:  this.obtenerPorPedir().total,
             productosPorConciliar: this.productosManager.obtenerPorConciliar().length
@@ -75,10 +82,16 @@ export class DashboardManager {
                 <h4>Por pedir</h4>
                 <div class="stat-value">${stats.productosPorPedir}</div>
             </div>
+            ${stats.porCobrar === null ? '' : `
+            <div class="stat-card is-clickable ${stats.porCobrar > 0 ? 'is-warning' : ''}" data-dashboard-accion="clientes">
+                <h4>Por cobrar (fiado)</h4>
+                <div class="stat-value">$${stats.porCobrar.toFixed(2)}</div>
+            </div>`}
         `;
 
         this._renderizarBarraMeta(stats.ventasHoy, meta);
         this._renderizarBotonInventario();
+        this.renderizarCaja(stats);
         this.renderizarAlertasStock();
         this.renderizarProximasVisitas();
     }
@@ -105,6 +118,7 @@ export class DashboardManager {
                     <summary>Ver detalle</summary>
                     <div>Utilidad bruta: ${dinero(stats.utilidadBruta)}</div>
                     <div>Gastos del día: −${dinero(stats.gastosHoy)}</div>
+                    ${stats.mermasHoy > 0 ? `<div>Mermas (costo de lo dado de baja): −${dinero(stats.mermasHoy)}</div>` : ''}
                 </details>
             </div>`;
     }
@@ -190,6 +204,47 @@ export class DashboardManager {
             ?.addEventListener('click', () => {
                 this.productosManager.descargarArchivoAlmacen();
             });
+    }
+
+    // ─── CAJA, GASTOS Y MERMAS DEL DÍA (N-02, N-05, N-03) ───────────────
+    renderizarCaja(stats = this.obtenerEstadisticas()) {
+        const contenedor = document.getElementById('dashboardCaja');
+        if (!contenedor) return;
+        if (!this.cajaManager) { contenedor.innerHTML = ''; return; }
+
+        const app = window.appInstance;
+        const puede = (p) => app?.usuariosManager?.tienePermiso?.(p) === true;
+        const hora = iso => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+        const dinero = n => `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`;
+
+        const miTurno = this.cajaManager.turnoAbiertoActual();
+        const otros = this.cajaManager.turnosAbiertos().filter(t => t.id !== miTurno?.id);
+        const resumen = this.cajaManager.resumenDelDia();
+
+        const estado = miTurno
+            ? `🏧 <strong>Tu caja está abierta</strong> desde las ${hora(miTurno.apertura)} · fondo ${dinero(miTurno.fondo)}`
+            : '🏧 <strong>Tu caja está cerrada</strong>';
+        const otrosTxt = otros.length
+            ? `<div class="text-muted">También abierta: ${otros.map(t => escaparHTML(t.usuario?.nombre || '?')).join(', ')}</div>` : '';
+        const corteTxt = resumen.cerradosHoy
+            ? `<div class="text-muted">Cortes de hoy: ${resumen.cerradosHoy} · ${resumen.diferenciaHoy === 0 ? 'cuadran' : resumen.diferenciaHoy > 0 ? `sobran $${resumen.diferenciaHoy.toFixed(2)}` : `faltan $${Math.abs(resumen.diferenciaHoy).toFixed(2)}`}</div>` : '';
+        const movs = [];
+        if (stats.gastosHoy) movs.push(`Gastos hoy: ${dinero(stats.gastosHoy)}`);
+        if (stats.mermasHoy) movs.push(`Mermas hoy: ${dinero(stats.mermasHoy)} (costo)`);
+        const movTxt = movs.length ? `<div class="text-muted">${movs.join(' · ')}</div>` : '';
+
+        const botones = [];
+        if (puede('caja')) {
+            botones.push(`<button type="button" class="btn ${miTurno ? 'btn-warning' : 'btn-primary'}" data-dashboard-accion="caja">${miTurno ? '🔒 Corte / retiro' : '🔓 Abrir caja'}</button>`);
+            botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="gasto">➖ Gasto</button>');
+        }
+        if (puede('clientes')) botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="clientes">👥 Clientes / fiado</button>');
+
+        contenedor.innerHTML = `
+            <div class="glass-panel caja-panel">
+                <div class="caja-estado">${estado}${otrosTxt}${corteTxt}${movTxt}</div>
+                <div class="btn-row">${botones.join('')}</div>
+            </div>`;
     }
 
     // ─── POR PEDIR (F-02) ────────────────────────────────────────────────

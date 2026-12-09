@@ -9,6 +9,8 @@ import { escaparHTML as esc } from './util.js';
 const CATEGORIA_ICONOS = {
     'Productos':     '📦',
     'Ventas':        '💰',
+    'Clientes':      '🧑',
+    'Caja':          '🏧',
     'Proveedores':   '🚚',
     'Pedidos':       '🛒',
     'Terminales':    '🖥️',

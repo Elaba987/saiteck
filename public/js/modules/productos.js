@@ -4,8 +4,8 @@ import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto, descargarCSV } from './descargas.js';
 import { codigoInternoDesdeSecuencia, esEAN13Valido, generarPlantillaEtiquetas, MAXIMO_SECUENCIA } from './codigos.js';
 import {
-    leerNumero, leerClave, redondearCantidad, errorNegocio, resultadoError, sinDuplicar, stockVisible,
-    exigirAutorizacion, aCSV
+    leerNumero, leerClave, redondearCantidad, redondearMoneda, errorNegocio, resultadoError, sinDuplicar, stockVisible,
+    exigirAutorizacion, aCSV, perfilActual, mismoDia
 } from './util.js';
 
 // Colección índice: clavesProducto/{clave} → { productoId }. Permite validar
@@ -95,10 +95,20 @@ function validarProducto(p, revisar) {
     }
 }
 
+/** Motivos de una baja de inventario (N-03) */
+export const MOTIVOS_BAJA = {
+    danado:   'Dañado',
+    caducado: 'Caducado',
+    consumo:  'Consumo propio',
+    otro:     'Otro (explica en la nota)'
+};
+
 export class ProductosManager {
     constructor() {
         this.productos  = [];
+        this.bajas      = [];      // bajas de inventario (mermas)
         this.unsubscribe = null;
+        this.unsubscribeBajas = null;
         // Referencia al manager de auditoría (se inyecta desde app.js)
         this._auditoria = null;
         this._enCurso   = new Set();
@@ -117,11 +127,19 @@ export class ProductosManager {
             this.productos = productos;
             if (callback) callback(productos);
         });
+        this.unsubscribeBajas = StorageManager.onSnapshot(STORAGE_KEYS.BAJAS, (bajas) => {
+            this.bajas = bajas;
+            if (callback) callback(this.productos);
+        });
     }
 
     detenerEscucha() {
         if (this.unsubscribe) {
             this.unsubscribe();
+        }
+        if (this.unsubscribeBajas) {
+            this.unsubscribeBajas();
+            this.unsubscribeBajas = null;
         }
     }
 
@@ -707,6 +725,93 @@ export class ProductosManager {
         return ordenadores[criterio]
             ? [...lista].sort(ordenadores[criterio])
             : [...lista];
+    }
+
+    // ─── BAJA DE INVENTARIO / MERMAS (N-03) ───────────────────────────────
+    // Sacar producto del inventario por una razón (dañado, caducado, consumo
+    // propio…) NO es "editar el stock": queda con motivo y con el costo que se
+    // perdió, y se ve en el resumen del día. La colección es solo de agregar.
+
+    /** Bajas de un día (el de hoy por omisión) */
+    obtenerBajasPorFecha(fecha = new Date()) {
+        return this.bajas.filter(b => mismoDia(b.fecha, fecha))
+            .sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+    }
+
+    /** Costo que se perdió en mermas de un día */
+    costoMermasDelDia(fecha = new Date()) {
+        return redondearMoneda(this.obtenerBajasPorFecha(fecha)
+            .reduce((s, b) => s + (Number(b.costoPerdido) || 0), 0));
+    }
+
+    /** Vista previa del costo perdido para la pantalla (sin guardar nada) */
+    costoDeBaja(productoId, cantidad) {
+        const producto = this.obtenerPorId(productoId);
+        const n = leerNumero(cantidad);
+        if (!producto || !(n > 0)) return 0;
+        return redondearMoneda(n * (Number(producto.precioCompra) || 0));
+    }
+
+    /**
+     * @param {{productoId: string, cantidad: number|string, motivo: keyof typeof MOTIVOS_BAJA, nota?: string}} datos
+     */
+    async registrarBaja({ productoId, cantidad, motivo, nota = '' }) {
+        return sinDuplicar(this._enCurso, `baja:${productoId}`, async () => {
+            try {
+                if (!Object.keys(MOTIVOS_BAJA).includes(motivo)) throw errorNegocio('Elige el motivo de la baja');
+                const detalle = String(nota ?? '').trim().replace(/\s+/g, ' ');
+                if (detalle.length > 120) throw errorNegocio('La nota no puede pasar de 120 caracteres');
+                if (motivo === 'otro' && !detalle) throw errorNegocio('Explica el motivo en la nota');
+                const local = this.obtenerPorId(productoId);
+                if (!local) throw errorNegocio('Producto no encontrado');
+                const n = leerNumero(cantidad);
+                if (!(n > 0)) throw errorNegocio('La cantidad debe ser mayor a 0');
+                if (!local.esGranel && !Number.isInteger(n)) {
+                    throw errorNegocio('Este producto se cuenta por piezas: la cantidad debe ser un número entero');
+                }
+                const cant = redondearCantidad(n);
+
+                const usuario = perfilActual();
+                const productoRef = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
+                const bajaRef = StorageManager.getDocRef(STORAGE_KEYS.BAJAS);
+
+                const baja = await StorageManager.runTransaction(async (tx) => {
+                    const snap = await tx.get(productoRef);
+                    if (!snap.exists) throw errorNegocio('El producto ya no existe');
+                    const actual = snap.data();
+                    const stock = Number(actual.stock) || 0;
+                    const unidad = actual.esGranel ? 'kg' : 'unidades';
+                    if (!(stock > 0)) throw errorNegocio(`"${actual.nombre}" no tiene existencias registradas para dar de baja`);
+                    if (cant > stock) throw errorNegocio(`Solo hay ${redondearCantidad(stock)} ${unidad} de "${actual.nombre}"`);
+
+                    const costoUnitario = Number(actual.precioCompra) || 0;
+                    const costoPerdido  = redondearMoneda(cant * costoUnitario);
+                    const stockDespues  = redondearCantidad(stock - cant);
+                    const documento = {
+                        fecha: new Date().toISOString(),
+                        productoId, clave: actual.clave, nombre: actual.nombre, esGranel: Boolean(actual.esGranel),
+                        cantidad: cant, motivo, ...(detalle && { nota: detalle }),
+                        costoUnitario, costoPerdido, stockAntes: redondearCantidad(stock), stockDespues, usuario
+                    };
+
+                    tx.update(productoRef, { stock: stockDespues, updatedAt: StorageManager.marcaServidor() });
+                    tx.set(bajaRef, { ...documento, createdAt: StorageManager.marcaServidor(), updatedAt: StorageManager.marcaServidor() });
+                    this._auditoria?.registrarEn(tx, 'BAJA_INVENTARIO', {
+                        clave: actual.clave, producto: actual.nombre, cantidad: `${cant} ${unidad}`,
+                        motivo: MOTIVOS_BAJA[motivo], ...(detalle && { nota: detalle }),
+                        costoPerdido: `$${costoPerdido.toFixed(2)}`,
+                        stock: `${redondearCantidad(stock)} → ${stockDespues}`
+                    }, usuario);
+                    return documento;
+                });
+                return {
+                    success: true, baja: { ...baja, id: bajaRef.id },
+                    message: `Baja registrada: ${baja.cantidad} ${baja.esGranel ? 'kg' : 'u.'} de "${baja.nombre}" ($${baja.costoPerdido.toFixed(2)} de costo)`
+                };
+            } catch (error) {
+                return resultadoError(error, 'No se pudo registrar la baja');
+            }
+        });
     }
 
     // ─── EXPORTAR INVENTARIO A CSV (F-04) ─────────────────────────────────

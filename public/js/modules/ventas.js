@@ -16,6 +16,8 @@
 //   UX-03 Código desconocido → «No registrado» (la pantalla ofrece darlo de alta).
 //   UX-04 Billetes de $50/$100/$200/$500 y pago exacto.
 //   UX-05 Hasta tres ventas en espera, guardadas en el dispositivo.
+//   N-01  Venta «a fiado»: método de pago 'fiado' con el cliente anotado. No es
+//         efectivo ni tarjeta: no entra a la caja, y sube el saldo del cliente.
 //   K-06  La auditoría se escribe DENTRO de la misma transacción (o lote) que
 //         la venta, la devolución y el ajuste de stock.
 
@@ -26,7 +28,7 @@ import {
     esDevolucion, esErrorDeRed, stockVisible
 } from './util.js';
 
-const METODOS_PAGO = ['efectivo', 'tarjeta'];
+const METODOS_PAGO = ['efectivo', 'tarjeta', 'fiado'];
 
 const MENSAJE_BLOQUEADO = 'No se puede modificar el carrito mientras hay un cobro en proceso';
 
@@ -114,10 +116,10 @@ function renglonValido(item) {
 }
 
 /** Huella del contenido de una venta: detecta reintentos del MISMO cobro */
-function firmaVenta(items, total, metodoPago) {
+function firmaVenta(items, total, metodoPago, clienteId = null) {
     return JSON.stringify([
         items.map(i => [i.producto.id || i.producto.clave, i.esGranel ? i.gramos : i.cantidad, i.subtotal]),
-        total, metodoPago
+        total, metodoPago, clienteId
     ]);
 }
 
@@ -669,7 +671,8 @@ export class VentasManager {
      *     stock con incrementos). Firestore lo envía al volver la red.
      *
      * @param {object} [opcionesPago]
-     *   metodoPago: 'efectivo' | 'tarjeta'
+     *   metodoPago: 'efectivo' | 'tarjeta' | 'fiado'
+     *   cliente: { id, nombre }  (obligatorio con 'fiado')
      *   pago:   monto entregado por el cliente (solo efectivo; para tarjeta = total)
      *   infoTarjeta: { terminalNombre, terminalId, orderId, montoCobrado }  (solo tarjeta)
      *   cobroConfirmado: true cuando la terminal YA cobró. El dinero ya se movió,
@@ -687,6 +690,20 @@ export class VentasManager {
 
         const metodoPago = opcionesPago.metodoPago || 'efectivo';
         if (!METODOS_PAGO.includes(metodoPago)) return { success: false, message: 'Método de pago inválido' };
+
+        // Fiado: necesita un cliente y que el perfil pueda llevar clientes
+        let cliente = null;
+        if (metodoPago === 'fiado') {
+            const c = opcionesPago.cliente;
+            if (!c?.id || !String(c.nombre || '').trim()) {
+                return { success: false, message: 'Elige a qué cliente se le fía' };
+            }
+            const usuarios = window.appInstance?.usuariosManager;
+            if (usuarios?.tienePermiso && !usuarios.tienePermiso('clientes')) {
+                return { success: false, message: 'Tu perfil no tiene permiso para vender a fiado' };
+            }
+            cliente = { id: String(c.id), nombre: String(c.nombre).trim() };
+        }
 
         const items = this.ventaActual.map(i => ({ ...i, producto: { ...i.producto } }));
         const total = this.calcularTotal();
@@ -707,6 +724,9 @@ export class VentasManager {
             };
         }
 
+        // Fiado: no se recibe dinero ahora
+        if (metodoPago === 'fiado') { pago = 0; cambio = 0; }
+
         const usuarioActual = window.appInstance?.usuariosManager?.obtenerUsuarioActual?.();
         const usuario = usuarioActual
             ? { id: usuarioActual.id, nombre: usuarioActual.nombre, rol: usuarioActual.rol }
@@ -724,7 +744,7 @@ export class VentasManager {
             const contexto = {
                 ventaRef: StorageManager.getDocRef(STORAGE_KEYS.VENTAS, this._ventaPendienteId),
                 items, total, metodoPago, infoTarjeta, cobroConfirmado, usuario,
-                firma:   firmaVenta(items, total, metodoPago),
+                firma:   firmaVenta(items, total, metodoPago, cliente?.id),
                 consumo: this._consumoPorProducto(items),
                 venta: {
                     items,
@@ -734,6 +754,7 @@ export class VentasManager {
                     metodoPago,
                     pago,
                     cambio,
+                    ...(cliente && { cliente }),
                     ...(infoTarjeta && { infoTarjeta })
                 }
             };
@@ -782,7 +803,7 @@ export class VentasManager {
     }
 
     /** Detalles de la auditoría de una venta (iguales con y sin conexión) */
-    _detallesAuditoriaVenta({ ticket, total, metodoPago, infoTarjeta, items, incidencias, sinConexion }) {
+    _detallesAuditoriaVenta({ ticket, total, metodoPago, infoTarjeta, items, incidencias, sinConexion, cliente }) {
         const resumenItems = items
             .map(i => i.esGranel
                 ? `${i.producto.nombre} ${i.gramos}g`
@@ -791,7 +812,8 @@ export class VentasManager {
         return {
             ticket:     `#${ticket}`,
             total:      `$${total.toFixed(2)}`,
-            metodoPago: metodoPago === 'tarjeta' ? `Tarjeta (${infoTarjeta?.terminalNombre || 'terminal'})` : 'Efectivo',
+            metodoPago: metodoPago === 'tarjeta' ? `Tarjeta (${infoTarjeta?.terminalNombre || 'terminal'})`
+                      : metodoPago === 'fiado'   ? `Fiado (${cliente?.nombre || 'cliente'})` : 'Efectivo',
             items:      resumenItems,
             cantidad:   items.length,
             ...(sinConexion && { sinConexion: 'Sí (ticket provisional)' }),
@@ -861,7 +883,7 @@ export class VentasManager {
 
             // ── Auditoría: dentro de la MISMA transacción (K-06) ──
             this._auditoria?.registrarEn(tx, 'VENTA_CREAR', this._detallesAuditoriaVenta({
-                ticket: numeroTicket, total, metodoPago, infoTarjeta, items, incidencias
+                ticket: numeroTicket, total, metodoPago, infoTarjeta, items, incidencias, cliente: venta.cliente
             }), usuario);
             porConciliar.forEach(({ pedido, faltante }) => this._auditoria?.registrarEn(tx, 'PRODUCTO_STOCK_POR_CONCILIAR', {
                 producto: pedido.nombre,
@@ -928,7 +950,7 @@ export class VentasManager {
             updatedAt: StorageManager.marcaServidor()
         });
         this._auditoria?.registrarEn(lote, 'VENTA_CREAR', this._detallesAuditoriaVenta({
-            ticket: ticketProvisional, total, metodoPago, infoTarjeta, items, incidencias, sinConexion: true
+            ticket: ticketProvisional, total, metodoPago, infoTarjeta, items, incidencias, sinConexion: true, cliente: venta.cliente
         }), usuario);
         porConciliar.forEach(({ pedido, faltante }) => this._auditoria?.registrarEn(lote, 'PRODUCTO_STOCK_POR_CONCILIAR', {
             producto: pedido.nombre,
@@ -1186,8 +1208,10 @@ export class VentasManager {
                     fecha:           new Date().toISOString(),
                     usuario,
                     metodoPago:      original.metodoPago,
-                    pago:            -importe,
+                    // Fiado: no hubo dinero de por medio; la devolución baja el saldo del cliente
+                    pago:            original.metodoPago === 'fiado' ? 0 : -importe,
                     cambio:          0,
+                    ...(original.cliente && { cliente: original.cliente }),
                     numeroTicket,
                     ...(motivoLimpio && { motivo: motivoLimpio }),
                     ...(incidencias.length && { incidencias })
@@ -1211,7 +1235,8 @@ export class VentasManager {
                     ticket:         `#${numeroTicket}`,
                     ticketOriginal: `#${ticketOriginal}`,
                     importe:        `$${importe.toFixed(2)}`,
-                    metodoPago:     original.metodoPago === 'tarjeta' ? 'Tarjeta (reembolso aparte)' : 'Efectivo',
+                    metodoPago:     original.metodoPago === 'tarjeta' ? 'Tarjeta (reembolso aparte)'
+                                  : original.metodoPago === 'fiado'   ? `Fiado (baja el saldo de ${original.cliente?.nombre || 'el cliente'})` : 'Efectivo',
                     items:          items.map(i => i.esGranel ? `${i.producto.nombre} ${i.gramos}g` : `${i.producto.nombre} ×${i.cantidad}`).join(', '),
                     stockRepuesto:  reposiciones.map(r => `${r.pedido.nombre} +${r.pedido.cantidad}`).join(', ') || 'Ninguno',
                     ...(motivoLimpio && { motivo: motivoLimpio }),
@@ -1248,7 +1273,9 @@ export class VentasManager {
         const usuarioNombre = venta.usuario?.nombre || 'Sistema';
         const metodoPago    = venta.metodoPago === 'tarjeta'
             ? `Tarjeta (${venta.infoTarjeta?.terminalNombre || 'terminal'})`
-            : 'Efectivo';
+            : venta.metodoPago === 'fiado'
+                ? `Fiado${venta.cliente?.nombre ? ` — ${venta.cliente.nombre}` : ''}`
+                : 'Efectivo';
         const esDev         = esDevolucion(venta);
 
         const lineasProductos = venta.items.map(item => {
@@ -1273,7 +1300,7 @@ ${lineasProductos}
 
 ================================
 TOTAL A DEVOLVER: $${Math.abs(venta.total).toFixed(2)}
-${venta.metodoPago === 'tarjeta' ? 'El reembolso a tarjeta se realiza desde Mercado Pago.\n' : ''}================================
+${venta.metodoPago === 'tarjeta' ? 'El reembolso a tarjeta se realiza desde Mercado Pago.\n' : ''}${venta.metodoPago === 'fiado' ? 'No se entrega dinero: baja lo que el cliente debe.\n' : ''}================================
 `;
         }
 
@@ -1288,8 +1315,9 @@ ${lineasProductos}
 
 ================================
 TOTAL: $${venta.total.toFixed(2)}
-PAGO: $${(venta.pago ?? venta.total).toFixed(2)}
-CAMBIO: $${(venta.cambio ?? 0).toFixed(2)}
+${venta.metodoPago === 'fiado'
+    ? `A CRÉDITO: se anota a ${venta.cliente?.nombre || 'el cliente'}`
+    : `PAGO: $${(venta.pago ?? venta.total).toFixed(2)}\nCAMBIO: $${(venta.cambio ?? 0).toFixed(2)}`}
 ================================
 
 ¡Gracias por su compra!

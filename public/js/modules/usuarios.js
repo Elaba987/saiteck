@@ -22,6 +22,8 @@ const PERMISOS_BASICOS = [
     'productos_eliminar',
     'ventas',
     'ventas_devolver',
+    'caja',
+    'clientes',
     'configuracion',
     'configuracion_colores'
 ];
@@ -34,6 +36,8 @@ const PERMISOS_TOTALES = [
     'productos_eliminar',
     'ventas',
     'ventas_devolver',
+    'caja',
+    'clientes',
     'proveedores',
     'proveedores_crear',
     'proveedores_editar',
@@ -79,7 +83,9 @@ const BLOQUEO_MAXIMO_MS = 15 * 60 * 1000;
 const REQUISITOS = {
     editarProductos:     { permiso: 'productos_editar',     claim: 'pEditar' },
     eliminarProductos:   { permiso: 'productos_eliminar',   claim: 'pEliminar' },
-    eliminarProveedores: { permiso: 'proveedores_eliminar', claim: 'pProveedores' }
+    eliminarProveedores: { permiso: 'proveedores_eliminar', claim: 'pProveedores' },
+    // Anular un gasto, abono o retiro: lo puede quien también puede eliminar productos
+    anularRegistros:     { permiso: 'productos_eliminar',   claim: 'pEliminar' }
 };
 
 const hayRed = () => (typeof navigator === 'undefined') || navigator.onLine !== false;
@@ -134,6 +140,8 @@ export class UsuariosManager {
             'productos_eliminar':     'Eliminar Productos',
             'ventas':                 'Realizar Ventas',
             'ventas_devolver':        'Devolver Ventas (repone stock y resta del reporte)',
+            'caja':                   'Caja: abrir y cerrar turno, retiros y gastos',
+            'clientes':               'Clientes: vender a fiado y registrar abonos',
             'proveedores':            'Acceder a Proveedores',
             'proveedores_crear':      'Crear Proveedores',
             'proveedores_editar':     'Editar Proveedores',

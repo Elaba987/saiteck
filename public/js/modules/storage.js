@@ -43,6 +43,24 @@ export const StorageManager = {
         return window.db.batch();
     },
 
+    /**
+     * Confirma un lote sin quedarse colgado sin conexión: con red espera al
+     * servidor; sin red (o si tarda más de `esperaMs`) lo da por guardado en el
+     * dispositivo, y Firestore lo envía solo al volver el internet.
+     * @returns {Promise<{pendiente: boolean}>}
+     */
+    async confirmarLote(lote, esperaMs = 15000) {
+        const envio = lote.commit();
+        envio.catch(error => console.error('Un lote guardado en el dispositivo fue rechazado al sincronizar:', error));
+        if (!this.hayRed()) return { pendiente: true };
+        let temporizador;
+        const resultado = await Promise.race([
+            envio.then(() => 'ok'),
+            new Promise(resolver => { temporizador = setTimeout(() => resolver('lento'), esperaMs); })
+        ]).finally(() => clearTimeout(temporizador));
+        return { pendiente: resultado === 'lento' };
+    },
+
     /** Suma (o resta) en el servidor, sin necesidad de leer el valor actual */
     incremento(n) {
         return firebase.firestore.FieldValue.increment(n);
@@ -173,5 +191,11 @@ export const STORAGE_KEYS = {
     PROVEEDORES: 'proveedores',
     VENTAS: 'ventas',
     PEDIDOS: 'pedidos',
-    VISITAS: 'visitasProveedor'
+    VISITAS: 'visitasProveedor',
+    CLIENTES: 'clientes',
+    ABONOS: 'abonosCliente',
+    TURNOS: 'turnosCaja',
+    RETIROS: 'retirosCaja',
+    GASTOS: 'gastos',
+    BAJAS: 'bajasInventario'
 };

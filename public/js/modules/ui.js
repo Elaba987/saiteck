@@ -175,6 +175,7 @@ export class UIManager {
                     <td>
                         <div class="table-actions">
                             ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${esc(producto.id)}">✏️ Editar</button>`   : ''}
+                            ${tienePermisoEditar   ? `<button class="btn btn-secondary btn-sm" data-accion="baja" data-id="${esc(producto.id)}" title="Dañado, caducado o consumo propio">📉 Baja</button>`   : ''}
                             ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"  data-accion="eliminar" data-id="${esc(producto.id)}">🗑️ Eliminar</button>` : ''}
                             ${!tienePermisoEditar && !tienePermisoEliminar ? '<span class="text-muted text-sm">Sin permisos</span>' : ''}
                         </div>
@@ -405,6 +406,12 @@ export class UIManager {
                     <h4>Devoluciones</h4>
                     <div class="stat-value">${reporte.cantidadDevoluciones}</div>
                     <small>−$${Math.abs(reporte.totalDevoluciones || 0).toFixed(2)} ya restado de los ingresos</small>
+                </div>` : ''}
+                ${reporte.totalFiado ? `
+                <div class="stat-card is-warning">
+                    <h4>Vendido a fiado</h4>
+                    <div class="stat-value">$${reporte.totalFiado.toFixed(2)}</div>
+                    <small>Parte de los ingresos que aún no se cobra</small>
                 </div>` : ''}
             </div>
         `;
@@ -1055,6 +1062,10 @@ export class UIManager {
                     <h4>🔴 Salidas (Cambio a clientes)</h4>
                     <div class="stat-value">$${reporte.salidasCambio.toFixed(2)}</div>
                 </div>
+                <div class="stat-card is-danger">
+                    <h4>🔴 Salidas (Gastos)</h4>
+                    <div class="stat-value">$${(reporte.salidasGastos || 0).toFixed(2)}</div>
+                </div>
                 <div class="stat-card ${netoPositivo ? 'is-success' : 'is-danger'}">
                     <h4>${reporte.neto >= 0 ? '📈' : '📉'} Flujo Neto (Caja)</h4>
                     <div class="stat-value">$${reporte.neto.toFixed(2)}</div>
@@ -1065,9 +1076,12 @@ export class UIManager {
                 <h4 class="block-title">Resumen — ${esc(reporte.titulo)}</h4>
                 <div class="table-wrap"><table class="table-summary">
                     <tbody>
-                        <tr><td><strong>Total Entradas</strong></td><td class="text-right text-success text-bold">$${reporte.entradas.toFixed(2)}</td></tr>
+                        <tr><td><strong>Total Entradas</strong> (ventas cobradas + abonos de clientes)</td><td class="text-right text-success text-bold">$${reporte.entradas.toFixed(2)}</td></tr>
+                        <tr><td>&nbsp;&nbsp;· Abonos de clientes incluidos</td><td class="text-right">$${(reporte.abonos || 0).toFixed(2)}</td></tr>
+                        <tr><td>&nbsp;&nbsp;· Vendido a fiado (aún sin cobrar, no entra)</td><td class="text-right">$${(reporte.fiadoOtorgado || 0).toFixed(2)}</td></tr>
                         <tr><td>&nbsp;&nbsp;— Cambio entregado a clientes</td><td class="text-right text-danger">-$${reporte.salidasCambio.toFixed(2)}</td></tr>
                         <tr><td>&nbsp;&nbsp;— Pagos a proveedores</td><td class="text-right text-danger">-$${reporte.salidasProveedor.toFixed(2)}</td></tr>
+                        <tr><td>&nbsp;&nbsp;— Gastos del negocio</td><td class="text-right text-danger">-$${(reporte.salidasGastos || 0).toFixed(2)}</td></tr>
                         <tr class="table-total-row"><td><strong>Flujo Neto (dinero que entró/salió de caja)</strong></td><td class="text-right text-bold ${netoPositivo ? 'text-success' : 'text-danger'}">$${reporte.neto.toFixed(2)}</td></tr>
                     </tbody>
                 </table></div>

@@ -12,6 +12,8 @@ export class ReportesManager {
 
     setPedidosManager(mgr) { this.pedidosManager = mgr; }
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
+    setClientesManager(mgr)  { this.clientesManager = mgr; }
+    setGastosManager(mgr)    { this.gastosManager = mgr; }
 
     generarReporte(tipo, parametros = {}) {
         const generadores = {
@@ -36,6 +38,8 @@ export class ReportesManager {
             cantidadDevoluciones: ventas.filter(esDevolucion).length,
             totalDevoluciones:   redondearMoneda(ventas.filter(esDevolucion).reduce((s, v) => s + Math.abs(v.total), 0)),
             totalVentas:  this.calcularTotal(ventas),
+            // Parte de lo vendido que se fió (neto de devoluciones): ese dinero aún no entra
+            totalFiado:   redondearMoneda(ventas.filter(v => v.metodoPago === 'fiado').reduce((s, v) => s + (Number(v.total) || 0), 0)),
             totalCostos:  this.calcularCostos(ventas),
             ganancia:     this.calcularGanancia(ventas)
         };
@@ -249,9 +253,21 @@ export class ReportesManager {
             ? filtrarPorPeriodo(this.pedidosManager.obtenerCompletados(), tipo, parametros, p => p.fechaCompletado || p.fechaCreacion)
             : [];
 
-        // Entradas: pago en mano (efectivo) o total (tarjeta).
-        // Con datos antiguos sin `pago` guardado, se usa total como respaldo.
-        const entradas = ventas.reduce((sum, v) => {
+        // Abonos de clientes y gastos del periodo (N-01, N-05)
+        const abonosPeriodo = this.clientesManager
+            ? filtrarPorPeriodo(this.clientesManager.abonos.filter(a => !a.anulado), tipo, parametros, a => a.fecha) : [];
+        const gastosPeriodo = this.gastosManager
+            ? filtrarPorPeriodo(this.gastosManager.obtenerVigentes(), tipo, parametros, g => g.fecha) : [];
+        const abonos = redondearMoneda(abonosPeriodo.reduce((s, a) => s + (Number(a.monto) || 0), 0));
+        const salidasGastos = redondearMoneda(gastosPeriodo.reduce((s, g) => s + (Number(g.monto) || 0), 0));
+        const fiadoOtorgado = redondearMoneda(ventas.filter(v => v.metodoPago === 'fiado')
+            .reduce((s, v) => s + (Number(v.total) || 0), 0));
+
+        // Entradas: pago en mano (efectivo), total (tarjeta) y abonos de clientes.
+        // Lo FIADO no entra: todavía no es dinero. Con datos antiguos sin `pago`
+        // guardado, se usa total como respaldo.
+        const entradas = abonos + ventas.reduce((sum, v) => {
+            if (v.metodoPago === 'fiado') return sum;
             if (v.metodoPago === 'efectivo') return sum + (v.pago ?? v.total);
             return sum + v.total;
         }, 0);
@@ -259,7 +275,7 @@ export class ReportesManager {
         const salidasCambio    = ventas.reduce((sum, v) =>
             sum + (v.metodoPago === 'efectivo' ? (v.cambio || 0) : 0), 0);
         const salidasProveedor = compras.reduce((sum, p) => sum + p.total, 0);
-        const salidas = redondearMoneda(salidasCambio + salidasProveedor);
+        const salidas = redondearMoneda(salidasCambio + salidasProveedor + salidasGastos);
 
         // Para contexto: utilidad bruta (ventas − costo de lo vendido) del mismo periodo.
         const totalVentas  = this.calcularTotal(ventas);
@@ -271,6 +287,9 @@ export class ReportesManager {
             entradas:         redondearMoneda(entradas),
             salidasProveedor: redondearMoneda(salidasProveedor),
             salidasCambio:    redondearMoneda(salidasCambio),
+            salidasGastos,
+            abonos,
+            fiadoOtorgado,
             salidas,
             neto: redondearMoneda(entradas - salidas),
             totalVentas,
@@ -289,7 +308,7 @@ export class ReportesManager {
 
     generarCSVVentas(reporte) {
         const encabezados = ['Fecha', 'Hora', 'Ticket', 'Tipo', 'Método de pago', 'Atendió', 'Clave',
-            'Producto', 'Cantidad (pzas o kg)', 'Precio unitario', 'Importe', 'Costo'];
+            'Cliente (fiado)', 'Producto', 'Cantidad (pzas o kg)', 'Precio unitario', 'Importe', 'Costo'];
         const filas = [];
         const ordenadas = [...(reporte.ventas || [])].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
         for (const venta of ordenadas) {
@@ -301,14 +320,14 @@ export class ReportesManager {
                 `${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}`,
                 ticket,
                 esDevolucion(venta) ? 'Devolución' : 'Venta',
-                venta.metodoPago === 'tarjeta' ? 'Tarjeta' : 'Efectivo',
+                venta.metodoPago === 'tarjeta' ? 'Tarjeta' : venta.metodoPago === 'fiado' ? 'Fiado' : 'Efectivo',
                 venta.usuario?.nombre || 'Sistema'
             ];
             for (const item of venta.items || []) {
                 const cantidad = item.esGranel ? (Number(item.gramos) || 0) / 1000 : Number(item.cantidad) || 0;
                 filas.push([
                     ...base,
-                    String(item.producto?.clave ?? ''), item.producto?.nombre ?? '',
+                    String(item.producto?.clave ?? ''), venta.cliente?.nombre ?? '', item.producto?.nombre ?? '',
                     signo * redondearCantidad(cantidad),
                     Number(item.producto?.precioVenta) || 0,
                     signo * redondearMoneda(Number(item.subtotal) || 0),

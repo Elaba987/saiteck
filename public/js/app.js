@@ -14,6 +14,10 @@ import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
 import { MercadoPagoManager }  from './modules/mercadopago.js';
 import { PedidosManager }      from './modules/pedidos.js';
+import { GastosManager }       from './modules/gastos.js';
+import { ClientesManager }     from './modules/clientes.js';
+import { CajaManager }         from './modules/caja.js';
+import { CajaUI }              from './modules/cajaUI.js';
 import { descargarArchivoTexto } from './modules/descargas.js';
 import { escaparHTML as esc, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
 
@@ -34,12 +38,16 @@ class TiendaApp {
         this.ventasManager       = new VentasManager();
         this.proveedoresManager  = new ProveedoresManager();
         this.pedidosManager      = new PedidosManager();
+        this.gastosManager       = new GastosManager();
+        this.clientesManager     = new ClientesManager();
+        this.cajaManager         = new CajaManager();
         this.reportesManager     = new ReportesManager(this.ventasManager, this.pedidosManager);
         this.dashboardManager    = new DashboardManager(
             this.productosManager,
             this.proveedoresManager,
             this.ventasManager
         );
+        this.cajaUI               = new CajaUI(this);
         this.uiManager            = new UIManager();
         this.configuracionManager = new ConfiguracionManager();
         this.usuariosManager      = new UsuariosManager();
@@ -171,7 +179,7 @@ class TiendaApp {
 
         const ticket = this.ventasManager.obtenerNumeroTicket(venta);
         document.getElementById('devolucionResumen').textContent =
-            `Ticket #${ticket} · ${new Date(venta.fecha).toLocaleString()} · ${venta.metodoPago === 'tarjeta' ? 'Tarjeta' : 'Efectivo'}`;
+            `Ticket #${ticket} · ${new Date(venta.fecha).toLocaleString()} · ${this._etiquetaMetodoPago(venta.metodoPago)}`;
         document.getElementById('devolucionMotivo').value = '';
 
         document.getElementById('devolucionRenglones').innerHTML = renglones.map(r => {
@@ -437,6 +445,9 @@ class TiendaApp {
         this.proveedoresManager.detenerEscuchaVisitas();
         this.terminalesManager.detenerEscucha();
         this.pedidosManager.detenerEscucha();
+        this.gastosManager.detenerEscucha();
+        this.clientesManager.detenerEscucha();
+        this.cajaManager.detenerEscucha();
         this.adminPanelManager?.desactivar();
     }
 
@@ -456,6 +467,20 @@ class TiendaApp {
             this.pedidosManager.setAuditoriaManager(this.auditoriaManager);
             this.reportesManager.setAuditoriaManager(this.auditoriaManager);
             this.pedidosManager.setProductosManager(this.productosManager);
+
+            // Fase 4: clientes/fiado, caja y gastos
+            this.gastosManager.setAuditoriaManager(this.auditoriaManager);
+            this.clientesManager.setAuditoriaManager(this.auditoriaManager);
+            this.clientesManager.setVentasManager(this.ventasManager);
+            this.cajaManager.setAuditoriaManager(this.auditoriaManager);
+            this.cajaManager.setVentasManager(this.ventasManager);
+            this.cajaManager.setClientesManager(this.clientesManager);
+            this.cajaManager.setGastosManager(this.gastosManager);
+            this.reportesManager.setClientesManager(this.clientesManager);
+            this.reportesManager.setGastosManager(this.gastosManager);
+            this.dashboardManager.setGastosManager(this.gastosManager);
+            this.dashboardManager.setClientesManager(this.clientesManager);
+            this.dashboardManager.setCajaManager(this.cajaManager);
 
             // ── Limpieza de la sesión de perfil anterior ──
             // Las instancias de los managers (productos, ventas, proveedores,
@@ -525,6 +550,14 @@ class TiendaApp {
             this.proveedoresManager.iniciarEscuchaVisitas(() => {
                 if (this._proveedorDetalleActual) this._refrescarHistorialVisitasDetalle();
             });
+            const alCambiarDinero = () => {
+                this.actualizarDashboard();
+                this.cajaUI.refrescar();
+                this._refrescarReporteSiVisible();
+            };
+            this.gastosManager.iniciarEscucha(alCambiarDinero);
+            this.clientesManager.iniciarEscucha(alCambiarDinero);
+            this.cajaManager.iniciarEscucha(alCambiarDinero);
 
             this.actualizarDashboard();
             this.actualizarVistaProductos();
@@ -921,6 +954,7 @@ class TiendaApp {
     inicializarEventListeners() {
         this.inicializarProductos();
         this.inicializarVentas();
+        this.cajaUI.inicializar();
         this.inicializarAltaRapida();
         this.inicializarLlegada();
         this.inicializarCodigos();
@@ -951,6 +985,7 @@ class TiendaApp {
             const { accion, id } = btn.dataset;
             if (accion === 'editar')   this.mostrarModalEditarProducto(id);
             if (accion === 'eliminar') this.eliminarProducto(id);
+            if (accion === 'baja')     this.cajaUI.abrirBaja(id);
         });
 
         document.getElementById('formEditarProducto').addEventListener('submit', (e) => {
@@ -1166,6 +1201,7 @@ class TiendaApp {
         document.getElementById('btnPagoExacto').addEventListener('click',     () => this.establecerPagoExacto());
         document.getElementById('btnFinalizarVenta').addEventListener('click', () => this.finalizarVenta());
         document.getElementById('btnCobrarTarjeta')?.addEventListener('click', () => this.abrirModalCobrarTarjeta());
+        document.getElementById('btnCobrarFiado')?.addEventListener('click', () => this.cobrarAFiado());
         document.getElementById('btnTicketUltimaVenta')?.addEventListener('click', () => {
             if (this._ultimaVenta) this.ventasManager.descargarTicket(this._ultimaVenta.venta, this._ultimaVenta.ticket);
         });
@@ -1830,10 +1866,27 @@ class TiendaApp {
     }
 
     _bloquearBotonesCobro(bloquear) {
-        ['btnFinalizarVenta', 'btnCobrarTarjeta'].forEach(id => {
+        ['btnFinalizarVenta', 'btnCobrarTarjeta', 'btnCobrarFiado'].forEach(id => {
             const btn = document.getElementById(id);
             if (btn) btn.disabled = bloquear;
         });
+    }
+
+    _etiquetaMetodoPago(metodo) {
+        return metodo === 'tarjeta' ? 'Tarjeta' : metodo === 'fiado' ? 'Fiado' : 'Efectivo';
+    }
+
+    /** Venta a crédito (N-01): se elige el cliente y la venta se anota a su cuenta */
+    cobrarAFiado() {
+        if (this.ventasManager.obtenerVentaActual().length === 0) {
+            this.uiManager.advertencia('Agrega productos a la venta antes de fiar');
+            return;
+        }
+        if (this._cobro) {
+            this.uiManager.advertencia('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de fiar.');
+            return;
+        }
+        this.cajaUI.abrirClientes('elegir', (cliente) => this.finalizarVenta({ metodoPago: 'fiado', cliente }));
     }
 
     /**
@@ -1901,10 +1954,14 @@ class TiendaApp {
         if (banner) {
             document.getElementById('resultadoCobroTicket').textContent =
                 `Venta ${ticket} guardada · Total $${venta.total.toFixed(2)}` +
-                (metodoPago === 'tarjeta' ? ' · Tarjeta' : '');
+                (metodoPago === 'tarjeta' ? ' · Tarjeta' : metodoPago === 'fiado' ? ' · Fiado' : '');
+            const saldoCliente = metodoPago === 'fiado' && venta.cliente
+                ? this.clientesManager.saldoDe(venta.cliente.id) : null;
             document.getElementById('resultadoCobroCambio').textContent = metodoPago === 'efectivo'
                 ? `CAMBIO $${venta.cambio.toFixed(2)}`
-                : 'Pago con tarjeta aprobado';
+                : metodoPago === 'fiado'
+                    ? `Anotado a ${venta.cliente?.nombre || 'el cliente'}${saldoCliente != null ? ` · debe $${saldoCliente.toFixed(2)}` : ''}`
+                    : 'Pago con tarjeta aprobado';
             document.getElementById('resultadoCobroNota').textContent = notas.join('\n');
             banner.classList.toggle('con-nota', notas.length > 0);
             banner.classList.remove('hidden');

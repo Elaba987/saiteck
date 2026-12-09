@@ -48,6 +48,21 @@ service cloud.firestore {
         allow read, create: if esDueno();
       }
 
+      // ── Gastos, abonos de clientes y retiros de caja ──
+      // Solo se agregan. Un error se corrige ANULANDO (marcar el registro):
+      // el único cambio permitido son los campos de anulación, y exige el
+      // permiso sensible de eliminar (claim pEliminar, emitido tras el NIP).
+      match /{coleccion}/{id} {
+        allow read, create: if esDueno() && coleccion in ['gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario'];
+        allow update: if esDueno()
+          && coleccion in ['gastos', 'abonosCliente', 'retirosCaja']
+          && perfilPuede('pEliminar')
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['anulado', 'anuladoPor', 'anuladoEn', 'updatedAt'])
+          && request.resource.data.anulado == true
+          && resource.data.get('anulado', false) == false;
+      }
+
       // ── Pedidos: uno recibido ya es historial de compras ──
       match /pedidos/{id} {
         allow read, create: if esDueno();
@@ -100,7 +115,8 @@ service cloud.firestore {
       match /{coleccion}/{documento=**} {
         allow read, write: if esDueno()
           && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos',
-                             'productos', 'proveedores', 'perfiles', 'seguridad']);
+                             'productos', 'proveedores', 'perfiles', 'seguridad',
+                             'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario']);
       }
     }
   }
