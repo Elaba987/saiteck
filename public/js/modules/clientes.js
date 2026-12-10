@@ -18,7 +18,7 @@
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import {
     leerMonto, redondearMoneda, perfilActual, sinAcentos, resultadoError,
-    errorNegocio, exigirAutorizacion, esDevolucion
+    errorNegocio, exigirAutorizacion, esDevolucion, fechaDeVenta
 } from './util.js';
 
 const LONGITUD_MAXIMA_NOMBRE   = 60;
@@ -63,7 +63,8 @@ export class ClientesManager {
 
     /** Ventas a fiado (y sus devoluciones) de un cliente */
     _ventasFiadoDe(clienteId) {
-        const ventas = this._ventasManager?.obtenerTodas?.() || [];
+        // De TODO el historial: la deuda de un cliente no caduca con la ventana de ventas
+        const ventas = this._ventasManager?.obtenerFiado?.() || this._ventasManager?.obtenerTodas?.() || [];
         return ventas.filter(v => v.metodoPago === 'fiado' && v.cliente?.id === clienteId);
     }
 
@@ -109,7 +110,7 @@ export class ClientesManager {
     totalFiadoEntre(inicio, fin) {
         const ventas = this._ventasManager?.obtenerTodas?.() || [];
         return redondearMoneda(ventas
-            .filter(v => v.metodoPago === 'fiado' && new Date(v.fecha) >= inicio && new Date(v.fecha) <= fin)
+            .filter(v => v.metodoPago === 'fiado' && new Date(fechaDeVenta(v)) >= inicio && new Date(fechaDeVenta(v)) <= fin)
             .reduce((s, v) => s + (Number(v.total) || 0), 0));
     }
 

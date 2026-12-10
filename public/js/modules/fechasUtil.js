@@ -5,9 +5,10 @@
 // Las fechas capturadas ('YYYY-MM-DD') se interpretan en hora LOCAL.
 
 import { fechaLocalDesdeISO } from './util.js';
+import { Reloj } from './reloj.js';
 
 export function filtrarPorPeriodo(items, tipo, parametros = {}, obtenerFecha = (item) => item.fecha) {
-    const ahora = new Date();
+    const ahora = Reloj.ahora();
 
     switch (tipo) {
         case 'diario':
@@ -84,4 +85,44 @@ export function tituloPeriodo(tipo, parametros = {}) {
     }
     if (tipo === 'año-especifico' && parametros.año) return `Del año ${parametros.año}`;
     return 'Periodo seleccionado';
+}
+/**
+ * Primer y último momento que cubre un periodo, para saber si llega a días más
+ * antiguos que la ventana de tickets. null si el periodo no se puede calcular.
+ */
+export function rangoDePeriodo(tipo, parametros = {}) {
+    const ahora = Reloj.ahora();
+    const inicioDia = (f) => new Date(f.getFullYear(), f.getMonth(), f.getDate());
+    const finDia = (f) => new Date(f.getFullYear(), f.getMonth(), f.getDate(), 23, 59, 59, 999);
+    let rango = null;
+    switch (tipo) {
+        case 'diario':  rango = { inicio: inicioDia(ahora), fin: ahora }; break;
+        case 'semanal': { const a = new Date(ahora); a.setDate(a.getDate() - 7); rango = { inicio: a, fin: ahora }; break; }
+        case 'mensual': rango = { inicio: new Date(ahora.getFullYear(), ahora.getMonth(), 1), fin: ahora }; break;
+        case 'anual':   rango = { inicio: new Date(ahora.getFullYear(), 0, 1), fin: ahora }; break;
+        case 'fecha': {
+            if (!parametros.fecha) return null;
+            const d = fechaLocalDesdeISO(parametros.fecha);
+            rango = { inicio: inicioDia(d), fin: finDia(d) };
+            break;
+        }
+        case 'rango': {
+            if (!parametros.fechaInicio || !parametros.fechaFin) return null;
+            rango = { inicio: fechaLocalDesdeISO(parametros.fechaInicio), fin: finDia(fechaLocalDesdeISO(parametros.fechaFin)) };
+            break;
+        }
+        case 'mes-especifico': {
+            const mes = parseInt(parametros.mes), anio = parseInt(parametros.año);
+            rango = { inicio: new Date(anio, mes, 1), fin: new Date(anio, mes + 1, 0, 23, 59, 59, 999) };
+            break;
+        }
+        case 'año-especifico': {
+            const anio = parseInt(parametros.año);
+            rango = { inicio: new Date(anio, 0, 1), fin: new Date(anio, 11, 31, 23, 59, 59, 999) };
+            break;
+        }
+        case 'todos': rango = { inicio: new Date(2000, 0, 1), fin: ahora }; break;
+        default: return null;
+    }
+    return Number.isNaN(rango.inicio.getTime()) || Number.isNaN(rango.fin.getTime()) ? null : rango;
 }

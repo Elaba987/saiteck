@@ -48,6 +48,16 @@ service cloud.firestore {
         allow read, create: if esDueno();
       }
 
+      // ── Totales diarios (T-01) ──
+      // Resumen de cada día de ventas ya antiguo, para reportes de meses y años
+      // pasados sin descargar todos los tickets. Lo crea la app una sola vez por
+      // día (cualquier perfil); corregirlo después es cosa del administrador.
+      match /totalesDiarios/{id} {
+        allow read: if esDueno();
+        allow create: if esDueno() && request.resource.data.dia == id;
+        allow update: if perfilAdmin() && request.resource.data.dia == id;
+      }
+
       // ── Gastos, abonos de clientes y retiros de caja ──
       // Solo se agregan. Un error se corrige ANULANDO (marcar el registro):
       // el único cambio permitido son los campos de anulación, y exige el
@@ -116,7 +126,8 @@ service cloud.firestore {
         allow read, write: if esDueno()
           && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos',
                              'productos', 'proveedores', 'perfiles', 'seguridad',
-                             'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario']);
+                             'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
+                             'totalesDiarios']);
       }
     }
   }

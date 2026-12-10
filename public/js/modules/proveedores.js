@@ -1,6 +1,7 @@
 // proveedores.js - Módulo para gestión de proveedores con Firestore
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
+import { VENTANA_COMPRAS_DIAS, inicioDeVentanaISO } from './historial.js';
 import {
     leerNumero, leerClave, redondearCantidad, fechaLocalDesdeISO, aFechaISOLocal,
     esFechaISOValida, errorNegocio, resultadoError, sinDuplicar
@@ -42,16 +43,14 @@ export class ProveedoresManager {
 
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
 
-    async cargarProveedores() {
-        this.proveedores = await StorageManager.loadAll(STORAGE_KEYS.PROVEEDORES);
-        return this.proveedores;
-    }
-
+    /** Escucha los proveedores; la promesa se cumple con la primera carga */
     iniciarEscucha(callback) {
-        this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.PROVEEDORES, (proveedores) => {
+        const escucha = StorageManager.escuchar(STORAGE_KEYS.PROVEEDORES, (proveedores) => {
             this.proveedores = proveedores;
             if (callback) callback(proveedores);
         });
+        this.unsubscribe = escucha.detener;
+        return escucha.primera;
     }
 
     detenerEscucha() {
@@ -638,16 +637,21 @@ export class ProveedoresManager {
     // HISTORIAL DE VISITAS
     // ═══════════════════════════════════════════════════════════════
 
-    async cargarVisitas() {
-        this.visitas = await StorageManager.loadAll(STORAGE_KEYS.VISITAS);
-        return this.visitas;
-    }
-
+    /**
+     * Escucha el historial de visitas del último año (no todo el historial).
+     * La promesa se cumple con la primera carga.
+     */
     iniciarEscuchaVisitas(callback) {
-        this.unsubscribeVisitas = StorageManager.onSnapshot(STORAGE_KEYS.VISITAS, (visitas) => {
-            this.visitas = visitas;
-            if (callback) callback(visitas);
+        const escucha = StorageManager.escuchar(STORAGE_KEYS.VISITAS, (visitas) => {
+            this.visitas = [...visitas].sort((a, b) =>
+                new Date(b.fechaRealizada || 0) - new Date(a.fechaRealizada || 0));
+            if (callback) callback(this.visitas);
+        }, {
+            donde: [['fechaRealizada', '>=', inicioDeVentanaISO(new Date(), VENTANA_COMPRAS_DIAS)]],
+            orden: ['fechaRealizada', 'desc']
         });
+        this.unsubscribeVisitas = escucha.detener;
+        return escucha.primera;
     }
 
     detenerEscuchaVisitas() {

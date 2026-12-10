@@ -1,6 +1,7 @@
 // pedidos.js - Módulo para gestión de listas de pedidos a proveedores
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
+import { VENTANA_COMPRAS_DIAS, inicioDeVentanaISO } from './historial.js';
 import { filtrarPorPeriodo, tituloPeriodo } from './fechasUtil.js';
 import { descargarArchivoTexto, descargarCSV } from './descargas.js';
 import {
@@ -23,16 +24,27 @@ export class PedidosManager {
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
     setProductosManager(mgr) { this._productosManager = mgr; }
 
-    async cargarPedidos() {
-        this.pedidos = await StorageManager.loadAll(STORAGE_KEYS.PEDIDOS);
-        return this.pedidos;
-    }
-
+    /**
+     * Escucha los pedidos: TODOS los pendientes y solo las compras recibidas en
+     * el último año (no todo el historial). La promesa se cumple con la
+     * primera carga.
+     */
     iniciarEscucha(callback) {
-        this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.PEDIDOS, (pedidos) => {
-            this.pedidos = pedidos;
-            if (callback) callback(pedidos);
-        });
+        let pendientes = [], recibidos = [];
+        const combinar = () => {
+            const porId = new Map();
+            for (const p of [...recibidos, ...pendientes]) porId.set(p.id, p);
+            this.pedidos = [...porId.values()].sort((a, b) =>
+                new Date(b.fechaCompletado || b.fechaCreacion || 0) - new Date(a.fechaCompletado || a.fechaCreacion || 0));
+            if (callback) callback(this.pedidos);
+        };
+        const alPend = StorageManager.escuchar(STORAGE_KEYS.PEDIDOS, (lista) => { pendientes = lista; combinar(); },
+            { donde: [['completado', '==', false]], orden: null });
+        const alRecib = StorageManager.escuchar(STORAGE_KEYS.PEDIDOS, (lista) => { recibidos = lista; combinar(); },
+            { donde: [['fechaCompletado', '>=', inicioDeVentanaISO(new Date(), VENTANA_COMPRAS_DIAS)]],
+              orden: ['fechaCompletado', 'desc'] });
+        this.unsubscribe = () => { alPend.detener(); alRecib.detener(); };
+        return Promise.all([alPend.primera, alRecib.primera]).then(() => this.pedidos);
     }
 
     detenerEscucha() {

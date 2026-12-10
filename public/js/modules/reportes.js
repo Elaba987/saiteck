@@ -1,8 +1,12 @@
 // reportes.js - Módulo optimizado para generación de reportes
 
-import { filtrarPorPeriodo, tituloPeriodo } from './fechasUtil.js';
+import { filtrarPorPeriodo, tituloPeriodo, rangoDePeriodo } from './fechasUtil.js';
 import { descargarCSV } from './descargas.js';
-import { fechaLocalDesdeISO, redondearMoneda, redondearCantidad, esDevolucion, signoVenta, costoVenta, costoItems, aCSV } from './util.js';
+import { Reloj } from './reloj.js';
+import {
+    fechaLocalDesdeISO, aFechaISOLocal, sumarDiasISO, redondearMoneda, redondearCantidad,
+    esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta
+} from './util.js';
 
 export class ReportesManager {
     constructor(ventasManager, pedidosManager = null) {
@@ -14,6 +18,7 @@ export class ReportesManager {
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
     setClientesManager(mgr)  { this.clientesManager = mgr; }
     setGastosManager(mgr)    { this.gastosManager = mgr; }
+    setTotalesManager(mgr)   { this.totalesManager = mgr; }
 
     generarReporte(tipo, parametros = {}) {
         const generadores = {
@@ -27,7 +32,66 @@ export class ReportesManager {
             'año-especifico':  () => this.generarReporteAñoEspecifico(parametros.año)
         };
 
-        return generadores[tipo] ? generadores[tipo]() : null;
+        if (!generadores[tipo]) return null;
+        const reporte = generadores[tipo]();
+        // El periodo que cubre: sirve para completar con los totales de días antiguos
+        if (reporte) reporte.rango = rangoDePeriodo(tipo, parametros);
+        return reporte;
+    }
+
+    /** ¿Este periodo llega a días anteriores a la ventana de tickets? (entonces hay que completarlo) */
+    requiereHistorico(reporte) {
+        if (!reporte?.rango || !this.totalesManager) return false;
+        const primero = this.ventasManager.primerDiaConDetalle?.();
+        return !!primero && aFechaISOLocal(reporte.rango.inicio) < primero;
+    }
+
+    /**
+     * Si el periodo llega a días anteriores a la ventana de tickets (T-01), suma
+     * los totales diarios guardados. Esos días no tienen detalle por ticket ni
+     * por producto: `reporte.historico` lo indica para que la pantalla lo avise.
+     * Sirve para el reporte de ventas y para el de entradas y salidas.
+     * Nunca lanza: si no se pueden leer los totales lo deja anotado.
+     */
+    async completarHistorico(reporte) {
+        if (!reporte?.rango || !this.totalesManager) return reporte;
+        const primero = this.ventasManager.primerDiaConDetalle?.();
+        if (!primero) return reporte;
+        const inicio = aFechaISOLocal(reporte.rango.inicio);
+        const fin    = aFechaISOLocal(reporte.rango.fin);
+        if (inicio >= primero) return reporte;
+        const hasta = fin < primero ? fin : sumarDiasISO(primero, -1);
+
+        let h;
+        try {
+            h = await this.totalesManager.obtener(inicio, hasta);
+        } catch (error) {
+            console.warn('No se pudieron leer los totales diarios:', error?.message || error);
+            reporte.historico = { desde: inicio, hasta, error: true, dias: 0 };
+            return reporte;
+        }
+        const t = h.suma;
+        reporte.historico = { desde: inicio, hasta, dias: h.docs.length, ...t, faltan: h.faltan };
+
+        reporte.cantidadVentas        += t.tickets;
+        reporte.cantidadDevoluciones  += t.devoluciones;
+        reporte.totalVentas            = redondearMoneda(reporte.totalVentas + t.totalVentas);
+        if (reporte.entradas !== undefined) {
+            // Entradas y salidas
+            reporte.entradas       = redondearMoneda(reporte.entradas + t.entradasVentas);
+            reporte.salidasCambio  = redondearMoneda(reporte.salidasCambio + t.salidasCambio);
+            reporte.fiadoOtorgado  = redondearMoneda(reporte.fiadoOtorgado + t.totalFiado);
+            reporte.salidas        = redondearMoneda(reporte.salidasCambio + reporte.salidasProveedor + reporte.salidasGastos);
+            reporte.neto           = redondearMoneda(reporte.entradas - reporte.salidas);
+            reporte.utilidadBruta  = redondearMoneda(reporte.utilidadBruta + t.totalVentas - t.totalCostos);
+        } else {
+            // Ventas
+            reporte.totalDevoluciones = redondearMoneda(reporte.totalDevoluciones + t.totalDevoluciones);
+            reporte.totalFiado        = redondearMoneda(reporte.totalFiado + t.totalFiado);
+            reporte.totalCostos       = redondearMoneda(reporte.totalCostos + t.totalCostos);
+            reporte.ganancia          = redondearMoneda(reporte.totalVentas - reporte.totalCostos);
+        }
+        return reporte;
     }
 
     crearReporte(titulo, ventas) {
@@ -48,13 +112,13 @@ export class ReportesManager {
     // ─── GENERADORES ─────────────────────────────────────────────────────
 
     generarReporteDiario() {
-        const ahora = new Date();
+        const ahora = Reloj.ahora();
         const ventasFiltradas = this.ventasManager.obtenerVentasPorFecha(ahora);
         return this.crearReporte('Ventas del Día', ventasFiltradas);
     }
 
     generarReporteSemanal() {
-        const ahora = new Date();
+        const ahora = Reloj.ahora();
         const semanaAtras = new Date(ahora);
         semanaAtras.setDate(ahora.getDate() - 7);
         const ventasFiltradas = this.ventasManager.obtenerVentasPorRango(semanaAtras, ahora);
@@ -62,10 +126,10 @@ export class ReportesManager {
     }
 
     generarReporteMensual() {
-        const ahora  = new Date();
+        const ahora  = Reloj.ahora();
         const ventas = this.ventasManager.obtenerTodas();
         const ventasFiltradas = ventas.filter(v => {
-            const fv = new Date(v.fecha);
+            const fv = new Date(fechaDeVenta(v));
             return fv.getMonth()     === ahora.getMonth() &&
                    fv.getFullYear()  === ahora.getFullYear();
         });
@@ -73,10 +137,10 @@ export class ReportesManager {
     }
 
     generarReporteAnual() {
-        const ahora  = new Date();
+        const ahora  = Reloj.ahora();
         const ventas = this.ventasManager.obtenerTodas();
         const ventasFiltradas = ventas.filter(v =>
-            new Date(v.fecha).getFullYear() === ahora.getFullYear()
+            new Date(fechaDeVenta(v)).getFullYear() === ahora.getFullYear()
         );
         return this.crearReporte('Ventas del Año', ventasFiltradas);
     }
@@ -104,7 +168,7 @@ export class ReportesManager {
     generarReporteMesEspecifico(mes, año) {
         const ventas = this.ventasManager.obtenerTodas();
         const ventasFiltradas = ventas.filter(v => {
-            const fv = new Date(v.fecha);
+            const fv = new Date(fechaDeVenta(v));
             return fv.getMonth()    === parseInt(mes) &&
                    fv.getFullYear() === parseInt(año);
         });
@@ -115,7 +179,7 @@ export class ReportesManager {
     generarReporteAñoEspecifico(año) {
         const ventas = this.ventasManager.obtenerTodas();
         const ventasFiltradas = ventas.filter(v =>
-            new Date(v.fecha).getFullYear() === parseInt(año)
+            new Date(fechaDeVenta(v)).getFullYear() === parseInt(año)
         );
         return this.crearReporte(`Ventas del año ${año}`, ventasFiltradas);
     }
@@ -248,7 +312,7 @@ export class ReportesManager {
     // ═══════════════════════════════════════════════════════════════
 
     generarReporteFlujo(tipo, parametros = {}) {
-        const ventas  = filtrarPorPeriodo(this.ventasManager.obtenerTodas(), tipo, parametros, v => v.fecha);
+        const ventas  = filtrarPorPeriodo(this.ventasManager.obtenerTodas(), tipo, parametros, fechaDeVenta);
         const compras = this.pedidosManager
             ? filtrarPorPeriodo(this.pedidosManager.obtenerCompletados(), tipo, parametros, p => p.fechaCompletado || p.fechaCreacion)
             : [];
@@ -283,6 +347,7 @@ export class ReportesManager {
         const utilidadBruta = redondearMoneda(totalVentas - costoVentas);
 
         return {
+            rango: rangoDePeriodo(tipo, parametros),
             titulo:  `Entradas y Salidas — ${tituloPeriodo(tipo, parametros)}`,
             entradas:         redondearMoneda(entradas),
             salidasProveedor: redondearMoneda(salidasProveedor),

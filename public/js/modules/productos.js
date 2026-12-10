@@ -117,20 +117,22 @@ export class ProductosManager {
     // Permite inyectar el AuditoriaManager después de construir
     setAuditoriaManager(mgr) { this._auditoria = mgr; }
 
-    async cargarProductos() {
-        this.productos = await StorageManager.loadAll(STORAGE_KEYS.PRODUCTOS);
-        return this.productos;
-    }
-
+    /**
+     * Empieza a escuchar productos y bajas. La primera carga ES la lectura
+     * inicial (ya no se lee todo dos veces): la promesa se cumple cuando llegó.
+     */
     iniciarEscucha(callback) {
-        this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.PRODUCTOS, (productos) => {
+        const prod = StorageManager.escuchar(STORAGE_KEYS.PRODUCTOS, (productos) => {
             this.productos = productos;
             if (callback) callback(productos);
         });
-        this.unsubscribeBajas = StorageManager.onSnapshot(STORAGE_KEYS.BAJAS, (bajas) => {
-            this.bajas = bajas;
+        const bajas = StorageManager.escuchar(STORAGE_KEYS.BAJAS, (lista) => {
+            this.bajas = lista;
             if (callback) callback(this.productos);
         });
+        this.unsubscribe = prod.detener;
+        this.unsubscribeBajas = bajas.detener;
+        return Promise.all([prod.primera, bajas.primera]).then(() => this.productos);
     }
 
     detenerEscucha() {

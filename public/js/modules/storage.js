@@ -156,11 +156,55 @@ export const StorageManager = {
     // Escuchar cambios en tiempo real.
     // Con { metadata: true } el callback recibe un segundo argumento
     // { pendientes, idsPendientes, desdeCache }: documentos que aún no llegan al servidor.
-    onSnapshot(collectionName, callback, { metadata = false } = {}) {
+    //
+    // Opciones para NO descargar toda la colección (T-01):
+    //   donde: [[campo, operador, valor], ...]   filtros de Firestore
+    //   orden: [campo, 'asc'|'desc'] | null      por omisión updatedAt desc; null = sin orden
+    //   limite: número máximo de documentos
+    // Cuidado: filtrar por un campo y ordenar por OTRO exige un índice compuesto;
+    // filtrar y ordenar por el mismo campo (o filtrar solo por igualdad sin
+    // orden) no.
+    //
+    // Devuelve la función para dejar de escuchar. Para esperar la primera carga
+    // (una sola lectura inicial) usa escuchar().
+    onSnapshot(collectionName, callback, opciones = {}) {
+        return this.escuchar(collectionName, callback, opciones).detener;
+    },
+
+    /**
+     * Igual que onSnapshot, pero además devuelve `primera`: una promesa que se
+     * cumple con la primera carga (la del dispositivo si no hay red) y se
+     * rechaza si esa primera carga falla. Así la app arranca con UNA lectura
+     * por colección en lugar de leer y luego volver a escuchar.
+     * @returns {{detener: Function, primera: Promise<object[]>}}
+     */
+    escuchar(collectionName, callback, { metadata = false, donde = [], orden, limite = null, esperaMs = 25000 } = {}) {
+        let resolverPrimera, rechazarPrimera, primeraListo = false;
+        const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
+        primera.catch(() => { /* quien no espera la primera carga no necesita el error */ });
+        const temporizador = setTimeout(() => {
+            if (primeraListo) return;
+            primeraListo = true;
+            rechazarPrimera(new Error(`Tiempo de espera al leer ${collectionName}`));
+        }, esperaMs);
+        const terminarPrimera = (fn, valor) => {
+            if (primeraListo) return;
+            primeraListo = true;
+            clearTimeout(temporizador);
+            fn(valor);
+        };
+        let detener = () => { clearTimeout(temporizador); };
+
         try {
-            const collection = this.getUserCollection(collectionName).orderBy('updatedAt', 'desc');
-            const alRecibir  = (snapshot) => {
+            let consulta = this.getUserCollection(collectionName);
+            for (const [campo, operador, valor] of donde) consulta = consulta.where(campo, operador, valor);
+            const [campoOrden, direccion] = orden === undefined ? ['updatedAt', 'desc'] : (orden || [null]);
+            if (campoOrden) consulta = consulta.orderBy(campoOrden, direccion || 'asc');
+            if (limite) consulta = consulta.limit(limite);
+
+            const alRecibir = (snapshot) => {
                 const docs = snapshot.docs.map(aObjeto);
+                terminarPrimera(resolverPrimera, docs);
                 if (!metadata) { callback(docs); return; }
                 const idsPendientes = snapshot.docs.filter(d => d.metadata.hasPendingWrites).map(d => d.id);
                 callback(docs, {
@@ -173,15 +217,32 @@ export const StorageManager = {
                 // Se CONSERVAN los últimos datos conocidos (antes se
                 // reemplazaban por una lista vacía) y se avisa a la app.
                 console.error(`Error en snapshot de ${collectionName}:`, error);
+                terminarPrimera(rechazarPrimera, error);
                 window.appInstance?.notificarErrorSincronizacion?.(collectionName, error);
             };
-            return metadata
-                ? collection.onSnapshot({ includeMetadataChanges: true }, alRecibir, alFallar)
-                : collection.onSnapshot(alRecibir, alFallar);
+            const cancelar = metadata
+                ? consulta.onSnapshot({ includeMetadataChanges: true }, alRecibir, alFallar)
+                : consulta.onSnapshot(alRecibir, alFallar);
+            detener = () => { clearTimeout(temporizador); cancelar(); };
         } catch (error) {
             console.error('Error al escuchar cambios:', error);
-            return () => {};
+            terminarPrimera(rechazarPrimera, error);
         }
+        return { detener: () => detener(), primera };
+    },
+
+    /**
+     * Lectura única por rango de un campo (por ejemplo, fechas). Propaga errores.
+     * `desde` se incluye y `hasta` no. Ordena por ese mismo campo.
+     */
+    async leerRango(collectionName, campo, desde, hasta, { direccion = 'asc', limite = null } = {}) {
+        let consulta = this.getUserCollection(collectionName);
+        if (desde !== null && desde !== undefined) consulta = consulta.where(campo, '>=', desde);
+        if (hasta !== null && hasta !== undefined) consulta = consulta.where(campo, '<', hasta);
+        consulta = consulta.orderBy(campo, direccion);
+        if (limite) consulta = consulta.limit(limite);
+        const snapshot = await consulta.get();
+        return snapshot.docs.map(aObjeto);
     }
 };
 

@@ -16,16 +16,14 @@ export class TerminalesManager {
 
     // ─── FIRESTORE ────────────────────────────────────────────────────────────
 
-    async cargarTerminales() {
-        this.terminales = await StorageManager.loadAll('terminales');
-        return this.terminales;
-    }
-
+    /** Escucha las terminales; la promesa se cumple con la primera carga */
     iniciarEscucha(callback) {
-        this.unsubscribe = StorageManager.onSnapshot('terminales', (terminales) => {
+        const escucha = StorageManager.escuchar('terminales', (terminales) => {
             this.terminales = terminales;
             if (callback) callback(terminales);
         });
+        this.unsubscribe = escucha.detener;
+        return escucha.primera;
     }
 
     detenerEscucha() {

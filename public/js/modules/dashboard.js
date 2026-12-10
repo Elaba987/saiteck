@@ -2,6 +2,7 @@
 
 import { escaparHTML, costoVenta, stockFaltante, redondearMoneda } from './util.js';
 import { calcularPorPedir } from './reposicion.js';
+import { Reloj } from './reloj.js';
 
 export class DashboardManager {
     constructor(productosManager, proveedoresManager, ventasManager) {
@@ -48,14 +49,14 @@ export class DashboardManager {
     }
 
     calcularVentasHoy() {
-        const hoy       = new Date();
+        const hoy       = Reloj.ahora();
         const ventasHoy = this.ventasManager.obtenerVentasPorFecha(hoy);
         return ventasHoy.reduce((sum, v) => sum + v.total, 0);
     }
 
     /** Ventas − costo de lo vendido (el margen bruto). No descuenta gastos. */
     calcularUtilidadBruta() {
-        const hoy       = new Date();
+        const hoy       = Reloj.ahora();
         const ventasHoy = this.ventasManager.obtenerVentasPorFecha(hoy);
         const ingresos  = ventasHoy.reduce((sum, v) => sum + v.total, 0);
         // Las devoluciones recuperan su costo (costoVenta trae el signo)
@@ -239,6 +240,10 @@ export class DashboardManager {
             botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="gasto">➖ Gasto</button>');
         }
         if (puede('clientes')) botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="clientes">👥 Clientes / fiado</button>');
+        // Resumen de cierre (C-03): incluye utilidades, por eso pide el permiso de reportes
+        if (puede('reportes_generar') && app?.cierreManager) {
+            botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="cierre">🌙 Cierre del día</button>');
+        }
 
         contenedor.innerHTML = `
             <div class="glass-panel caja-panel">

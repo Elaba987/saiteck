@@ -135,10 +135,32 @@ export class UIManager {
         contenedor.innerHTML = html;
     }
 
+    /**
+     * Aviso de un reporte que incluye días antiguos (T-01): de esos días solo
+     * hay totales. Devuelve '' si el reporte no llega a días antiguos.
+     */
+    _avisoHistorico(reporte) {
+        const h = reporte?.historico;
+        if (!h) return '';
+        const dia = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+        if (h.error) {
+            return `<div class="alert alert-warning">⚠️ No se pudieron leer los totales de días anteriores al ${esc(dia(h.hasta))}. Las cifras de abajo cubren solo los últimos días.</div>`;
+        }
+        const faltan = h.faltan
+            ? `<br>⚠️ Aún faltan los totales del ${esc(dia(h.faltan.desde))} al ${esc(dia(h.faltan.hasta))}: se completan solos al abrir la app con internet.`
+            : '';
+        return `<div class="info-panel">📦 Incluye ${h.dias} día(s) anteriores (hasta el ${esc(dia(h.hasta))}) con solo sus totales: de esos días no hay detalle por ticket ni por producto.${faltan}</div>`;
+    }
+
     // === RENDERIZADO DE PRODUCTOS ===
-    /** @param {Set<string>|null} idsPorPedir  productos bajo su mínimo (de la lista «Por pedir») */
-    renderizarTablaProductos(productos, tbody, idsPorPedir = null) {
+    /**
+     * @param {Set<string>|null} idsPorPedir  productos bajo su mínimo (de la lista «Por pedir»)
+     * @param {number} [limite]  cuántos renglones se dibujan; el resto se pide con «Mostrar más»
+     */
+    renderizarTablaProductos(productos, tbody, idsPorPedir = null, limite = Infinity) {
         if (!tbody) return;
+        const total = productos.length;
+        productos = productos.slice(0, limite);
 
         const tienePermisoEditar   = window.appInstance?.usuariosManager.tienePermiso('productos_editar')   || false;
         const tienePermisoEliminar = window.appInstance?.usuariosManager.tienePermiso('productos_eliminar') || false;
@@ -183,6 +205,14 @@ export class UIManager {
                 </tr>
             `;
         }).join('');
+        if (total > productos.length) {
+            tbody.insertAdjacentHTML('beforeend', `
+                <tr class="fila-ver-mas"><td colspan="6">
+                    <button type="button" class="btn btn-secondary" data-accion="ver-mas-productos">
+                        Mostrar más (${total - productos.length} restantes)
+                    </button>
+                </td></tr>`);
+        }
     }
 
     // === RENDERIZADO DE SELECT DE PRODUCTOS ===
@@ -382,7 +412,8 @@ export class UIManager {
         const porcentajeGanancia = reporte.totalVentas > 0
             ? ((reporte.ganancia / reporte.totalVentas) * 100).toFixed(2) : 0;
 
-        const htmlStats = `
+        const htmlAviso = this._avisoHistorico(reporte);
+        const htmlStats = htmlAviso + `
             <div class="stats-grid">
                 <div class="stat-card is-clickable" id="statTotalVentas">
                     <h4>Total Ventas</h4>
@@ -449,6 +480,8 @@ export class UIManager {
             </div>
         ` : '';
 
+        const limiteTickets = this.limiteTickets || 50;
+        const ticketsVisibles = reporte.ventas.slice(0, limiteTickets);
         const htmlTickets = puedeVerVentas ? `
             <div id="seccionTickets">
                 <h4>${esc(reporte.titulo)}</h4>
@@ -465,7 +498,7 @@ export class UIManager {
                             </tr>
                         </thead>
                         <tbody>
-                            ${reporte.ventas.map((venta) => {
+                            ${ticketsVisibles.map((venta) => {
                                 // Mismo número que se entregó en el ticket de la venta
                                 const ventasManager = reportesManager.ventasManager;
                                 const numeroTicket = ventasManager.obtenerNumeroTicket(venta);
@@ -511,6 +544,10 @@ export class UIManager {
                             }).join('')}
                         </tbody>
                     </table></div>
+                    ${reporte.ventas.length > ticketsVisibles.length ? `
+                        <button type="button" class="btn btn-secondary" data-accion="ver-mas-tickets">
+                            Mostrar más tickets (${reporte.ventas.length - ticketsVisibles.length} restantes)
+                        </button>` : ''}
                 ` : '<p class="empty-state">No hay ventas para mostrar</p>'}
             </div>
         ` : `
@@ -1046,7 +1083,7 @@ export class UIManager {
         const netoPositivo  = reporte.neto >= 0;
         const gananciaClase = reporte.utilidadBruta >= 0 ? 'text-success' : 'text-danger';
 
-        contenedor.innerHTML = `
+        contenedor.innerHTML = this._avisoHistorico(reporte) + `
             <div class="stats-grid">
                 <div class="stat-card is-success">
                     <h4>🟢 Entradas (Ventas)</h4>

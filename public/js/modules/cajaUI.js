@@ -9,6 +9,7 @@
 import { escaparHTML as esc, redondearMoneda, leerNumero } from './util.js';
 import { MOTIVOS_BAJA } from './productos.js';
 import { METODOS_ABONO } from './clientes.js';
+import { Reloj } from './reloj.js';
 
 const dinero = (n) => `${n < 0 ? '−' : ''}$${Math.abs(Number(n) || 0).toFixed(2)}`;
 const fechaHora = (iso) => new Date(iso).toLocaleString('es-MX', {
@@ -42,9 +43,10 @@ export class CajaUI {
             if (accion === 'caja')     this.abrirCaja();
             if (accion === 'gasto')    this.abrirGasto();
             if (accion === 'clientes') this.abrirClientes('gestion');
+            if (accion === 'cierre')   this.abrirCierre();
         }, true);
 
-        for (const id of ['modalGasto', 'modalCaja', 'modalClientes', 'modalBaja']) {
+        for (const id of ['modalGasto', 'modalCaja', 'modalClientes', 'modalBaja', 'modalCierre']) {
             const modal = document.getElementById(id);
             if (!modal) continue;
             modal.addEventListener('click', (e) => { if (e.target === modal) this._cerrar(id); });
@@ -54,6 +56,7 @@ export class CajaUI {
 
         this._iniciarGasto();
         this._iniciarBaja();
+        this._iniciarCierre();
         document.getElementById('clientesContenido')?.addEventListener('click', (e) => this._clickClientes(e));
         document.getElementById('clientesContenido')?.addEventListener('input', (e) => {
             if (e.target.id === 'clientesBuscar') {
@@ -477,6 +480,69 @@ export class CajaUI {
             this._pintarClientes();
             this.app.actualizarDashboard();
         });
+    }
+
+    // ═════════════════════════════════════════════════════════════
+    // CIERRE DEL DÍA (C-03)
+    // ═════════════════════════════════════════════════════════════
+    _iniciarCierre() {
+        document.getElementById('cierreFecha')?.addEventListener('change', () => this._pintarCierre());
+        document.getElementById('btnCierreCopiar')?.addEventListener('click', () => this._copiarCierre());
+        document.getElementById('btnCierreCompartir')?.addEventListener('click', () => this._compartirCierre());
+    }
+
+    abrirCierre() {
+        if (!this._permiso('reportes_generar', 'Tu perfil no puede ver el cierre del día')) return;
+        const campo = document.getElementById('cierreFecha');
+        const hoy = Reloj.dia();
+        campo.max = hoy;
+        campo.min = this.app.ventasManager.primerDiaConDetalle?.() || '';
+        campo.value = hoy;
+        this._pintarCierre();
+        this.app.abrirModal('modalCierre');
+    }
+
+    _cierreActual() {
+        const dia = document.getElementById('cierreFecha').value || Reloj.dia();
+        const [a, m, d] = dia.split('-').map(Number);
+        const cierre = this.app.cierreManager.generar(new Date(a, m - 1, d, 12));
+        return { cierre, texto: this.app.cierreManager.aTexto(cierre) };
+    }
+
+    _pintarCierre() {
+        const { cierre, texto } = this._cierreActual();
+        // Se escapa el texto y solo se convierten en negritas los *asteriscos* de WhatsApp
+        document.getElementById('cierreTexto').innerHTML = esc(texto)
+            .replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+        const hayDatos = !cierre.error;
+        document.getElementById('btnCierreCopiar').disabled = !hayDatos;
+        document.getElementById('btnCierreCompartir').disabled = !hayDatos;
+    }
+
+    async _copiarCierre() {
+        const { texto } = this._cierreActual();
+        try {
+            await navigator.clipboard.writeText(texto);
+        } catch (_) {
+            const area = document.createElement('textarea');
+            area.value = texto;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try { document.execCommand('copy'); } catch (__) { /* sin portapapeles */ }
+            area.remove();
+        }
+        this.ui.exito('Resumen copiado. Pégalo donde quieras.');
+    }
+
+    async _compartirCierre() {
+        const { texto } = this._cierreActual();
+        if (navigator.share) {
+            try { await navigator.share({ text: texto }); return; }
+            catch (e) { if (e?.name === 'AbortError') return; }
+        }
+        window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
     }
 
     // ═════════════════════════════════════════════════════════════

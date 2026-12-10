@@ -1419,3 +1419,7 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 .clientes-lista { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; max-height: 40vh; overflow-y: auto; }
 .cliente-fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(var(--color-primario-rgb), 0.3); background: var(--glass-bg-strong); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
 .cliente-fila:hover, .cliente-fila:focus-visible { background: rgba(var(--color-primario-rgb), 0.14); }
+
+/* ── Fase 5: cierre del día y listas con «Mostrar más» ── */
+.cierre-texto { padding: 14px 16px; margin: 10px 0 14px; border-radius: 14px; background: var(--glass-bg-strong); border: 1px solid rgba(var(--color-primario-rgb), 0.3); line-height: 1.6; font-size: 0.95rem; max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
+.fila-ver-mas td { text-align: center; padding: 14px 8px; }

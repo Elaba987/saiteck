@@ -215,3 +215,49 @@ export function leerMonto(valor) {
     const m = redondearMoneda(n);
     return m > 0 && m <= 10000000 ? m : null;
 }
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AYUDAS DE FASE 5 (día de la venta, historial y listas largas)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Día ('YYYY-MM-DD') al que pertenece una venta. Las ventas nuevas traen `dia`,
+ * calculado con el reloj corregido con la hora del servidor (reloj.js). Las
+ * antiguas no lo tienen: se usa la fecha que guardó el dispositivo.
+ */
+export function diaDeVenta(venta) {
+    if (typeof venta?.dia === 'string' && SOLO_FECHA.test(venta.dia)) return venta.dia;
+    const f = new Date(venta?.fecha);
+    return Number.isNaN(f.getTime()) ? '' : aFechaISOLocal(f);
+}
+
+/**
+ * Fecha (ISO) con la que una venta entra a reportes, dashboard y filtros. Es la
+ * misma `fecha` de siempre; solo cuando el reloj del dispositivo estaba
+ * desajustado (su día no coincide con `dia`) se coloca al mediodía de `dia`.
+ */
+export function fechaDeVenta(venta) {
+    const dia = diaDeVenta(venta);
+    if (!dia) return venta?.fecha;
+    const f = new Date(venta?.fecha);
+    if (!Number.isNaN(f.getTime()) && aFechaISOLocal(f) === dia) return venta.fecha;
+    const [a, m, d] = dia.split('-').map(Number);
+    return new Date(a, m - 1, d, 12).toISOString();
+}
+
+/** 'YYYY-MM-DD' ± n días (calendario local, sin saltos por horario de verano) */
+export function sumarDiasISO(dia, n) {
+    const [a, m, d] = dia.split('-').map(Number);
+    return aFechaISOLocal(new Date(a, m - 1, d + n));
+}
+
+/**
+ * Parte de una lista larga: la que se muestra ahora y cuánto falta. Las tablas
+ * dibujan solo `visibles` y ofrecen «Ver más».
+ */
+export function paginar(items, limite) {
+    const lista = Array.isArray(items) ? items : [];
+    const tope = Math.max(1, Math.floor(Number(limite)) || 1);
+    return { visibles: lista.slice(0, tope), total: lista.length, restantes: Math.max(0, lista.length - tope) };
+}

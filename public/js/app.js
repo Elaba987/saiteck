@@ -18,6 +18,9 @@ import { GastosManager }       from './modules/gastos.js';
 import { ClientesManager }     from './modules/clientes.js';
 import { CajaManager }         from './modules/caja.js';
 import { CajaUI }              from './modules/cajaUI.js';
+import { TotalesDiariosManager } from './modules/totales.js';
+import { CierreManager }       from './modules/cierre.js';
+import { Reloj }               from './modules/reloj.js';
 import { descargarArchivoTexto } from './modules/descargas.js';
 import { escaparHTML as esc, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
 
@@ -41,6 +44,7 @@ class TiendaApp {
         this.gastosManager       = new GastosManager();
         this.clientesManager     = new ClientesManager();
         this.cajaManager         = new CajaManager();
+        this.totalesManager      = new TotalesDiariosManager();
         this.reportesManager     = new ReportesManager(this.ventasManager, this.pedidosManager);
         this.dashboardManager    = new DashboardManager(
             this.productosManager,
@@ -478,6 +482,11 @@ class TiendaApp {
             this.cajaManager.setGastosManager(this.gastosManager);
             this.reportesManager.setClientesManager(this.clientesManager);
             this.reportesManager.setGastosManager(this.gastosManager);
+            this.reportesManager.setTotalesManager(this.totalesManager);
+            this.cierreManager = new CierreManager({
+                ventas: this.ventasManager, productos: this.productosManager, gastos: this.gastosManager,
+                clientes: this.clientesManager, caja: this.cajaManager, dashboard: this.dashboardManager
+            });
             this.dashboardManager.setGastosManager(this.gastosManager);
             this.dashboardManager.setClientesManager(this.clientesManager);
             this.dashboardManager.setCajaManager(this.cajaManager);
@@ -507,49 +516,53 @@ class TiendaApp {
                 ]);
             }
 
+            // Una sola lectura inicial por colección (T-01): la primera carga de
+            // cada escucha ES la lectura. Mientras llega, los avisos de cambio
+            // no redibujan nada; la primera pintada la hace este método al final.
+            this._cargaInicialLista = false;
+            const lista = () => this._cargaInicialLista;
             await Promise.all([
-                this.productosManager.cargarProductos(),
-                this.ventasManager.cargarVentas(),
-                this.proveedoresManager.cargarProveedores(),
-                this.terminalesManager.cargarTerminales(),
-                this.pedidosManager.cargarPedidos(),
-                this.proveedoresManager.cargarVisitas()
+                this.productosManager.iniciarEscucha(() => {
+                    if (!lista()) return;
+                    this.actualizarVistaProductos();
+                    this.actualizarSelectVentas();
+                    this.actualizarDashboard();
+                    if (this._proveedorDetalleActual) {
+                        this._refrescarCatalogoDetalle();
+                        this._refrescarListasFrecuentesDetalle();
+                    }
+                }),
+                this.proveedoresManager.iniciarEscucha(() => {
+                    if (!lista()) return;
+                    this.actualizarVistaProveedores();
+                    this.actualizarDashboard();
+                    if (this._proveedorDetalleActual) {
+                        this._refrescarCatalogoDetalle();
+                        this._refrescarListasFrecuentesDetalle();
+                    }
+                }),
+                this.ventasManager.iniciarEscucha((ventas, estado) => {
+                    // La conciliación de ventas hechas sin conexión corre desde la primera carga
+                    this._procesarConciliacion(ventas, estado);
+                    if (!lista()) return;
+                    this.actualizarIndicadorConexion();
+                    this.actualizarDashboard();
+                    this._refrescarReporteSiVisible();
+                }),
+                this.terminalesManager.iniciarEscucha(() => {
+                    if (lista()) this._actualizarVistaTerminales();
+                }),
+                this.pedidosManager.iniciarEscucha(() => {
+                    if (!lista()) return;
+                    this.actualizarVistaPedidos();
+                    if (this._proveedorDetalleActual) this._refrescarHistorialComprasDetalle();
+                    this._refrescarReporteSiVisible();
+                }),
+                this.proveedoresManager.iniciarEscuchaVisitas(() => {
+                    if (lista() && this._proveedorDetalleActual) this._refrescarHistorialVisitasDetalle();
+                })
             ]);
-
-            this.productosManager.iniciarEscucha(() => {
-                this.actualizarVistaProductos();
-                this.actualizarSelectVentas();
-                this.actualizarDashboard();
-                if (this._proveedorDetalleActual) {
-                    this._refrescarCatalogoDetalle();
-                    this._refrescarListasFrecuentesDetalle();
-                }
-            });
-            this.proveedoresManager.iniciarEscucha(() => {
-                this.actualizarVistaProveedores();
-                this.actualizarDashboard();
-                if (this._proveedorDetalleActual) {
-                    this._refrescarCatalogoDetalle();
-                    this._refrescarListasFrecuentesDetalle();
-                }
-            });
-            this.ventasManager.iniciarEscucha((ventas, estado) => {
-                this._procesarConciliacion(ventas, estado);
-                this.actualizarIndicadorConexion();
-                this.actualizarDashboard();
-                this._refrescarReporteSiVisible();
-            });
-            this.terminalesManager.iniciarEscucha(() => {
-                this._actualizarVistaTerminales();
-            });
-            this.pedidosManager.iniciarEscucha(() => {
-                this.actualizarVistaPedidos();
-                if (this._proveedorDetalleActual) this._refrescarHistorialComprasDetalle();
-                this._refrescarReporteSiVisible();
-            });
-            this.proveedoresManager.iniciarEscuchaVisitas(() => {
-                if (this._proveedorDetalleActual) this._refrescarHistorialVisitasDetalle();
-            });
+            this._cargaInicialLista = true;
             const alCambiarDinero = () => {
                 this.actualizarDashboard();
                 this.cajaUI.refrescar();
@@ -580,6 +593,7 @@ class TiendaApp {
             // Cada perfil entra en la primera sección que SÍ puede usar
             this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
             this._mostrarNIPGenerado();
+            this._tareasEnSegundoPlano();
         } catch (error) {
             // No se opera con datos a medias: se vuelve a la pantalla de perfiles
             console.error('Error al inicializar datos:', error);
@@ -590,6 +604,35 @@ class TiendaApp {
         } finally {
             this._cargandoDatos = false;
         }
+    }
+
+    /**
+     * Trabajo que no debe retrasar la primera pantalla (fase 5):
+     *  - medir el reloj contra el servidor (T-02) y avisar si está desajustado;
+     *  - compactar en totales diarios los días que salieron de la ventana de
+     *    ventas (T-01), para que sus reportes sigan disponibles.
+     * Ninguno bloquea ni interrumpe la venta: si fallan, se reintentan en el
+     * próximo arranque.
+     */
+    _tareasEnSegundoPlano() {
+        const sesion = this._sesionDatos = (this._sesionDatos || 0) + 1;
+        Reloj.sincronizar().then(({ ok }) => {
+            if (sesion !== this._sesionDatos || !ok || this._avisoRelojMostrado) return;
+            if (Reloj.estaDesfasado()) {
+                this._avisoRelojMostrado = true;
+                const min = Math.round(Math.abs(Reloj.desfaseMs()) / 60000);
+                const horas = min >= 90 ? `${Math.round(min / 60)} h` : `${min} min`;
+                this.uiManager.advertencia(
+                    `El reloj de este equipo va ${Reloj.desfaseMs() > 0 ? 'atrasado' : 'adelantado'} unos ${horas}. ` +
+                    'Las ventas se anotan con el día correcto, pero conviene poner la fecha y hora en automático.',
+                    { titulo: 'Reloj desajustado', duracion: 12000 });
+            }
+        });
+        setTimeout(async () => {
+            if (sesion !== this._sesionDatos || navigator.onLine === false) return;
+            const { dias } = await this.totalesManager.compactar();
+            if (dias > 0) this._refrescarReporteSiVisible();
+        }, 4000);
     }
 
     // ============================================================
@@ -983,6 +1026,11 @@ class TiendaApp {
             const btn = e.target.closest('button');
             if (!btn) return;
             const { accion, id } = btn.dataset;
+            if (accion === 'ver-mas-productos') {
+                this._productosVisibles = (this._productosVisibles || 100) + 100;
+                this.actualizarVistaProductos();
+                return;
+            }
             if (accion === 'editar')   this.mostrarModalEditarProducto(id);
             if (accion === 'eliminar') this.eliminarProducto(id);
             if (accion === 'baja')     this.cajaUI.abrirBaja(id);
@@ -1129,11 +1177,14 @@ class TiendaApp {
         const ordenar  = document.getElementById('ordenarStock').value;
         let productos  = this.productosManager.buscar(busqueda);
         productos      = ordenar ? this.productosManager.ordenar(ordenar, productos) : productos;
+        // Una búsqueda o un orden nuevos vuelven a empezar por los primeros renglones
+        const llave = `${busqueda}|${ordenar}`;
+        if (llave !== this._llaveListaProductos) { this._llaveListaProductos = llave; this._productosVisibles = 100; }
         const tbody    = document.querySelector('#tablaProductos tbody');
         // Productos bajo su mínimo (fijado o calculado con las ventas): se marcan en la tabla
         const idsPorPedir = new Set(this.dashboardManager.obtenerPorPedir()
             .grupos.flatMap(g => g.items.map(it => it.producto.id)));
-        this.uiManager.renderizarTablaProductos(productos, tbody, idsPorPedir);
+        this.uiManager.renderizarTablaProductos(productos, tbody, idsPorPedir, this._productosVisibles || 100);
     }
 
     // ============================================================
@@ -3339,8 +3390,10 @@ class TiendaApp {
         return !falta;
     }
 
-    generarReporte({ silencioso = false } = {}) {
+    async generarReporte({ silencioso = false } = {}) {
         const tipoDato = document.getElementById('tipoDatoReporte')?.value || 'ventas';
+        // Un reporte pedido a propósito vuelve a empezar por los primeros tickets
+        if (!silencioso) this.uiManager.limiteTickets = 50;
 
         if (tipoDato === 'compras') { this._generarReporteCompras(silencioso); return; }
 
@@ -3363,6 +3416,13 @@ class TiendaApp {
 
         const reporte = this.reportesManager.generarReporte(tipo, parametros);
         if (!reporte) return;
+
+        // Periodos que llegan a días antiguos: se suman los totales diarios (T-01)
+        const secuencia = this._reporteSeq = (this._reporteSeq || 0) + 1;
+        if (this.reportesManager.requiereHistorico(reporte)) {
+            await this.reportesManager.completarHistorico(reporte);
+            if (secuencia !== this._reporteSeq) return;   // se pidió otro reporte mientras tanto
+        }
 
         // Se clona/reemplaza el contenedor para no acumular listeners
         // cada vez que se regenera el reporte (evita fugas de memoria y
@@ -3410,7 +3470,7 @@ class TiendaApp {
         this._insertarBotonExportarReporte(contenedor, () => this.pedidosManager.descargarReporteCompras(reporte));
     }
 
-    _generarReporteFlujo(silencioso = false) {
+    async _generarReporteFlujo(silencioso = false) {
         if (!this.usuariosManager.tienePermiso('reportes_generar')) {
             this._avisarReporte('❌ No tienes permiso para ver este reporte', silencioso);
             return;
@@ -3422,6 +3482,11 @@ class TiendaApp {
         if (!this._periodoValido(tipo, parametros, silencioso)) return;
 
         const reporte    = this.reportesManager.generarReporteFlujo(tipo, parametros);
+        const secuencia  = this._reporteSeq = (this._reporteSeq || 0) + 1;
+        if (this.reportesManager.requiereHistorico(reporte)) {
+            await this.reportesManager.completarHistorico(reporte);
+            if (secuencia !== this._reporteSeq) return;
+        }
         const contenedor = document.getElementById('contenidoReporte');
         this.uiManager.renderizarReporteFlujo(reporte, contenedor);
     }
@@ -3444,6 +3509,11 @@ class TiendaApp {
         contenedor.addEventListener('click', (e) => {
             const btn = e.target.closest('button');
             if (!btn) return;
+            if (btn.dataset.accion === 'ver-mas-tickets') {
+                this.uiManager.limiteTickets = (this.uiManager.limiteTickets || 50) + 50;
+                this.generarReporte({ silencioso: true });
+                return;
+            }
             if (btn.dataset.accion === 'descargar-ticket') {
                 // Por id: la posición en la lista cambia cuando llega una venta nueva
                 const venta = reporte.ventas.find(v => v.id === btn.dataset.id);

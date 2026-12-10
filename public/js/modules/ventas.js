@@ -23,9 +23,11 @@
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
+import { Reloj } from './reloj.js';
+import { VENTANA_VENTAS_DIAS, primerDiaDeVentana, inicioDeVentanaISO } from './historial.js';
 import {
     leerNumero, redondearMoneda, redondearCantidad, cantidadValida, errorNegocio,
-    esDevolucion, esErrorDeRed, stockVisible
+    esDevolucion, esErrorDeRed, stockVisible, fechaDeVenta
 } from './util.js';
 
 const METODOS_PAGO = ['efectivo', 'tarjeta', 'fiado'];
@@ -127,7 +129,8 @@ const unidadDe = pedido => (pedido.esGranel ? 'kg' : 'unidades');
 
 export class VentasManager {
     constructor() {
-        this.ventas      = [];
+        this.ventas      = [];   // ventas recientes (ventana de T-01)
+        this.ventasFiado = [];   // TODAS las ventas a fiado (de ahí sale el saldo de cada cliente)
         this.ventaActual = [];
         this.unsubscribe = null;
         this._auditoria  = null;
@@ -149,20 +152,33 @@ export class VentasManager {
     setAuditoriaManager(mgr)  { this._auditoria = mgr; }
     setProductosManager(mgr)  { this._productosManager = mgr; }
 
-    async cargarVentas() {
-        this.ventas = await StorageManager.loadAll(STORAGE_KEYS.VENTAS);
-        return this.ventas;
-    }
-
     /**
+     * Escucha las ventas de los últimos VENTANA_VENTAS_DIAS días (T-01): ya no
+     * se baja todo el historial. Lo anterior se consulta en los totales
+     * diarios (totales.js). Aparte se escuchan las ventas a fiado de siempre,
+     * porque el saldo de un cliente depende de todas ellas.
+     *
+     * La primera carga ES la lectura inicial: la promesa se cumple cuando llegó.
      * @param {(ventas, estado) => void} callback  estado = { pendientes, idsPendientes, desdeCache }
      */
     iniciarEscucha(callback) {
-        this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.VENTAS, (ventas, estado) => {
+        this.primerDia = primerDiaDeVentana(Reloj.ahora());
+        const recientes = StorageManager.escuchar(STORAGE_KEYS.VENTAS, (ventas, estado) => {
             this.ventas     = ventas;
             this.estadoSync = estado;
             if (callback) callback(ventas, estado);
-        }, { metadata: true });
+        }, {
+            metadata: true,
+            donde: [['fecha', '>=', inicioDeVentanaISO(Reloj.ahora())]],
+            orden: ['fecha', 'desc']
+        });
+        const fiado = StorageManager.escuchar(STORAGE_KEYS.VENTAS, (ventas) => {
+            this.ventasFiado = ventas;
+            if (callback) callback(this.ventas, this.estadoSync);
+        }, { donde: [['metodoPago', '==', 'fiado']], orden: null });
+
+        this.unsubscribe = () => { recientes.detener(); fiado.detener(); };
+        return Promise.all([recientes.primera, fiado.primera]).then(() => this.ventas);
     }
 
     detenerEscucha() {
@@ -170,6 +186,16 @@ export class VentasManager {
     }
 
     obtenerTodas()       { return this.ventas; }
+
+    /** Ventas a fiado (y sus devoluciones) de TODO el historial, para los saldos */
+    obtenerFiado() {
+        const porId = new Map(this.ventasFiado.map(v => [v.id, v]));
+        for (const v of this.ventas) if (v.metodoPago === 'fiado') porId.set(v.id, v);
+        return [...porId.values()];
+    }
+
+    /** Primer día ('YYYY-MM-DD') cubierto con detalle de tickets; antes solo hay totales diarios */
+    primerDiaConDetalle() { return this.primerDia || primerDiaDeVentana(Reloj.ahora(), VENTANA_VENTAS_DIAS); }
     obtenerVentaActual() { return this.ventaActual; }
 
     // ─── AJUSTE: VENDER SIN EXISTENCIAS (K-02) ───────────────────────────
@@ -181,15 +207,16 @@ export class VentasManager {
 
     // ─── FILTROS POR FECHA ────────────────────────────────────────────────
 
+    // Se filtra por el día de la venta (T-02), no por el reloj del equipo
     obtenerVentasPorFecha(fecha) {
         return this.ventas.filter(v =>
-            new Date(v.fecha).toDateString() === fecha.toDateString()
+            new Date(fechaDeVenta(v)).toDateString() === fecha.toDateString()
         );
     }
 
     obtenerVentasPorRango(fechaInicio, fechaFin) {
         return this.ventas.filter(v => {
-            const fv = new Date(v.fecha);
+            const fv = new Date(fechaDeVenta(v));
             return fv >= fechaInicio && fv <= fechaFin;
         });
     }
@@ -750,6 +777,7 @@ export class VentasManager {
                     items,
                     total,
                     fecha: new Date().toISOString(),
+                    dia: Reloj.dia(),   // T-02: el día según el servidor, no según este reloj
                     usuario,
                     metodoPago,
                     pago,
@@ -1206,6 +1234,7 @@ export class VentasManager {
                     items,
                     total:           -importe,
                     fecha:           new Date().toISOString(),
+                    dia:             Reloj.dia(),
                     usuario,
                     metodoPago:      original.metodoPago,
                     // Fiado: no hubo dinero de por medio; la devolución baja el saldo del cliente
