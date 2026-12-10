@@ -2,7 +2,10 @@
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto, descargarCSV } from './descargas.js';
-import { codigoInternoDesdeSecuencia, esEAN13Valido, generarPlantillaEtiquetas, MAXIMO_SECUENCIA } from './codigos.js';
+import {
+    codigoInternoDesdeSecuencia, esEAN13Valido, generarPlantillaEtiquetas, MAXIMO_SECUENCIA,
+    PREFIJO_REGISTRO, PREFIJO_NUEVOS
+} from './codigos.js';
 import {
     leerNumero, leerClave, redondearCantidad, redondearMoneda, errorNegocio, resultadoError, sinDuplicar, stockVisible,
     exigirAutorizacion, aCSV, perfilActual, mismoDia
@@ -14,7 +17,8 @@ const INDICE_CLAVES = 'clavesProducto';
 
 // Contador de los códigos internos de 13 dígitos (UX-07) y bitácora de entradas
 const COLECCION_CONTADORES = 'contadores';
-const DOC_CONTADOR_CODIGOS = 'codigosInternos';
+const DOC_CONTADOR_CODIGOS = 'codigosInternos';   // serie 2: asignados al registrar un producto
+const DOC_CONTADOR_NUEVOS  = 'codigosNuevos';     // serie 3: «Crear códigos nuevos» para etiquetas
 const COLECCION_ENTRADAS   = 'entradasMercancia';
 const INTENTOS_CODIGO      = 50;
 
@@ -188,7 +192,7 @@ export class ProductosManager {
 
         for (let intento = 0; intento < INTENTOS_CODIGO; intento++, siguiente++) {
             if (siguiente > MAXIMO_SECUENCIA) break;
-            const clave     = Number(codigoInternoDesdeSecuencia(siguiente));
+            const clave     = Number(codigoInternoDesdeSecuencia(siguiente, PREFIJO_REGISTRO));
             const indiceRef = StorageManager.getDocRef(INDICE_CLAVES, clave);
             const indice    = await tx.get(indiceRef);
             // Un código ya registrado a mano se salta
@@ -198,9 +202,10 @@ export class ProductosManager {
     }
 
     /**
-     * Reserva `cantidad` códigos internos nuevos (para imprimir etiquetas antes
-     * de que existan los productos). Quedan consumidos del contador: ni los
-     * productos automáticos ni otras reservas los repiten.
+     * Reserva `cantidad` códigos nuevos (para imprimir etiquetas antes de que
+     * existan los productos). Son de la serie 3, con contador propio: no se
+     * mezclan con los que el sistema asigna solo al registrar (serie 2) ni
+     * otras reservas los repiten.
      * @returns {Promise<{success: boolean, codigos?: string[], message?: string}>}
      */
     async reservarCodigos(cantidad) {
@@ -214,12 +219,12 @@ export class ProductosManager {
         return sinDuplicar(this._enCurso, 'reservar-codigos', async () => {
             try {
                 const codigos = await StorageManager.runTransaction(async tx => {
-                    const contadorRef = StorageManager.getDocRef(COLECCION_CONTADORES, DOC_CONTADOR_CODIGOS);
+                    const contadorRef = StorageManager.getDocRef(COLECCION_CONTADORES, DOC_CONTADOR_NUEVOS);
                     const snap = await tx.get(contadorRef);
                     let siguiente = snap.exists ? Number(snap.data().siguiente) || 1 : 1;
                     if (siguiente + n - 1 > MAXIMO_SECUENCIA) throw errorNegocio('Se agotó la serie de códigos internos');
                     const lista = [];
-                    for (let i = 0; i < n; i++) lista.push(codigoInternoDesdeSecuencia(siguiente + i));
+                    for (let i = 0; i < n; i++) lista.push(codigoInternoDesdeSecuencia(siguiente + i, PREFIJO_NUEVOS));
                     tx.set(contadorRef, { siguiente: siguiente + n });
                     this._auditoria?.registrarEn(tx, 'CODIGOS_GENERADOS', {
                         cantidad: n, primero: lista[0], ultimo: lista[lista.length - 1]

@@ -12,6 +12,9 @@
 // registros, así nunca se descuadra, ni siquiera con ventas hechas sin
 // conexión o devoluciones posteriores.
 //
+// Clientes: se pueden crear, consultar, modificar (nombre y teléfono) y
+// eliminar. Eliminar solo se permite si el cliente no debe nada, y pide NIP.
+//
 // Las ventas y los abonos son solo de agregar. Un abono equivocado se ANULA
 // (queda marcado; pide NIP), no se borra.
 
@@ -58,6 +61,15 @@ export class ClientesManager {
     }
 
     // ─── CONSULTAS ───────────────────────────────────────────────────────
+
+    /** ¿El administrador activó el fiado en Configuración? */
+    fiadoActivo() { return window.configuracionManager?.permitirFiado?.() !== false; }
+
+    /**
+     * ¿Se muestran las opciones de clientes y fiado? Sí si el fiado está activo
+     * o si todavía hay saldos por cobrar (los abonos deben poder registrarse).
+     */
+    visible() { return this.fiadoActivo() || this.totalPorCobrar() > 0; }
 
     obtenerPorId(id) { return this.clientes.find(c => c.id === id) || null; }
 
@@ -159,13 +171,7 @@ export class ClientesManager {
     /** Crea un cliente. Funciona sin conexión. */
     async crear({ nombre, telefono = '' }) {
         try {
-            const limpio = String(nombre ?? '').trim().replace(/\s+/g, ' ');
-            if (!limpio) throw errorNegocio('Escribe el nombre del cliente');
-            if (limpio.length > LONGITUD_MAXIMA_NOMBRE) {
-                throw errorNegocio(`El nombre no puede pasar de ${LONGITUD_MAXIMA_NOMBRE} caracteres`);
-            }
-            const tel = String(telefono ?? '').trim();
-            if (tel.length > LONGITUD_MAXIMA_TELEFONO) throw errorNegocio('El teléfono es demasiado largo');
+            const { nombre: limpio, telefono: tel } = this._limpiarDatos({ nombre, telefono });
             const existente = this.clientes.find(c => sinAcentos(c.nombre) === sinAcentos(limpio));
             if (existente) {
                 return { success: false, duplicado: true, cliente: existente,
@@ -193,6 +199,94 @@ export class ClientesManager {
             }
         } catch (error) {
             return resultadoError(error, 'No se pudo registrar el cliente');
+        }
+    }
+
+    /** Valida y limpia nombre y teléfono (lanza errores de negocio) */
+    _limpiarDatos({ nombre, telefono = '' }) {
+        const limpio = String(nombre ?? '').trim().replace(/\s+/g, ' ');
+        if (!limpio) throw errorNegocio('Escribe el nombre del cliente');
+        if (limpio.length > LONGITUD_MAXIMA_NOMBRE) {
+            throw errorNegocio(`El nombre no puede pasar de ${LONGITUD_MAXIMA_NOMBRE} caracteres`);
+        }
+        const tel = String(telefono ?? '').trim();
+        if (tel.length > LONGITUD_MAXIMA_TELEFONO) throw errorNegocio('El teléfono es demasiado largo');
+        return { nombre: limpio, telefono: tel };
+    }
+
+    /**
+     * Modifica el nombre y/o el teléfono de un cliente. No cambia su saldo ni su
+     * historial: los tickets y abonos anteriores conservan el nombre con que se hicieron.
+     */
+    async actualizar(id, { nombre, telefono = '' }) {
+        const llave = `editar:${id}`;
+        if (this._enCurso.has(llave)) return { success: false, enProceso: true, message: 'El cliente ya se está guardando' };
+        this._enCurso.add(llave);
+        try {
+            const actual = this.obtenerPorId(id);
+            if (!actual) throw errorNegocio('Cliente no encontrado');
+            const datos = this._limpiarDatos({ nombre, telefono });
+            const otro = this.clientes.find(c => c.id !== id && sinAcentos(c.nombre) === sinAcentos(datos.nombre));
+            if (otro) throw errorNegocio(`Ya existe un cliente llamado "${otro.nombre}"`);
+            if (datos.nombre === actual.nombre && datos.telefono === (actual.telefono || '')) {
+                return { success: true, sinCambios: true, message: 'No hubo cambios' };
+            }
+
+            const usuario = perfilActual();
+            const lote = StorageManager.lote();
+            lote.update(StorageManager.getDocRef(STORAGE_KEYS.CLIENTES, id), {
+                nombre: datos.nombre,
+                telefono: datos.telefono,
+                updatedAt: StorageManager.marcaServidor()
+            });
+            this._auditoria?.registrarEn(lote, 'CLIENTE_EDITAR', {
+                antes: `${actual.nombre}${actual.telefono ? ` (${actual.telefono})` : ''}`,
+                despues: `${datos.nombre}${datos.telefono ? ` (${datos.telefono})` : ''}`
+            }, usuario);
+            const { pendiente } = await StorageManager.confirmarLote(lote);
+            return { success: true, pendiente, cliente: { ...actual, ...datos }, message: 'Cliente actualizado' };
+        } catch (error) {
+            return resultadoError(error, 'No se pudo actualizar el cliente');
+        } finally {
+            this._enCurso.delete(llave);
+        }
+    }
+
+    /**
+     * Elimina un cliente. Solo si no debe nada (ni tiene saldo a favor): así no
+     * se pierde dinero por cobrar. Sus tickets y abonos anteriores se conservan.
+     * Pide NIP y conexión, igual que anular un abono.
+     */
+    async eliminar(id) {
+        const llave = `eliminar:${id}`;
+        if (this._enCurso.has(llave)) return { success: false, enProceso: true, message: 'El cliente ya se está eliminando' };
+        this._enCurso.add(llave);
+        try {
+            const cliente = this.obtenerPorId(id);
+            if (!cliente) throw errorNegocio('Cliente no encontrado');
+            const saldo = this.saldoDe(id);
+            if (saldo > 0) {
+                throw errorNegocio(`${cliente.nombre} debe $${saldo.toFixed(2)}. Registra los abonos antes de eliminarlo.`);
+            }
+            if (saldo < 0) {
+                throw errorNegocio(`${cliente.nombre} tiene $${(-saldo).toFixed(2)} a su favor. Resuélvelo antes de eliminarlo.`);
+            }
+
+            const denegado = await exigirAutorizacion('anularRegistros', 'eliminar clientes');
+            if (denegado) return denegado;
+
+            const usuario = perfilActual();
+            const lote = StorageManager.lote();
+            lote.delete(StorageManager.getDocRef(STORAGE_KEYS.CLIENTES, id));
+            this._auditoria?.registrarEn(lote, 'CLIENTE_ELIMINAR', {
+                nombre: cliente.nombre, ...(cliente.telefono && { telefono: cliente.telefono })
+            }, usuario);
+            await StorageManager.confirmarLote(lote);
+            return { success: true, message: 'Cliente eliminado' };
+        } catch (error) {
+            return resultadoError(error, 'No se pudo eliminar el cliente');
+        } finally {
+            this._enCurso.delete(llave);
         }
     }
 

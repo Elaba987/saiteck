@@ -41,7 +41,7 @@ export class DashboardManager {
             gastosHoy,
             mermasHoy,
             utilidadEstimada:   gastosHoy === null ? null : redondearMoneda(utilidadBruta - gastosHoy - mermasHoy),
-            porCobrar:          this.clientesManager ? this.clientesManager.totalPorCobrar() : null,
+            porCobrar:          this.clientesManager?.visible() ? this.clientesManager.totalPorCobrar() : null,
             proveedoresHoy:     this.proveedoresManager.obtenerProveedoresHoy().length,
             productosPorPedir:  this.obtenerPorPedir().total,
             productosPorConciliar: this.productosManager.obtenerPorConciliar().length
@@ -239,10 +239,10 @@ export class DashboardManager {
             botones.push(`<button type="button" class="btn ${miTurno ? 'btn-warning' : 'btn-primary'}" data-dashboard-accion="caja">${miTurno ? '🔒 Corte / retiro' : '🔓 Abrir caja'}</button>`);
             botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="gasto">➖ Gasto</button>');
         }
-        if (puede('clientes')) botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="clientes">👥 Clientes / fiado</button>');
+        if (puede('clientes') && app?.clientesManager?.visible()) botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="clientes">👥 Clientes / fiado</button>');
         // Resumen de cierre (C-03): incluye utilidades, por eso pide el permiso de reportes
-        if (puede('reportes_generar') && app?.cierreManager) {
-            botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="cierre">🌙 Cierre del día</button>');
+        if (app?.usuariosManager?.puedeVerResumenDelDia?.() && app?.cierreManager) {
+            botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="cierre">📋 Resumen del día</button>');
         }
 
         contenedor.innerHTML = `

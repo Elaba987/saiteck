@@ -457,9 +457,25 @@ export class ProveedoresManager {
         return proveedor?.productosAsociados || [];
     }
 
+    /**
+     * Otro proveedor que ya tiene este producto en su catálogo (o null).
+     * Un producto solo puede estar vinculado a UN proveedor.
+     */
+    proveedorDeProducto(productoClave, productoId = null, excluirProveedorId = null) {
+        const claveNum = leerClave(productoClave);
+        if (claveNum === null) return null;
+        return this.proveedores.find(p => p.id !== excluirProveedorId &&
+            (p.productosAsociados || []).some(r => mismaReferencia(r, claveNum, productoId))) || null;
+    }
+
     async agregarProductoAsociado(proveedorId, productoClave, productoId = null) {
         const claveNum = leerClave(productoClave);
         if (claveNum === null) return { success: false, message: 'Selecciona un producto válido' };
+
+        const otro = this.proveedorDeProducto(claveNum, productoId, proveedorId);
+        if (otro) {
+            return { success: false, message: `Este producto ya está vinculado al proveedor "${otro.nombre}". Quítalo de ahí primero.` };
+        }
 
         return sinDuplicar(this._enCurso, `catalogo:${proveedorId}:${claveNum}`, async () => {
             try {

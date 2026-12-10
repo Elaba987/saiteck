@@ -250,6 +250,14 @@ export class UsuariosManager {
     // HELPERS PARA LA UI
     // ─────────────────────────────────────────────────────────
 
+    /**
+     * Resumen del día (ventas por método, utilidad, caja, fiado): lo ve el
+     * administrador de cualquier plan y quien tenga el permiso de generar reportes.
+     */
+    puedeVerResumenDelDia() {
+        return this.esAdministrador() || this.tienePermiso('reportes_generar');
+    }
+
     esAdministrador() {
         return this.usuarioActual && (
             this.usuarioActual.rol === 'administrador' ||

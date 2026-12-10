@@ -70,6 +70,8 @@ export const TIPOS_OPERACION = {
 
     // ── Fiado y clientes ──
     CLIENTE_CREAR:              { label: 'Registró cliente',               icono: '🧑➕', categoria: 'Clientes' },
+    CLIENTE_EDITAR:             { label: 'Modificó cliente',               icono: '🧑✏️', categoria: 'Clientes' },
+    CLIENTE_ELIMINAR:           { label: 'Eliminó cliente',                icono: '🧑🗑️', categoria: 'Clientes' },
     ABONO_REGISTRAR:            { label: 'Registró abono de cliente',      icono: '💵➕', categoria: 'Clientes' },
     ABONO_ANULAR:               { label: 'Anuló abono de cliente',         icono: '💵🚫', categoria: 'Clientes' },
 

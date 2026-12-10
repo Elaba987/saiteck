@@ -367,38 +367,44 @@ export class ReportesManager {
         };
     }
 
-    // ─── EXPORTAR VENTAS A CSV (F-04) ───────────────────────────────────
-    // Una fila por renglón de cada ticket. Las devoluciones salen con importes
-    // NEGATIVOS, así que sumar la columna da el neto del periodo.
+    // ─── EXPORTAR VENTAS A CSV / EXCEL (F-04) ───────────────────────────
+    // UNA FILA POR VENTA: todos los productos del ticket van juntos en la celda
+    // «Productos» (uno por renglón, con su importe) y el total es de la venta
+    // completa, no de cada producto. Las devoluciones salen con importes
+    // NEGATIVOS, así que sumar la columna «Total» da el neto del periodo.
 
     generarCSVVentas(reporte) {
-        const encabezados = ['Fecha', 'Hora', 'Ticket', 'Tipo', 'Método de pago', 'Atendió', 'Clave',
-            'Cliente (fiado)', 'Producto', 'Cantidad (pzas o kg)', 'Precio unitario', 'Importe', 'Costo'];
+        const encabezados = ['Fecha', 'Hora', 'Ticket', 'Tipo', 'Método de pago', 'Atendió', 'Cliente (fiado)',
+            'Artículos', 'Productos (cantidad × producto = importe)', 'Total', 'Costo', 'Utilidad'];
+        const unidades = item => item.esGranel ? (Number(item.gramos) || 0) / 1000 : Number(item.cantidad) || 0;
         const filas = [];
         const ordenadas = [...(reporte.ventas || [])].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
         for (const venta of ordenadas) {
             const f = new Date(venta.fecha);
             const signo = signoVenta(venta);
-            const ticket = this.ventasManager?.obtenerNumeroTicket?.(venta) ?? '';
-            const base = [
+            const items = venta.items || [];
+            const detalle = items.map(item => {
+                const cant = redondearCantidad(unidades(item));
+                const importe = redondearMoneda(Number(item.subtotal) || 0);
+                return `${cant}${item.esGranel ? ' kg' : ''} × ${item.producto?.nombre ?? ''} = $${importe.toFixed(2)}`;
+            }).join('\n');
+            // Se suma de los renglones (en una devolución venta.total ya viene negativo; aquí el signo se aplica una sola vez)
+            const total = signo * redondearMoneda(items.reduce((s, i) => s + (Number(i.subtotal) || 0), 0));
+            const costo = signo * redondearMoneda(costoItems(items));
+            filas.push([
                 `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`,
                 `${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}`,
-                ticket,
+                this.ventasManager?.obtenerNumeroTicket?.(venta) ?? '',
                 esDevolucion(venta) ? 'Devolución' : 'Venta',
                 venta.metodoPago === 'tarjeta' ? 'Tarjeta' : venta.metodoPago === 'fiado' ? 'Fiado' : 'Efectivo',
-                venta.usuario?.nombre || 'Sistema'
-            ];
-            for (const item of venta.items || []) {
-                const cantidad = item.esGranel ? (Number(item.gramos) || 0) / 1000 : Number(item.cantidad) || 0;
-                filas.push([
-                    ...base,
-                    String(item.producto?.clave ?? ''), venta.cliente?.nombre ?? '', item.producto?.nombre ?? '',
-                    signo * redondearCantidad(cantidad),
-                    Number(item.producto?.precioVenta) || 0,
-                    signo * redondearMoneda(Number(item.subtotal) || 0),
-                    signo * redondearMoneda(costoItems([item]))
-                ]);
-            }
+                venta.usuario?.nombre || 'Sistema',
+                venta.cliente?.nombre ?? '',
+                items.length,
+                detalle,
+                total,
+                costo,
+                redondearMoneda(total - costo)
+            ]);
         }
         return aCSV(encabezados, filas);
     }

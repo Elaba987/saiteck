@@ -336,7 +336,7 @@
                                 <span class="mp-logo">💳</span>
                                 Cobrar con Tarjeta
                             </button>
-                            <button id="btnCobrarFiado" type="button" class="btn btn-secondary" title="Anotar la venta a un cliente">📒 Fiado</button>
+                            <button id="btnCobrarFiado" type="button" class="btn btn-secondary hidden" title="Anotar la venta a un cliente">📒 Fiado</button>
                         </div>
 
                         <!-- Resultado del último cobro: el cambio queda a la vista y la siguiente venta ya está lista -->
@@ -617,7 +617,21 @@
                             <input type="checkbox" id="chkPermitirSinExistencias" checked>
                             Permitir vender sin existencias
                         </label>
-                        <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste.</small>
+                        <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste (si no lo eres, la casilla aparece bloqueada).</small>
+                    </div>
+
+                    <!-- Fiado a clientes (N-01): opcional -->
+                    <div class="config-section">
+                        <h4>📒 Fiado a clientes</h4>
+                        <p class="section-desc">
+                            Activa esta opción si fías a tus clientes. Aparece el botón <strong>Fiado</strong> al cobrar
+                            y la sección de clientes en el Inicio. Si la desactivas, los saldos que ya existen se conservan.
+                        </p>
+                        <label class="check-label" for="chkActivarFiado">
+                            <input type="checkbox" id="chkActivarFiado">
+                            Activar el fiado a clientes
+                        </label>
+                        <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste (si no lo eres, la casilla aparece bloqueada).</small>
                     </div>
 
                     <!-- ── TERMINALES MERCADO PAGO (solo administradores) ── -->
@@ -852,7 +866,7 @@
             </div>
             <div class="config-section">
                 <h4>Crear códigos nuevos</h4>
-                <p class="section-desc">Códigos de barras propios de 13 dígitos (EAN-13), listos para imprimir y pegar en productos que no traen código. No se repiten.</p>
+                <p class="section-desc">Códigos de barras propios de 13 dígitos (EAN-13), listos para imprimir y pegar en productos que no traen código. No se repiten. Empiezan con 3; los que el sistema asigna solo al registrar un producto sin clave empiezan con 2.</p>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="codigosCantidad">¿Cuántos?</label>
@@ -959,11 +973,11 @@
         </div>
     </div>
 
-    <!-- ═══ Cierre del día (C-03) ═══ -->
+    <!-- ═══ Resumen del día (C-03) ═══ -->
     <div id="modalCierre" class="modal-overlay hidden" style="display:none;">
         <div class="modal-content">
             <div class="modal-header">
-                <h3>🌙 Cierre del día</h3>
+                <h3>📋 Resumen del día</h3>
                 <button type="button" class="modal-close" data-cerrar-modal>×</button>
             </div>
             <div class="form-group field-narrow">

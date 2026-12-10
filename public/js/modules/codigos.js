@@ -6,13 +6,19 @@
 //  · Arma una plantilla imprimible (hoja de etiquetas) con el código de barras
 //    y su número, lista para imprimir o guardar como PDF desde el navegador.
 //
-// Los códigos internos empiezan con 2: el rango 20-29 de EAN-13 está reservado
-// para uso dentro de una tienda, así que nunca chocan con un producto de fábrica.
+// Hay dos series, cada una con su propio contador:
+//   · Prefijo 2 → códigos que el sistema asigna solo al registrar un producto sin
+//     clave. El rango 20-29 de EAN-13 está reservado para uso dentro de una
+//     tienda, así que nunca chocan con un producto de fábrica.
+//   · Prefijo 3 → códigos nuevos que el dueño crea para imprimir etiquetas antes
+//     de registrar los productos.
 
 import { escaparHTML as esc } from './util.js';
 
 export const LONGITUD_CODIGO = 13;
-const PREFIJO_INTERNO = '2';
+export const PREFIJO_REGISTRO = '2';              // asignados al registrar un producto
+export const PREFIJO_NUEVOS   = '3';              // creados con «Crear códigos nuevos»
+const PREFIJOS_VALIDOS = [PREFIJO_REGISTRO, PREFIJO_NUEVOS];
 const DIGITOS_SECUENCIA = 11;                      // 1 prefijo + 11 secuencia + 1 verificador = 13
 export const MAXIMO_SECUENCIA = 10 ** DIGITOS_SECUENCIA - 1;
 
@@ -38,13 +44,14 @@ export function esEAN13Valido(codigo) {
     return /^\d{13}$/.test(texto) && digitoVerificadorEAN13(texto.slice(0, 12)) === Number(texto[12]);
 }
 
-/** Código interno nº `secuencia` (1, 2, 3…) → texto de 13 dígitos */
-export function codigoInternoDesdeSecuencia(secuencia) {
+/** Código interno nº `secuencia` (1, 2, 3…) de la serie `prefijo` → texto de 13 dígitos */
+export function codigoInternoDesdeSecuencia(secuencia, prefijo = PREFIJO_REGISTRO) {
     const n = Number(secuencia);
     if (!Number.isInteger(n) || n < 1 || n > MAXIMO_SECUENCIA) {
         throw new Error('Secuencia de código fuera de rango');
     }
-    const base = PREFIJO_INTERNO + String(n).padStart(DIGITOS_SECUENCIA, '0');
+    if (!PREFIJOS_VALIDOS.includes(String(prefijo))) throw new Error('Serie de códigos no válida');
+    const base = String(prefijo) + String(n).padStart(DIGITOS_SECUENCIA, '0');
     return base + digitoVerificadorEAN13(base);
 }
 

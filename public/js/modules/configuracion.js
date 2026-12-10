@@ -28,6 +28,9 @@ export class ConfiguracionManager {
         // defecto: el cajero no debe detener la fila por un dato desactualizado.
         this.ventaSinExistencias = true;
 
+        // Vender a fiado (N-01). Apagado hasta que el administrador lo active.
+        this.fiadoActivo = false;
+
         // Referencia al manager de auditoría (se inyecta desde app.js)
         this._auditoria = null;
 
@@ -243,7 +246,9 @@ export class ConfiguracionManager {
     }
 
     // =============================================
-    // AJUSTES DE VENTA (K-02): VENDER SIN EXISTENCIAS
+    // AJUSTES DE VENTA (solo los cambia un administrador)
+    //   · Vender sin existencias (K-02): activo por defecto.
+    //   · Fiado a clientes (N-01): apagado por defecto; el dueño lo activa si lo usa.
     // =============================================
 
     /** ¿Se permite cobrar un producto sin existencias registradas? */
@@ -251,8 +256,27 @@ export class ConfiguracionManager {
         return this.ventaSinExistencias;
     }
 
+    /** ¿Está activada la venta a fiado? */
+    permitirFiado() {
+        return this.fiadoActivo;
+    }
+
+    _claveAjustes() { return `saiteck.ajustesVenta.${window.currentUser?.uid}`; }
+
+    _esAdministrador() {
+        const usuarios = window.appInstance?.usuariosManager;
+        return usuarios ? usuarios.esAdministrador() === true : true;   // sin gestor de perfiles (pruebas)
+    }
+
+    _guardarAjustesLocal() {
+        try {
+            localStorage.setItem(this._claveAjustes(), JSON.stringify({
+                permitirSinExistencias: this.ventaSinExistencias, fiadoActivo: this.fiadoActivo
+            }));
+        } catch (_) { /* no crítico */ }
+    }
+
     async cargarAjustesVenta() {
-        const clave = `saiteck.ajustesVenta.${window.currentUser?.uid}`;
         if (!window.currentUser) return this.ventaSinExistencias;
         try {
             const doc = await window.db
@@ -261,54 +285,78 @@ export class ConfiguracionManager {
                 .collection('configuracion')
                 .doc('ventas')
                 .get();
-            // Sin documento = nunca se cambió = activo
-            this.ventaSinExistencias = doc.exists ? doc.data().permitirSinExistencias !== false : true;
-            try { localStorage.setItem(clave, JSON.stringify(this.ventaSinExistencias)); } catch (_) { /* no crítico */ }
+            // Sin documento = nunca se cambió: se vende sin existencias y el fiado está apagado
+            const datos = doc.exists ? doc.data() : {};
+            this.ventaSinExistencias = datos.permitirSinExistencias !== false;
+            this.fiadoActivo         = datos.fiadoActivo === true;
+            this._guardarAjustesLocal();
         } catch (error) {
             console.error('Error al cargar ajustes de venta:', error);
             // Sin lectura (p. ej. sin conexión): último valor conocido en este dispositivo
             try {
-                const guardado = JSON.parse(localStorage.getItem(clave) || 'null');
-                this.ventaSinExistencias = guardado !== false;
-            } catch (_) { this.ventaSinExistencias = true; }
+                const guardado = JSON.parse(localStorage.getItem(this._claveAjustes()) || 'null');
+                // Formato anterior: solo un booleano de «sin existencias»
+                const datos = (guardado && typeof guardado === 'object') ? guardado : { permitirSinExistencias: guardado };
+                this.ventaSinExistencias = datos.permitirSinExistencias !== false;
+                this.fiadoActivo         = datos.fiadoActivo === true;
+            } catch (_) { this.ventaSinExistencias = true; this.fiadoActivo = false; }
         }
         this.actualizarInputsAjustesVenta();
         return this.ventaSinExistencias;
     }
 
-    async guardarPermitirVentaSinExistencias(permitir) {
+    /** Guarda un ajuste de venta (campo del documento) si quien lo pide es administrador */
+    async _guardarAjusteVenta(campo, valor) {
         if (!window.currentUser) return false;
-        const rol = window.appInstance?.usuariosManager?.obtenerUsuarioActual?.()?.rol;
-        if (rol && rol !== 'administrador') return false;
-
-        const valor = permitir === true;
+        if (!this._esAdministrador()) return false;
         try {
             await window.db
                 .collection('users')
                 .doc(window.currentUser.uid)
                 .collection('configuracion')
                 .doc('ventas')
-                .set({
-                    permitirSinExistencias: valor,
-                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true });
-
-            this.ventaSinExistencias = valor;
-            try { localStorage.setItem(`saiteck.ajustesVenta.${window.currentUser.uid}`, JSON.stringify(valor)); } catch (_) { /* no crítico */ }
-
-            this._auditoria?.registrar('CONFIG_VENTA_SIN_EXISTENCIAS', {
-                accion: valor ? 'Se permite vender sin existencias' : 'Se bloquea vender sin existencias'
-            });
+                .set({ [campo]: valor, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
             return true;
         } catch (error) {
-            console.error('Error al guardar ajuste de venta sin existencias:', error);
+            console.error(`Error al guardar el ajuste ${campo}:`, error);
             return false;
         }
     }
 
+    async guardarPermitirVentaSinExistencias(permitir) {
+        const valor = permitir === true;
+        if (!await this._guardarAjusteVenta('permitirSinExistencias', valor)) return false;
+        this.ventaSinExistencias = valor;
+        this._guardarAjustesLocal();
+        this._auditoria?.registrar('CONFIG_VENTA_SIN_EXISTENCIAS', {
+            accion: valor ? 'Se permite vender sin existencias' : 'Se bloquea vender sin existencias'
+        });
+        return true;
+    }
+
+    async guardarFiadoActivo(activo) {
+        const valor = activo === true;
+        if (!await this._guardarAjusteVenta('fiadoActivo', valor)) return false;
+        this.fiadoActivo = valor;
+        this._guardarAjustesLocal();
+        this._auditoria?.registrar('CONFIG_FIADO', {
+            accion: valor ? 'Se activó la venta a fiado' : 'Se desactivó la venta a fiado'
+        });
+        window.appInstance?.alCambiarAjusteFiado?.();
+        return true;
+    }
+
+    /** Pinta las casillas; solo el administrador puede cambiarlas */
     actualizarInputsAjustesVenta() {
-        const casilla = document.getElementById('chkPermitirSinExistencias');
-        if (casilla) casilla.checked = this.ventaSinExistencias;
+        const esAdmin = this._esAdministrador();
+        const poner = (id, marcada) => {
+            const casilla = document.getElementById(id);
+            if (!casilla) return;
+            casilla.checked  = marcada;
+            casilla.disabled = !esAdmin;
+        };
+        poner('chkPermitirSinExistencias', this.ventaSinExistencias);
+        poner('chkActivarFiado', this.fiadoActivo);
     }
 
     // =============================================
@@ -435,22 +483,29 @@ export class ConfiguracionManager {
             });
         }
 
-        // ── Vender sin existencias (K-02) ──
-        const casillaSinExistencias = document.getElementById('chkPermitirSinExistencias');
-        if (casillaSinExistencias) {
-            casillaSinExistencias.addEventListener('change', async () => {
-                const deseado = casillaSinExistencias.checked;
-                const ok = await this.guardarPermitirVentaSinExistencias(deseado);
+        // ── Ajustes de venta: solo el administrador los cambia ──
+        const enlazarAjuste = (id, guardar, valorActual, mensajeSi, mensajeNo) => {
+            const casilla = document.getElementById(id);
+            if (!casilla) return;
+            casilla.addEventListener('change', async () => {
+                const deseado = casilla.checked;
+                const ok = await guardar(deseado);
                 if (!ok) {
-                    casillaSinExistencias.checked = this.ventaSinExistencias; // se deshace en pantalla
+                    casilla.checked = valorActual();      // se deshace en pantalla
                     dialogos.error('No se pudo guardar el ajuste. Solo un administrador con conexión puede cambiarlo.');
                     return;
                 }
-                dialogos.exito(deseado
-                    ? 'Ahora se puede vender un producto aunque el sistema marque 0 existencias. Quedará "por conciliar" en el tablero.'
-                    : 'Ahora no se podrá vender más de lo que marca el inventario.');
+                dialogos.exito(deseado ? mensajeSi : mensajeNo);
             });
-        }
+        };
+        enlazarAjuste('chkPermitirSinExistencias',
+            v => this.guardarPermitirVentaSinExistencias(v), () => this.ventaSinExistencias,
+            'Ahora se puede vender un producto aunque el sistema marque 0 existencias. Quedará "por conciliar" en el tablero.',
+            'Ahora no se podrá vender más de lo que marca el inventario.');
+        enlazarAjuste('chkActivarFiado',
+            v => this.guardarFiadoActivo(v), () => this.fiadoActivo,
+            'Fiado activado: ya se puede cobrar a fiado y llevar clientes.',
+            'Fiado desactivado. Los saldos que ya existen se conservan.');
 
         // Actualizar email del usuario en configuración
         if (window.currentUser) {

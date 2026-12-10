@@ -121,7 +121,7 @@ export class CierreManager {
         if (c.error) return c.error;
         const titulo = c.fecha.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
         const L = [];
-        L.push(`🌙 *Cierre del día* — ${titulo}`);
+        L.push(`📋 *Resumen del día* — ${titulo}`);
         L.push('');
         L.push(`💰 *Ventas:* ${dinero(c.ventas.total)} (${c.ventas.tickets} ticket${c.ventas.tickets === 1 ? '' : 's'})`);
         L.push(`• Efectivo ${dinero(c.ventas.efectivo)} · Tarjeta ${dinero(c.ventas.tarjeta)} · Fiado ${dinero(c.ventas.fiado)}`);

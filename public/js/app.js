@@ -579,6 +579,7 @@ class TiendaApp {
             this.actualizarVistaPedidos();
             this.actualizarMenuSegunPermisos();
             this.actualizarInfoUsuarioEnConfiguracion();
+            this.aplicarAjusteFiado();
 
             // K-01: la venta en curso sobrevive a recargas y cierres del navegador
             const recuperados = this.ventasManager.restaurarCarrito();
@@ -1928,7 +1929,26 @@ class TiendaApp {
     }
 
     /** Venta a crédito (N-01): se elige el cliente y la venta se anota a su cuenta */
+    /** Muestra u oculta lo relacionado con el fiado según el ajuste y el permiso del perfil */
+    aplicarAjusteFiado() {
+        const boton = document.getElementById('btnCobrarFiado');
+        if (boton) {
+            const visible = this.clientesManager.fiadoActivo() && this.usuariosManager.tienePermiso('clientes');
+            boton.classList.toggle('hidden', !visible);
+        }
+    }
+
+    /** Lo llama Configuración cuando el administrador activa o desactiva el fiado */
+    alCambiarAjusteFiado() {
+        this.aplicarAjusteFiado();
+        this.actualizarDashboard();
+    }
+
     cobrarAFiado() {
+        if (!this.clientesManager.fiadoActivo()) {
+            this.uiManager.advertencia('El fiado está desactivado. Un administrador puede activarlo en Configuración.');
+            return;
+        }
         if (this.ventasManager.obtenerVentaActual().length === 0) {
             this.uiManager.advertencia('Agrega productos a la venta antes de fiar');
             return;
@@ -2718,9 +2738,13 @@ class TiendaApp {
     _poblarSelectProductosCatalogo() {
         const select = document.getElementById('catalogoProductoSelect');
         if (!select) return;
-        const productos = this.productosManager.obtenerTodos();
+        // Un producto solo puede estar en el catálogo de un proveedor: se ofrecen los libres
+        const productos = this.productosManager.obtenerTodos()
+            .filter(p => !this.proveedoresManager.proveedorDeProducto(p.clave, p.id));
+        const elegido = select.value;
         select.innerHTML = '<option value="">-- Seleccione un producto --</option>' +
             productos.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)} (Clave: ${esc(p.clave)})</option>`).join('');
+        if (elegido && productos.some(p => p.id === elegido)) select.value = elegido;
     }
 
     /**
@@ -2759,6 +2783,7 @@ class TiendaApp {
         if (!this._proveedorDetalleActual) return;
         const proveedorActualizado = this.proveedoresManager.obtenerPorId(this._proveedorDetalleActual.id);
         if (proveedorActualizado) this._proveedorDetalleActual = proveedorActualizado;
+        this._poblarSelectProductosCatalogo();
         const contenedor = document.getElementById('tablaCatalogoProveedor');
         this.uiManager.renderizarCatalogoProveedor(this._resolverCatalogo(this._proveedorDetalleActual.id), contenedor);
     }

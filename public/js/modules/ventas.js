@@ -721,6 +721,9 @@ export class VentasManager {
         // Fiado: necesita un cliente y que el perfil pueda llevar clientes
         let cliente = null;
         if (metodoPago === 'fiado') {
+            if (window.configuracionManager?.permitirFiado?.() === false) {
+                return { success: false, message: 'El fiado está desactivado. Un administrador puede activarlo en Configuración.' };
+            }
             const c = opcionesPago.cliente;
             if (!c?.id || !String(c.nombre || '').trim()) {
                 return { success: false, message: 'Elige a qué cliente se le fía' };

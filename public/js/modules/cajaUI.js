@@ -24,6 +24,7 @@ export class CajaUI {
         this._modoClientes = 'gestion';   // 'gestion' | 'elegir'
         this._alElegirCliente = null;
         this._clienteAbierto = null;      // id del cliente cuyo detalle se ve
+        this._editandoCliente = false;    // el detalle muestra el formulario de edición
         this._busquedaClientes = '';
         this._resultadoCorte = null;      // corte recién cerrado, para mostrarlo
         this._bajaProductoId = null;
@@ -82,7 +83,7 @@ export class CajaUI {
             .some(i => i.type !== 'checkbox' && i.value !== '');
         if (abierto('modalCaja') && sinCaptura('cajaContenido')) this._pintarCaja();
         if (abierto('modalClientes') && sinCaptura('clientesContenido')) {
-            if (this._clienteAbierto && !this.app.clientesManager.obtenerPorId(this._clienteAbierto)) this._clienteAbierto = null;
+            if (this._clienteAbierto && !this.app.clientesManager.obtenerPorId(this._clienteAbierto)) { this._clienteAbierto = null; this._editandoCliente = false; }
             this._pintarClientes();
         }
     }
@@ -328,6 +329,7 @@ export class CajaUI {
         this._modoClientes = modo;
         this._alElegirCliente = alElegir;
         this._clienteAbierto = null;
+        this._editandoCliente = false;
         this._busquedaClientes = '';
         this._pintarClientes();
         this.app.abrirModal('modalClientes');
@@ -377,6 +379,24 @@ export class CajaUI {
         const mgr = this.app.clientesManager;
         const c = mgr.obtenerPorId(id);
         if (!c) { this._clienteAbierto = null; return ''; }
+        if (this._editandoCliente) {
+            return `
+            <form id="formEditarCliente" data-form="editar-cliente" class="caja-form">
+                <div class="form-group">
+                    <label for="editarClienteNombre">Nombre</label>
+                    <input type="text" id="editarClienteNombre" maxlength="60" value="${esc(c.nombre)}" required>
+                </div>
+                <div class="form-group">
+                    <label for="editarClienteTelefono">Teléfono (opcional)</label>
+                    <input type="tel" id="editarClienteTelefono" maxlength="20" value="${esc(c.telefono || '')}">
+                </div>
+                <p class="field-hint">Los tickets y abonos anteriores conservan el nombre con el que se hicieron. El saldo no cambia.</p>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-secondary" data-cancelar-edicion-cliente>Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar cambios</button>
+                </div>
+            </form>`;
+        }
         const saldo = mgr.saldoDe(id);
         const etiqueta = { fiado: 'Fiado', devolucion: 'Devolución', abono: 'Abono' };
         const movs = mgr.movimientosDe(id).slice(0, 30);
@@ -402,6 +422,8 @@ export class CajaUI {
                 </li>`).join('')}</ul>` : '<p class="text-muted">Sin movimientos.</p>'}
             <div class="btn-row">
                 <button type="button" class="btn btn-secondary" data-volver-clientes>← Clientes</button>
+                <button type="button" class="btn btn-secondary" data-editar-cliente="${esc(id)}">✏️ Editar</button>
+                <button type="button" class="btn btn-danger" data-eliminar-cliente="${esc(id)}">🗑️ Eliminar</button>
                 ${this._modoClientes === 'elegir'
                     ? `<button type="button" class="btn btn-primary" data-elegir-cliente="${esc(id)}">Fiar a ${esc(c.nombre)}</button>` : ''}
             </div>`;
@@ -409,7 +431,11 @@ export class CajaUI {
 
     _clickClientes(e) {
         if (e.target.closest('[data-cerrar-clientes]')) { this._cerrar('modalClientes'); return; }
-        if (e.target.closest('[data-volver-clientes]')) { this._clienteAbierto = null; this._pintarClientes(); return; }
+        if (e.target.closest('[data-volver-clientes]')) { this._clienteAbierto = null; this._editandoCliente = false; this._pintarClientes(); return; }
+        if (e.target.closest('[data-editar-cliente]')) { this._editandoCliente = true; this._pintarClientes(); return; }
+        if (e.target.closest('[data-cancelar-edicion-cliente]')) { this._editandoCliente = false; this._pintarClientes(); return; }
+        const eliminarCliente = e.target.closest('[data-eliminar-cliente]');
+        if (eliminarCliente) { this._eliminarCliente(eliminarCliente.dataset.eliminarCliente); return; }
         const elegir = e.target.closest('[data-elegir-cliente]');
         if (elegir) { this._elegirCliente(elegir.dataset.elegirCliente); return; }
         const anular = e.target.closest('[data-anular-abono]');
@@ -425,6 +451,7 @@ export class CajaUI {
         const form = e.target.dataset.form;
         if (form === 'nuevo-cliente') this._crearCliente();
         if (form === 'abono') this._abonar();
+        if (form === 'editar-cliente') this._editarCliente();
     }
 
     _elegirCliente(id, recienCreado = null) {
@@ -455,6 +482,36 @@ export class CajaUI {
             this._clienteAbierto = null;
             this._busquedaClientes = '';
             this._pintarClientes();
+        });
+    }
+
+    async _editarCliente() {
+        const id = this._clienteAbierto;
+        await this._una(async () => {
+            const r = await this.app.clientesManager.actualizar(id, {
+                nombre: document.getElementById('editarClienteNombre').value,
+                telefono: document.getElementById('editarClienteTelefono').value
+            });
+            if (!r.success) { if (!r.enProceso) this.ui.advertencia(r.message); return; }
+            if (!r.sinCambios) this.ui.exito('Cliente actualizado');
+            this._editandoCliente = false;
+            this._pintarClientes();
+        });
+    }
+
+    async _eliminarCliente(id) {
+        const c = this.app.clientesManager.obtenerPorId(id);
+        if (!c) return;
+        if (!await this.ui.confirmar(`¿Eliminar a ${c.nombre}? Sus tickets y abonos anteriores se conservan.`, {
+            tipo: 'peligro', titulo: 'Eliminar cliente', textoAceptar: 'Eliminar'
+        })) return;
+        await this._una(async () => {
+            const r = await this.app.clientesManager.eliminar(id);
+            if (!r.success) { if (!r.enProceso && !r.cancelado) this.ui.advertencia(r.message); return; }
+            this.ui.exito('Cliente eliminado');
+            this._clienteAbierto = null;
+            this._pintarClientes();
+            this.app.actualizarDashboard();
         });
     }
 
@@ -492,7 +549,10 @@ export class CajaUI {
     }
 
     abrirCierre() {
-        if (!this._permiso('reportes_generar', 'Tu perfil no puede ver el cierre del día')) return;
+        if (!this.app.usuariosManager.puedeVerResumenDelDia()) {
+            this.ui.advertencia('Tu perfil no puede ver el resumen del día');
+            return;
+        }
         const campo = document.getElementById('cierreFecha');
         const hoy = Reloj.dia();
         campo.max = hoy;
