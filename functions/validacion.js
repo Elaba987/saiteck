@@ -7,7 +7,7 @@ const OPERACIONES_PERMITIDAS = [
     { method: 'PATCH', path: /^\/terminals\/v1\/setup$/ },
     { method: 'POST',  path: /^\/v1\/orders$/ },
     { method: 'GET',   path: /^\/v1\/orders\/[A-Z0-9]+$/ },
-    { method: 'POST',  path: /^\/v1\/orders\/[A-Z0-9]+\/cancel$/ },
+    { method: 'POST',  path: /^\/v1\/orders\/[A-Z0-9]+\/cancel$/, cancelacion: true },
     { method: 'POST',  path: /^\/v1\/orders\/[A-Z0-9]+\/events$/ }
 ];
 
@@ -22,14 +22,14 @@ function validarSolicitud(datos) {
         return { ok: false, error: 'Solicitud vacía o con formato inválido' };
     }
 
-    const { method = 'GET', path, body = null, idempotencyKey = null } = datos;
+    const { method = 'GET', path, body = null, idempotencyKey = null, permitirEnTerminal = false } = datos;
 
     if (typeof method !== 'string' || typeof path !== 'string') {
         return { ok: false, error: 'Método o path inválido' };
     }
 
     const metodo = method.toUpperCase();
-    const permitida = OPERACIONES_PERMITIDAS.some(o => o.method === metodo && o.path.test(path));
+    const permitida = OPERACIONES_PERMITIDAS.find(o => o.method === metodo && o.path.test(path));
     if (!permitida) return { ok: false, error: 'Operación no permitida' };
 
     if (body !== null && (typeof body !== 'object' || Array.isArray(body))) {
@@ -46,7 +46,9 @@ function validarSolicitud(datos) {
         method: metodo,
         path,
         body: metodo === 'GET' ? null : body,
-        idempotencyKey
+        idempotencyKey,
+        // Solo tiene efecto al cancelar: el proxy agrega el header que exige MP
+        cancelarEnTerminal: permitida.cancelacion === true && permitirEnTerminal === true
     };
 }
 

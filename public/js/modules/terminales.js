@@ -157,6 +157,40 @@ export class TerminalesManager {
     }
 
     /**
+     * Antes de cobrar: la terminal debe existir en la cuenta y estar en modo PDV,
+     * o la order no le llega. Si no se puede consultar, no bloquea el cobro.
+     *
+     * @returns {{ok: boolean, mensaje?: string}}
+     */
+    async comprobarListaParaCobrar(terminalId, mpManager) {
+        let lista;
+        try {
+            lista = await mpManager.obtenerTerminalesMP();
+        } catch (err) {
+            console.warn('[Terminales] No se pudo comprobar la terminal:', err);
+            return { ok: true };
+        }
+        if (lista.length === 0) return { ok: true };
+
+        const real = lista.find(t => t.id === terminalId);
+        if (!real) {
+            // Con la lista completa (50) puede haber más terminales sin listar
+            if (lista.length >= 50) return { ok: true };
+            return {
+                ok: false,
+                mensaje: 'Esta terminal no aparece en tu cuenta de Mercado Pago. Revisa su Terminal ID en Configuración → Terminales.'
+            };
+        }
+        if (real.operating_mode !== 'PDV') {
+            return {
+                ok: false,
+                mensaje: `La terminal está en modo ${real.operating_mode || 'desconocido'}, no en PDV. Actívalo en Configuración → Terminales → "Ver terminales en mi cuenta MP" y reinicia la terminal.`
+            };
+        }
+        return { ok: true };
+    }
+
+    /**
      * Activa el modo PDV en una terminal mediante la API de MP.
      *
      * @param {string} terminalId

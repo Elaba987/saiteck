@@ -5,7 +5,7 @@
 //  1. GET  /terminals/v1/list         → obtener terminals disponibles
 //  2. POST /v1/orders                 → crear order y enviarla a la terminal
 //  3. GET  /v1/orders/:id             → polling para consultar estado
-//  4. POST /v1/orders/:id/cancel      → cancelar order (si status=created)
+//  4. POST /v1/orders/:id/cancel      → cancelar order (created o at_terminal)
 //
 // Estados posibles de la order:
 //   created         → Order creada, esperando que la terminal la reciba
@@ -90,12 +90,11 @@ export class MercadoPagoManager {
                 point: {
                     terminal_id:      terminalId,
                     print_on_terminal: 'no_ticket'
-                },
-                payment_method: {
-                    default_type: 'credit_card'
                 }
+                // Sin payment_method a propósito: así la terminal acepta crédito
+                // y débito, y el cliente elige.
             },
-            description: descripcion.substring(0, 60)
+            description: this._limpiarDescripcion(descripcion)
         };
 
         const idempotencyKey = `SAITECK_ORD_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -133,6 +132,18 @@ export class MercadoPagoManager {
         }
     }
 
+    /** Texto corto y sin caracteres especiales para la pantalla de la terminal */
+    _limpiarDescripcion(texto) {
+        const limpio = String(texto || '')
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^A-Za-z0-9 .,_-]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .substring(0, 60)
+            .trim();
+        return limpio || 'Venta';
+    }
+
     /**
      * Obtiene el estado actual de una order.
      * @param {string} orderId - ID de la order
@@ -148,12 +159,15 @@ export class MercadoPagoManager {
     }
 
     /**
-     * Cancela una order (la API solo lo permite si su status es "created").
+     * Cancela una order en "created" o en "at_terminal". En at_terminal Mercado
+     * Pago solo ACEPTA la solicitud (202): se confirma cuando la order pasa a
+     * "canceled", y requiere que la terminal tenga el software actualizado.
      *
      * Solo responde success:true si el cobro ya NO puede realizarse. Si la
      * cancelación falla se consulta el estado real y la order se CONSERVA:
      *   { success:false, pagada:true }      → la terminal ya cobró
      *   { success:false, ordenActiva:true } → todavía puede cobrar
+     *   { ..., pendiente:true }             → cancelación solicitada, sin confirmar
      *
      * @param {string} orderId - ID de la order a cancelar
      */
@@ -165,7 +179,8 @@ export class MercadoPagoManager {
         let error = null;
 
         try {
-            resp = await this._mp('POST', `/v1/orders/${orderId}/cancel`, null, idempotencyKey);
+            resp = await this._mp('POST', `/v1/orders/${orderId}/cancel`, null, idempotencyKey,
+                                  { permitirEnTerminal: true });
         } catch (err) {
             console.error('[MP] Error al cancelar order:', err);
             error = err;
@@ -196,8 +211,18 @@ export class MercadoPagoManager {
             };
         }
 
-        const motivo = (real?.status === 'at_terminal' || (resp?.message || '').includes('at_terminal'))
-            ? 'La order ya está en la terminal. Cancélala directamente desde el dispositivo.'
+        // Mercado Pago aceptó la solicitud; la terminal todavía no la confirma
+        if (resp && !error && real?.status === 'at_terminal') {
+            return {
+                success:     false,
+                ordenActiva: true,
+                pendiente:   true,
+                mensaje:     'Se pidió la cancelación a la terminal. Espera a que aparezca como cancelado antes de cobrar de otra forma.'
+            };
+        }
+
+        const motivo = real?.status === 'at_terminal'
+            ? 'La order ya está en la terminal y no se pudo cancelar desde aquí. Cancélala en el dispositivo (y actualiza su software).'
             : error ? this._mensajeAmigable(error) : (this._parsearError(resp) || 'No se pudo cancelar');
 
         return {
@@ -327,7 +352,7 @@ export class MercadoPagoManager {
      * Envía una petición a la Cloud Function proxy.
      * El Firebase ID Token se verifica en el servidor antes de llamar a MP.
      */
-    async _mp(method, path, body = null, idempotencyKey = null) {
+    async _mp(method, path, body = null, idempotencyKey = null, extra = {}) {
         const currentUser = window.auth?.currentUser;
         if (!currentUser) throw new Error('Usuario no autenticado en Firebase');
 
@@ -341,7 +366,7 @@ export class MercadoPagoManager {
                 'Authorization':     `Bearer ${idToken}`,
                 'X-Idempotency-Key': iKey
             },
-            body: JSON.stringify({ method, path, body, idempotencyKey: iKey })
+            body: JSON.stringify({ method, path, body, idempotencyKey: iKey, ...extra })
         });
 
         if (resp.status === 204) return { success: true, noContent: true };
@@ -349,7 +374,7 @@ export class MercadoPagoManager {
         const data = await resp.json().catch(() => ({}));
 
         if (!resp.ok) {
-            const err  = new Error(data?.message || data?.error || `HTTP ${resp.status}`);
+            const err  = new Error(this._parsearError(data) || `HTTP ${resp.status}`);
             err.status = resp.status;
             err.data   = data;
             throw err;
@@ -373,7 +398,9 @@ export class MercadoPagoManager {
             401: 'No autorizado. Vuelve a iniciar sesión.',
             403: 'Sin permisos para usar la API de Point. Verifica tu cuenta de Mercado Pago.',
             404: 'Recurso no encontrado. Verifica el ID de la terminal o la order.',
-            409: 'Conflicto: ya existe una order activa para esa terminal.',
+            409: this._codigoError(err.data) === 'already_queued_order_for_terminal'
+                ? 'La terminal ya tiene un cobro pendiente. Cancélalo en el dispositivo (o espera a que expire) e intenta de nuevo.'
+                : `Conflicto en Mercado Pago: ${msg}`,
             422: `Datos inválidos: ${msg}`,
             500: 'Error interno. Intenta de nuevo en unos momentos.'
         };
@@ -381,9 +408,18 @@ export class MercadoPagoManager {
         return tabla[status] || `Error ${status || ''}: ${msg}`;
     }
 
+    /** La Orders API responde { errors: [{ code, message, details }] } */
     _parsearError(data) {
         if (!data) return '';
-        const msg = data.message || data.error || data.cause?.[0]?.description || '';
-        return msg;
+        const e = data.errors?.[0];
+        if (e) {
+            const detalle = Array.isArray(e.details) ? e.details.join('; ') : '';
+            return [e.message || e.code, detalle].filter(Boolean).join(' - ');
+        }
+        return data.message || data.error || data.cause?.[0]?.description || '';
+    }
+
+    _codigoError(data) {
+        return data?.errors?.[0]?.code || data?.error || '';
     }
 }

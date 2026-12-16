@@ -35,7 +35,7 @@ const MP_TOKEN = () => {
 };
 
 // ─── Helper: llamada HTTPS a MP ───────────────────────────────────────────────
-function mpRequest(method, path, body, idempotencyKey) {
+function mpRequest(method, path, body, idempotencyKey, cancelarEnTerminal = false) {
     return new Promise((resolve, reject) => {
         const bodyStr = body ? JSON.stringify(body) : null;
 
@@ -50,6 +50,10 @@ function mpRequest(method, path, body, idempotencyKey) {
                 'X-Idempotency-Key': idempotencyKey || `CF_${Date.now()}`
             }
         };
+
+        if (cancelarEnTerminal) {
+            options.headers['x-allow-cancelable-status'] = 'at_terminal';
+        }
 
         if (bodyStr) {
             options.headers['Content-Length'] = Buffer.byteLength(bodyStr);
@@ -89,7 +93,7 @@ function mpRequest(method, path, body, idempotencyKey) {
 //   PATCH /terminals/v1/setup                  → Activar modo PDV
 //   POST /v1/orders                            → Crear order de pago
 //   GET  /v1/orders/:id                        → Obtener estado de order
-//   POST /v1/orders/:id/cancel                 → Cancelar order
+//   POST /v1/orders/:id/cancel                 → Cancelar order (created o at_terminal)
 //   POST /v1/orders/:id/events                 → Simular evento (modo prueba)
 // ═══════════════════════════════════════════════════════════════════════════════
 exports.mpPoint = onRequest(
@@ -146,8 +150,14 @@ exports.mpPoint = onRequest(
         }
 
         try {
-            const { method, path, body, idempotencyKey } = solicitud;
-            const result = await mpRequest(method, path, body, idempotencyKey);
+            const { method, path, body, idempotencyKey, cancelarEnTerminal } = solicitud;
+            const result = await mpRequest(method, path, body, idempotencyKey, cancelarEnTerminal);
+
+            // Sin esto, un rechazo de Mercado Pago no deja rastro en los logs
+            if (result.status >= 400) {
+                console.warn('[mpPoint] Mercado Pago respondió con error:',
+                    method, path, result.status, JSON.stringify(result.body).slice(0, 1000));
+            }
 
             // 204 sin body
             if (result.status === 204) {

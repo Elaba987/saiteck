@@ -2173,6 +2173,7 @@ class TiendaApp {
     _finalizarCobro() {
         this.mercadoPagoManager.limpiarOrderActual();
         this.ventasManager.bloquearPorCobro(false);
+        clearTimeout(this._avisoTerminal);
         this._cobro = null;
     }
 
@@ -2235,6 +2236,12 @@ class TiendaApp {
             this._volverAPaso1(`❌ ${disponibilidad.message}\nNo se envió ningún cobro.`);
             return;
         }
+        // Fuera de modo PDV la order no llega a la terminal
+        const lista = await this.terminalesManager.comprobarListaParaCobrar(terminalId, this.mercadoPagoManager);
+        if (!lista.ok) {
+            this._volverAPaso1(`❌ ${lista.mensaje}\nNo se envió ningún cobro.`);
+            return;
+        }
         if (cobro.cancelarSolicitado) {
             this._finalizarCobro();
             this.cerrarModal('modalCobrarTarjeta');
@@ -2268,8 +2275,9 @@ class TiendaApp {
             monto:    `$${cobro.total.toFixed(2)}`
         });
 
-        this.mercadoPagoManager.setOnEstadoCambia((estado) => {
-            this._actualizarEstadoMP(estado);
+        this.mercadoPagoManager.setOnEstadoCambia((estado, order) => {
+            this._actualizarEstadoMP(estado, order?.transactions?.payments?.[0]?.status_detail);
+            this._auditarCierreTarjeta(estado);
         });
         this.mercadoPagoManager.iniciarPolling(resultado.orderId);
 
@@ -2277,7 +2285,22 @@ class TiendaApp {
         if (cobro.cancelarSolicitado) await this._cancelarCobroTarjeta();
     }
 
-    _actualizarEstadoMP(estado) {
+    /** Deja en auditoría (una sola vez) un cobro que terminó sin pago */
+    _auditarCierreTarjeta(estado, extra = {}) {
+        const cobro = this._cobro;
+        const tipo = { canceled: 'PAGO_TARJETA_CANCELADO', expired: 'PAGO_TARJETA_EXPIRADO',
+                       failed: 'PAGO_TARJETA_FALLIDO' }[estado];
+        if (!cobro || !tipo || cobro.cierreAuditado) return;
+        cobro.cierreAuditado = true;
+        this.auditoriaManager.registrar(tipo, {
+            terminal: cobro.terminal.nombre || '-',
+            orderId:  cobro.orderId,
+            monto:    `$${cobro.total.toFixed(2)}`,
+            ...extra
+        });
+    }
+
+    _actualizarEstadoMP(estado, detalle = '') {
         const info = this.mercadoPagoManager.describirEstado(estado);
 
         const iconoEl    = document.getElementById('mpEstadoIcono');
@@ -2306,7 +2329,21 @@ class TiendaApp {
             'failed':          'El pago fue rechazado. Intenta de nuevo o cobra en efectivo.',
             'action_required': 'La terminal requiere una acción del cliente o del cajero.'
         };
-        if (subEl) subEl.textContent = subs[estado] || '';
+        if (subEl) {
+            subEl.textContent = (subs[estado] || '') +
+                (estado === 'failed' && detalle ? ` (${detalle})` : '');
+        }
+
+        // Si la terminal se queda sin mostrar el cobro, decir qué hacer
+        clearTimeout(this._avisoTerminal);
+        if (estado === 'created' || estado === 'at_terminal') {
+            const orderId = this._cobro?.orderId;
+            this._avisoTerminal = setTimeout(() => {
+                if (!subEl || !this._cobro || this._cobro.orderId !== orderId) return;
+                subEl.textContent = '¿La terminal no muestra el cobro? Pulsa "Actualizar" o el botón verde en ella. ' +
+                    'Si sigue igual, pulsa "Cancelar cobro", reinicia la terminal, actualiza su software y vuelve a intentar.';
+            }, 30000);
+        }
 
         if (btnConf) {
             if (estado === 'processed') btnConf.classList.remove('hidden');
@@ -2373,7 +2410,17 @@ class TiendaApp {
             const resultado = await this.mercadoPagoManager.cancelarOrder(cobro.orderId);
             cobro.cancelando = false;
 
+            // Mientras se esperaba, la consulta periódica pudo cerrar este cobro
+            if (this._cobro !== cobro) return;
+
             if (!resultado.success) {
+                if (resultado.pendiente) {
+                    // La consulta periódica avisará cuando pase a "cancelado"
+                    const sub = document.getElementById('mpEstadoSub');
+                    clearTimeout(this._avisoTerminal);
+                    if (sub) sub.textContent = resultado.mensaje;
+                    return;
+                }
                 if (resultado.pagada) {
                     cobro.pagado = true;
                     this._actualizarEstadoMP('processed');
@@ -2382,11 +2429,7 @@ class TiendaApp {
                 return;
             }
 
-            this.auditoriaManager.registrar('PAGO_TARJETA_CANCELADO', {
-                terminal: cobro.terminal.nombre || '-',
-                orderId:  cobro.orderId,
-                monto:    `$${cobro.total.toFixed(2)}`
-            });
+            this._auditarCierreTarjeta('canceled');
         }
 
         this._finalizarCobro();
@@ -3724,6 +3767,11 @@ class TiendaApp {
                                             ${t.store_id ? ` | Tienda: ${esc(t.store_id)}` : ''}
                                         </div>
                                     </div>
+                                    ${t.operating_mode === 'PDV' ? '' : `
+                                    <button class="btn btn-secondary btn-sm"
+                                        data-accion="activar-pdv" data-terminal-id="${esc(t.id)}">
+                                        ⚙️ Activar modo PDV
+                                    </button>`}
                                     <button class="btn-mp-add btn-sm"
                                         data-accion="usar-terminal-id" data-terminal-id="${esc(t.id)}">
                                         ➕ Usar este ID
@@ -3735,6 +3783,10 @@ class TiendaApp {
                             Haz clic en "Usar este ID" para pre-rellenar el formulario de registro.
                         </p>
                     </div>`;
+
+                listDiv.querySelectorAll('button[data-accion="activar-pdv"]').forEach(btn2 => {
+                    btn2.addEventListener('click', () => this._activarModoPDV(btn2.dataset.terminalId, btn2));
+                });
 
                 listDiv.querySelectorAll('button[data-accion="usar-terminal-id"]').forEach(btn2 => {
                     btn2.addEventListener('click', () => {
@@ -3756,6 +3808,19 @@ class TiendaApp {
             }
         } finally {
             if (btn) { btn.disabled = false; btn.textContent = '🔄 Ver terminales en mi cuenta MP'; }
+        }
+    }
+
+    async _activarModoPDV(terminalId, boton) {
+        if (!this._puedeGestionarTerminales()) return;
+        boton.disabled = true;
+        const resultado = await this.terminalesManager.activarPDV(terminalId, this.mercadoPagoManager);
+        if (resultado.success) {
+            this.uiManager.alerta('✅ Modo PDV activado. Reinicia la terminal para que tome el cambio.');
+            await this._cargarTerminalesDeMP();
+        } else {
+            boton.disabled = false;
+            this.uiManager.error(`No se pudo activar el modo PDV${resultado.error ? `: ${resultado.error}` : ''}`);
         }
     }
 
