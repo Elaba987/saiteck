@@ -35,6 +35,7 @@ const { validarRetorno } = require('./oauth');
 const cuentas = require('./cuentasMP');
 const ordenes = require('./ordenesMP');
 const nip = require('./nip');
+const { registrar } = require('./registroMP');
 
 admin.initializeApp();
 
@@ -69,6 +70,25 @@ async function usuarioAutenticado(req, res) {
         res.status(401).json({ error: 'Token de Firebase inválido' });
         return null;
     }
+}
+
+/** Ruta sin parámetros de consulta, para el registro */
+function rutaSinQuery(path) {
+    return String(path || '').split('?')[0];
+}
+
+/** Lo útil de una respuesta de Mercado Pago para diagnosticar, sin datos sensibles */
+function resumenRespuesta(result, extra = {}) {
+    const b = result.body || {};
+    const e = Array.isArray(b.errors) ? b.errors[0] : null;
+    return {
+        ...extra,
+        ...(b.id ? { orderId: b.id } : {}),
+        ...(b.status ? { estado: b.status } : {}),
+        ...(Array.isArray(b?.data?.terminals) ? { terminales: b.data.terminals.length } : {}),
+        ...(e ? { codigo: e.code || null, error: e.message || null, detalles: e.details || null } : {}),
+        ...(!e && result.status >= 400 ? { error: b.message || b.error || null } : {})
+    };
 }
 
 function soloPost(req, res) {
@@ -119,6 +139,7 @@ exports.mpPoint = onRequest(
             }
             const legado = !conexion && puedeUsarTokenLegado(uid);
             if (!conexion && !legado) {
+                await registrar(uid, 'api', 'aviso', `${method} ${rutaSinQuery(path)} bloqueado: cuenta de Mercado Pago no conectada`);
                 res.status(409).json({
                     codigo: 'cuenta-no-conectada',
                     error: 'Conecta tu cuenta de Mercado Pago en Configuración → Terminales para cobrar con terminal.'
@@ -138,10 +159,12 @@ exports.mpPoint = onRequest(
             }
 
             const llamar = () => mpRequest({ method, path, body, token, idempotencyKey, cancelarEnTerminal });
+            const inicio = Date.now();
             let result = await llamar();
 
             // Token rechazado: se renueva una vez y se reintenta
             if (result.status === 401 && conexion) {
+                await registrar(uid, 'api', 'aviso', 'Mercado Pago rechazó el token: se intenta renovar');
                 const renovado = await cuentas.tokenDeUsuario(uid, { forzarRenovacion: true });
                 if (renovado && renovado.token !== token) {
                     token = renovado.token;
@@ -150,10 +173,12 @@ exports.mpPoint = onRequest(
                 if (result.status === 401) await cuentas.marcarEstado(uid, 'vencida', 'token-rechazado');
             }
 
-            // Sin esto, un rechazo de Mercado Pago no deja rastro en los logs
-            if (result.status >= 400) {
-                console.warn('[mpPoint] Mercado Pago respondió con error:',
-                    method, path, result.status, JSON.stringify(result.body).slice(0, 1000));
+            // Registro: todos los errores y toda operación que cambia algo. Las
+            // consultas periódicas exitosas no, para no llenarlo de ruido.
+            if (result.status >= 400 || method !== 'GET' || path.startsWith('/terminals/')) {
+                await registrar(uid, 'api', result.status >= 400 ? 'error' : 'ok',
+                    `${method} ${rutaSinQuery(path)} → ${result.status}`,
+                    resumenRespuesta(result, { ms: Date.now() - inicio, cuenta: legado ? 'token global (transición)' : 'cuenta conectada' }));
             }
 
             // Registro de la order (dueño) y su último estado conocido
@@ -179,6 +204,8 @@ exports.mpPoint = onRequest(
         } catch (err) {
             // El detalle queda en los logs; al navegador no se le exponen errores internos
             console.error('[mpPoint] Error:', err);
+            await registrar(uid, 'api', 'error', `${method} ${rutaSinQuery(path)}: ${err.esTiempoAgotado ? 'Mercado Pago no respondió a tiempo' : 'error interno'}`,
+                { error: err.message });
             res.status(err.esTiempoAgotado ? 504 : 500).json({
                 error: err.esTiempoAgotado
                     ? 'Mercado Pago no respondió a tiempo'
@@ -205,15 +232,18 @@ exports.mpOAuthIniciar = onRequest(
         }
         const faltan = cuentas.faltaConfiguracion();
         if (faltan.length) {
-            console.error('[mpOAuthIniciar] Falta configurar:', faltan.join(', '));
+            await registrar(usuario.uid, 'oauth', 'error', 'Falta configurar el servidor', { faltan });
             res.status(503).json({ codigo: 'sin-configurar', error: 'La conexión con Mercado Pago aún no está configurada en el servidor' });
             return;
         }
         try {
             const url = await cuentas.iniciarConexion(usuario.uid);
+            await registrar(usuario.uid, 'oauth', 'info', 'Se envió al administrador a autorizar en Mercado Pago',
+                { redirectUri: cuentas.config().redirectUri });
             res.status(200).json({ url });
         } catch (err) {
             console.error('[mpOAuthIniciar] Error:', err);
+            await registrar(usuario.uid, 'oauth', 'error', 'No se pudo iniciar la conexión', { error: err.message });
             res.status(500).json({ error: 'No se pudo iniciar la conexión con Mercado Pago' });
         }
     }
@@ -235,11 +265,20 @@ exports.mpOAuthCallback = onRequest(
         if (req.method !== 'GET') { res.status(405).send('Method not allowed'); return; }
 
         const retorno = validarRetorno(req.query);
-        if (!retorno.ok) { volver({ mp: 'error', motivo: retorno.motivo }); return; }
+        if (!retorno.ok) {
+            console.warn('[mpOAuthCallback] Retorno inválido:', retorno.motivo, req.query?.error || '');
+            volver({ mp: 'error', motivo: retorno.motivo });
+            return;
+        }
 
         try {
             const resultado = await cuentas.completarConexion(retorno.code, retorno.state);
-            if (!resultado.ok) { volver({ mp: 'error', motivo: resultado.motivo }); return; }
+            if (!resultado.ok) {
+                await registrar(resultado.uid || null, 'oauth', 'error', `La conexión no se completó: ${resultado.motivo}`);
+                volver({ mp: 'error', motivo: resultado.motivo });
+                return;
+            }
+            await registrar(resultado.uid, 'oauth', 'ok', 'Cuenta de Mercado Pago conectada', { cuentaMP: resultado.mpUserId });
             volver({ mp: 'conectada' });
         } catch (err) {
             console.error('[mpOAuthCallback] Error:', err);
@@ -261,6 +300,7 @@ exports.mpOAuthDesconectar = onRequest(
         }
         try {
             await cuentas.desconectar(usuario.uid, 'usuario');
+            await registrar(usuario.uid, 'oauth', 'info', 'Un administrador desconectó la cuenta de Mercado Pago');
             res.status(200).json({ ok: true });
         } catch (err) {
             console.error('[mpOAuthDesconectar] Error:', err);
@@ -299,6 +339,7 @@ exports.mpWebhook = onRequest(
         }
 
         const n = ordenes.leerNotificacion(req.body, req.query);
+        console.log('[mpWebhook] Recibido:', JSON.stringify({ tipo: n.tipo, accion: n.accion, dataId: n.dataId, cuentaMP: n.mpUserId, ok: n.ok }));
         if (!n.ok) {
             // Firmada pero sin datos útiles: se confirma para que MP no la reenvíe
             console.warn('[mpWebhook] Notificación ignorada:', n.motivo);

@@ -43,6 +43,14 @@ export class MercadoPagoManager {
         this._generacionPolling = 0;  // invalida respuestas de consultas anteriores
         this._onEstadoCambia = null;
         this._detenerEscuchaOrder = null;
+        this._registro = null;
+    }
+
+    /** @param {import('./mpRegistro.js').RegistroMPManager} registro */
+    setRegistro(registro) { this._registro = registro; }
+
+    _log(etapa, nivel, mensaje, detalle = null) {
+        this._registro?.registrar(etapa, nivel, mensaje, detalle);
     }
 
     // ─── CONFIGURACIÓN ────────────────────────────────────────────────────────
@@ -160,6 +168,9 @@ export class MercadoPagoManager {
                     createdAt:   new Date().toISOString()
                 };
 
+                this._log('cobro', 'ok', `Order creada y enviada a la terminal por $${montoStr}`,
+                    { orderId: resp.id, terminalId, estado: resp.status || 'created', externalRef });
+
                 return {
                     success:   true,
                     orderId:   resp.id,
@@ -169,10 +180,12 @@ export class MercadoPagoManager {
                 };
             }
 
+            this._log('cobro', 'error', 'Mercado Pago no devolvió la order', { terminalId, respuesta: this._parsearError(resp) });
             return { success: false, mensaje: this._parsearError(resp) || 'Error al crear order' };
 
         } catch (err) {
             console.error('[MP] Error al crear order:', err);
+            this._log('cobro', 'error', 'No se pudo crear la order', { terminalId, monto: montoStr, http: err.status || null, codigo: err.codigo || this._codigoError(err.data) || null, error: err.message });
             return { success: false, mensaje: this._mensajeAmigable(err) };
         }
     }
@@ -235,6 +248,9 @@ export class MercadoPagoManager {
             if (!this._orderActual || this._orderActual.id === orderId) this.limpiarOrderActual();
         };
 
+        this._log('cobro', error ? 'error' : 'info', `Cancelación solicitada para ${orderId}`,
+            { respuesta: resp?.status || (resp?.noContent ? 'aceptada' : null), error: error?.message || null });
+
         if (resp?.status === 'canceled' || resp?.success || resp?.noContent) {
             descartar();
             return { success: true, mensaje: 'Order cancelada correctamente' };
@@ -296,6 +312,8 @@ export class MercadoPagoManager {
             };
         }
         const aprobado = resp.status === 'processed';
+        this._log('cobro', aprobado ? 'ok' : 'aviso', aprobado ? 'Pago verificado con Mercado Pago antes de registrar la venta'
+            : `Se intentó registrar la venta pero la order está "${resp.status}"`, { orderId });
         return {
             aprobado,
             estado:  resp.status,
@@ -348,7 +366,7 @@ export class MercadoPagoManager {
                 const resp = await this.obtenerEstadoOrder(orderId);
                 // Una respuesta tardía de un cobro cerrado no debe tocar el actual
                 if (!resp || generacion !== this._generacionPolling) return;
-                this._procesarEstado(orderId, resp.status, resp, generacion);
+                this._procesarEstado(orderId, resp.status, resp, generacion, 'consulta');
             } finally {
                 consultando = false;
             }
@@ -361,17 +379,28 @@ export class MercadoPagoManager {
             (datos) => {
                 if (generacion !== this._generacionPolling || !datos?.status) return;
                 programar(Math.max(intervaloMs, RESPALDO_CON_TIEMPO_REAL_MS));
-                this._procesarEstado(orderId, datos.status, this._orderDesdeRegistro(datos), generacion);
+                this._procesarEstado(orderId, datos.status, this._orderDesdeRegistro(datos), generacion, 'tiempo real (webhook)');
             },
-            () => {
-                if (generacion === this._generacionPolling) programar(intervaloMs);
+            (error) => {
+                if (generacion !== this._generacionPolling) return;
+                this._log('cobro', 'aviso', 'Sin tiempo real para esta order: se consulta cada pocos segundos', { orderId, error: error?.code || error?.message || null });
+                programar(intervaloMs);
             });
     }
 
     /** Aplica un estado nuevo (venga del Webhook o de la consulta) */
-    _procesarEstado(orderId, estadoNuevo, order, generacion) {
+    _procesarEstado(orderId, estadoNuevo, order, generacion, fuente = '') {
         if (!estadoNuevo || generacion !== this._generacionPolling) return;
         const estadoAnterior = this._orderActual?.status;
+
+        if (estadoNuevo !== estadoAnterior) {
+            const nivel = estadoNuevo === 'processed' ? 'ok'
+                : ['failed', 'expired', 'canceled', 'refunded'].includes(estadoNuevo) ? 'aviso' : 'info';
+            this._log('cobro', nivel, `Order ${estadoAnterior || '-'} → ${estadoNuevo}`, {
+                orderId, fuente,
+                detalle: order?.transactions?.payments?.[0]?.status_detail || order?.status_detail || null
+            });
+        }
 
         this._registrarEstadoDelServidor(orderId, estadoNuevo);
         if (estadoNuevo !== estadoAnterior && this._onEstadoCambia) {

@@ -3402,3 +3402,13 @@ canvas {
         flex-direction: column;
     }
 }
+
+/* ── Registro de Mercado Pago (diagnóstico, V b.1.9.2) ── */
+.mp-registro-lista { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.mp-registro-item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; border-left: 3px solid transparent; font-size: 0.9em; word-break: break-word; }
+.mp-registro-item.nivel-ok     { border-left-color: var(--color-exito); }
+.mp-registro-item.nivel-aviso  { border-left-color: var(--color-advertencia); }
+.mp-registro-item.nivel-error  { border-left-color: var(--color-peligro); background: rgba(var(--color-peligro-rgb), 0.08); }
+.mp-registro-icono { flex: 0 0 auto; }
+.mp-registro-texto { flex: 1 1 auto; min-width: 0; }
+#mpRegistroPanel summary { cursor: pointer; }

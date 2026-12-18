@@ -11,6 +11,7 @@
 const admin = require('firebase-admin');
 const cuentas = require('./cuentasMP');
 const { mpRequest } = require('./httpMP');
+const { registrar } = require('./registroMP');
 
 const ESTADOS_FINALES = ['processed', 'canceled', 'refunded', 'expired', 'failed'];
 
@@ -112,37 +113,47 @@ async function actualizarOrden(orderId, order, extra = {}) {
  * @returns {Promise<string>} resultado legible para el registro
  */
 async function procesarNotificacion(n, tokenLegado) {
+    const r = await procesarSinRegistro(n, tokenLegado);
+    const nivel = r.nivel || 'info';
+    await registrar(r.uid || null, 'webhook', nivel,
+        `Aviso ${n.tipo}${n.accion ? ` (${n.accion})` : ''}: ${r.texto}`,
+        { dataId: n.dataId, cuentaMP: n.mpUserId, liveMode: n.liveMode });
+    return r.texto;
+}
+
+/** @returns {Promise<{texto: string, uid?: string, nivel?: string}>} */
+async function procesarSinRegistro(n, tokenLegado) {
     if (n.tipo === 'mp-connect') {
         const uid = await cuentas.uidDeCuentaMP(n.mpUserId);
-        if (!uid) return 'mp-connect: cuenta no conectada a SaiTeck';
+        if (!uid) return { texto: 'la cuenta no está conectada a SaiTeck' };
         if (n.accion === 'application.deauthorized') {
             await cuentas.desconectar(uid, 'revocada-en-mp');
-            return `mp-connect: desconectada ${uid}`;
+            return { uid, nivel: 'aviso', texto: 'Mercado Pago quitó el permiso: tokens borrados, hay que volver a conectar' };
         }
-        if (n.accion === 'application.authorized') return `mp-connect: autorizada ${uid}`;
-        return `mp-connect: acción ignorada ${n.accion}`;
+        if (n.accion === 'application.authorized') return { uid, nivel: 'ok', texto: 'Mercado Pago confirmó la vinculación' };
+        return { uid, texto: `acción ignorada ${n.accion}` };
     }
 
-    if (n.tipo !== 'order') return `tópico ignorado ${n.tipo}`;
+    if (n.tipo !== 'order') return { texto: `tópico ignorado ${n.tipo}` };
 
     const orderId = n.dataId;
     const snap = await refOrden(orderId).get();
     const registrada = snap.exists ? snap.data() : null;
     const uid = registrada?.uid || await cuentas.uidDeCuentaMP(n.mpUserId);
-    if (!uid) return `order ${orderId}: sin dueño conocido`;
+    if (!uid) return { texto: `order ${orderId}: sin dueño conocido` };
 
     // Nunca se confía solo en el aviso: se consulta la order con el token de su dueño
     let token = null;
     const deUsuario = registrada?.legado ? null : await cuentas.tokenDeUsuario(uid);
     if (deUsuario) token = deUsuario.token;
     else if (registrada?.legado) token = tokenLegado();
-    if (!token) return `order ${orderId}: sin token para consultarla`;
+    if (!token) return { uid, nivel: 'error', texto: `order ${orderId}: sin token para consultarla (¿cuenta desconectada?)` };
 
     const resp = await mpRequest({ method: 'GET', path: `/v1/orders/${encodeURIComponent(orderId)}`, token });
     if (resp.status >= 400 || !resp.body?.id) {
         // Error temporal: se lanza para que Firestore reintente el disparador
         if (resp.status >= 500 || resp.status === 429) throw new Error(`MP respondió ${resp.status}`);
-        return `order ${orderId}: MP respondió ${resp.status}`;
+        return { uid, nivel: 'error', texto: `order ${orderId}: Mercado Pago respondió ${resp.status} al consultarla` };
     }
 
     const cambio = await actualizarOrden(orderId, resp.body, {
@@ -150,7 +161,11 @@ async function procesarNotificacion(n, tokenLegado) {
         ultimaAccion: n.accion || null,
         ...(registrada ? {} : { creadaEn: marca(), legado: false })
     });
-    return `order ${orderId}: ${resp.body.status}${cambio ? '' : ' (sin cambios)'}`;
+    return {
+        uid,
+        nivel: resp.body.status === 'processed' ? 'ok' : (['failed', 'expired'].includes(resp.body.status) ? 'aviso' : 'info'),
+        texto: `order ${orderId}: ${resp.body.status}${cambio ? '' : ' (sin cambios)'}`
+    };
 }
 
 module.exports = {

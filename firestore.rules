@@ -139,6 +139,19 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // ── Registro de diagnóstico de Mercado Pago ──
+      // Lo escribe sobre todo el servidor; la app solo agrega entradas propias
+      // (origen 'app') y nadie las modifica ni borra.
+      match /mpRegistro/{id} {
+        allow read: if esDueno();
+        allow create: if esDueno()
+          && request.resource.data.keys().hasOnly(['en', 'etapa', 'nivel', 'mensaje', 'detalle', 'origen', 'expiraEn'])
+          && request.resource.data.origen == 'app'
+          && request.resource.data.nivel in ['info', 'ok', 'aviso', 'error']
+          && request.resource.data.mensaje is string && request.resource.data.mensaje.size() <= 300;
+        allow update, delete: if false;
+      }
+
       // ── Resto de colecciones (configuración, terminales, devolucionesVenta…) ──
       // Las reglas se SUMAN (basta que una permita), por eso este comodín
       // excluye expresamente las colecciones que tienen reglas propias.
@@ -147,7 +160,7 @@ service cloud.firestore {
           && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos',
                              'productos', 'proveedores', 'perfiles', 'seguridad',
                              'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
-                             'totalesDiarios', 'mercadoPago']);
+                             'totalesDiarios', 'mercadoPago', 'mpRegistro']);
       }
     }
   }

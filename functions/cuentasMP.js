@@ -10,6 +10,7 @@ const admin = require('firebase-admin');
 const oauth = require('./oauth');
 const { cifrar, descifrar, leerLlave } = require('./cifrado');
 const { mpRequest } = require('./httpMP');
+const { registrar } = require('./registroMP');
 
 const APP_URL_DEFAULT = 'https://saiteck-pos-db907.web.app';
 
@@ -88,7 +89,8 @@ async function completarConexion(code, state) {
     });
     const token = oauth.leerRespuestaToken(resp.body);
     if (resp.status >= 400 || !token.ok) {
-        console.warn('[mpOAuth] Canje rechazado:', resp.status, JSON.stringify(resp.body).slice(0, 500));
+        await registrar(intento.uid, 'oauth', 'error', `Mercado Pago rechazó el canje del código (${resp.status})`,
+            { respuesta: resp.body?.message || resp.body?.error || null, causa: resp.body?.cause || null });
         return { ok: false, motivo: 'canje-rechazado', uid: intento.uid };
     }
 
@@ -166,12 +168,13 @@ async function renovarConexion(uid, conexion, llave = leerLlave(process.env.MP_T
             })
         });
     } catch (err) {
-        console.error('[mpOAuth] Error de red al renovar', uid, err.message);
+        await registrar(uid, 'token', 'error', 'Error de red al renovar la autorización', { error: err.message });
         return null;
     }
     const token = oauth.leerRespuestaToken(resp.body);
     if (resp.status >= 400 || !token.ok) {
-        console.warn('[mpOAuth] Renovación rechazada', uid, resp.status, JSON.stringify(resp.body).slice(0, 300));
+        await registrar(uid, 'token', 'error', `Mercado Pago rechazó la renovación (${resp.status})`,
+            { respuesta: resp.body?.message || resp.body?.error || null });
         // 400/401: el refresh token ya no sirve (revocado o vencido)
         if ([400, 401, 403].includes(resp.status) && Number(conexion.venceEn) <= Date.now()) {
             await marcarEstado(uid, 'vencida', 'renovacion-rechazada');
@@ -185,6 +188,7 @@ async function renovarConexion(uid, conexion, llave = leerLlave(process.env.MP_T
         actualizadoEn: marca()
     });
     await refEstado(uid).set({ estado: 'conectada', venceEn: token.venceEn, motivo: null, actualizadoEn: marca() }, { merge: true });
+    await registrar(uid, 'token', 'ok', 'Autorización renovada', { vence: new Date(token.venceEn).toISOString() });
     return token.accessToken;
 }
 

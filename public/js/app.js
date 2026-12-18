@@ -14,6 +14,7 @@ import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
 import { MercadoPagoManager, ESTADOS_FINALES_MP } from './modules/mercadopago.js';
 import { ConexionMPManager }   from './modules/mpConexion.js';
+import { RegistroMPManager }   from './modules/mpRegistro.js';
 import { PedidosManager }      from './modules/pedidos.js';
 import { GastosManager }       from './modules/gastos.js';
 import { ClientesManager }     from './modules/clientes.js';
@@ -61,6 +62,9 @@ class TiendaApp {
         this.terminalesManager    = new TerminalesManager();
         this.mercadoPagoManager   = new MercadoPagoManager();
         this.conexionMPManager    = new ConexionMPManager(this.mercadoPagoManager);
+        this.registroMPManager    = new RegistroMPManager();
+        this.mercadoPagoManager.setRegistro(this.registroMPManager);
+        this._registroMPAbierto   = false;
         this.adminPanelManager    = null;
 
         // Regreso desde la autorización de Mercado Pago (?mp=...): se lee una
@@ -455,6 +459,7 @@ class TiendaApp {
         this.proveedoresManager.detenerEscuchaVisitas();
         this.terminalesManager.detenerEscucha();
         this.conexionMPManager.detenerEscucha();
+        this.registroMPManager.detenerEscucha();
         this.pedidosManager.detenerEscucha();
         this.gastosManager.detenerEscucha();
         this.clientesManager.detenerEscucha();
@@ -580,6 +585,7 @@ class TiendaApp {
             this.clientesManager.iniciarEscucha(alCambiarDinero);
             this.cajaManager.iniciarEscucha(alCambiarDinero);
             this.conexionMPManager.iniciarEscucha((actual, anterior) => this._alCambiarConexionMP(actual, anterior));
+            this.registroMPManager.iniciarEscucha(() => this._pintarRegistroMP());
 
             this.actualizarDashboard();
             this.actualizarVistaProductos();
@@ -2249,6 +2255,7 @@ class TiendaApp {
         // Fuera de modo PDV la order no llega a la terminal
         const lista = await this.terminalesManager.comprobarListaParaCobrar(terminalId, this.mercadoPagoManager);
         if (!lista.ok) {
+            this.registroMPManager.registrar('cobro', 'aviso', 'Cobro detenido antes de enviarlo a la terminal', { terminalId, motivo: lista.mensaje });
             this._volverAPaso1(`❌ ${lista.mensaje}\nNo se envió ningún cobro.`);
             return;
         }
@@ -3712,6 +3719,19 @@ class TiendaApp {
                 </div>
             </div>`;
 
+        const panelRegistro = `
+            <details id="mpRegistroPanel" class="info-panel mt-sm" ${this._registroMPAbierto ? 'open' : ''}>
+                <summary class="text-bold">🧾 Registro de Mercado Pago (diagnóstico)</summary>
+                <p class="text-muted text-sm mt-sm">
+                    Conexión, llamadas a Mercado Pago, avisos (webhooks) y cada paso de los cobros.
+                    Si algo falla, pulsa "Copiar registro" y envíalo a soporte.
+                </p>
+                <div class="btn-row mt-sm">
+                    <button id="btnCopiarRegistroMP" class="btn btn-secondary btn-sm">📋 Copiar registro</button>
+                </div>
+                <div id="mpRegistroLista" class="mp-registro-lista mt-sm"></div>
+            </details>`;
+
         contenedor.innerHTML = `
             ${panelConexion}
             <div class="btn-row terminales-toolbar">
@@ -3758,6 +3778,13 @@ class TiendaApp {
                 </div>
             `).join('')}
         `;
+
+        contenedor.insertAdjacentHTML('beforeend', panelRegistro);
+        document.getElementById('mpRegistroPanel')?.addEventListener('toggle', (e) => {
+            this._registroMPAbierto = e.currentTarget.open;
+        });
+        document.getElementById('btnCopiarRegistroMP')?.addEventListener('click', () => this._copiarRegistroMP());
+        this._pintarRegistroMP();
 
         document.getElementById('btnConectarMP')?.addEventListener('click', (e) => this._conectarCuentaMP(e.currentTarget));
         document.getElementById('btnDesconectarMP')?.addEventListener('click', (e) => this._desconectarCuentaMP(e.currentTarget));
@@ -3938,10 +3965,47 @@ class TiendaApp {
         }
     }
 
+    /** Pinta solo la lista del registro (llega en tiempo real) */
+    _pintarRegistroMP() {
+        const lista = document.getElementById('mpRegistroLista');
+        if (!lista) return;
+        const reg = this.registroMPManager;
+        const entradas = reg.obtenerEntradas();
+        if (entradas.length === 0) {
+            lista.innerHTML = '<p class="text-muted text-sm">Aún no hay eventos registrados.</p>';
+            return;
+        }
+        lista.innerHTML = entradas.map(e => {
+            const detalle = reg.detalleTexto(e);
+            return `
+                <div class="mp-registro-item nivel-${esc(e.nivel || 'info')}">
+                    <span class="mp-registro-icono">${reg.icono(e.nivel)}</span>
+                    <div class="mp-registro-texto">
+                        <div><strong>${esc(reg.fecha(e))}</strong> · ${esc(e.etapa || '')} · <em>${esc(e.origen === 'app' ? 'app' : 'servidor')}</em></div>
+                        <div>${esc(e.mensaje || '')}</div>
+                        ${detalle ? `<div class="text-muted text-sm">${esc(detalle)}</div>` : ''}
+                    </div>
+                </div>`;
+        }).join('');
+    }
+
+    async _copiarRegistroMP() {
+        const texto = this.registroMPManager.aTexto();
+        if (!texto) { this.uiManager.advertencia('El registro está vacío'); return; }
+        try {
+            await navigator.clipboard.writeText(texto);
+            this.uiManager.exito('Registro copiado. Pégalo en el mensaje a soporte.');
+        } catch (_) {
+            descargarArchivoTexto(texto, `registro-mercadopago-${aFechaISOLocal(new Date())}.txt`);
+        }
+    }
+
     _mostrarRetornoOAuthMP() {
         const retorno = this._retornoOAuthMP;
         if (!retorno) return;
         this._retornoOAuthMP = null;
+        this.registroMPManager.registrar('oauth', retorno.exito ? 'ok' : 'error',
+            `Regreso de Mercado Pago: ${retorno.mensaje}`);
         if (retorno.exito) {
             this.auditoriaManager.registrar('MP_CUENTA_CONECTADA', {});
             this.uiManager.exito(retorno.mensaje, { titulo: 'Mercado Pago', duracion: 9000 });

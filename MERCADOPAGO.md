@@ -75,3 +75,17 @@ firebase deploy --only functions,firestore:rules,hosting
 
 Las cuentas de prueba no procesan pagos reales en la terminal física: la prueba final
 requiere una cuenta real y un cobro pequeño.
+
+## Registro de diagnóstico (V b.1.9.2)
+
+En **Configuración → Terminales → Registro de Mercado Pago** (solo administrador) se ve,
+en tiempo real, cada paso: inicio y regreso de la conexión OAuth, llamadas a la API
+(errores y operaciones que cambian algo), avisos de Webhook procesados, renovaciones
+de la autorización y cada cambio de estado de un cobro (indicando si llegó por
+webhook o por consulta). "Copiar registro" lo copia como texto para enviarlo a soporte.
+
+- Datos: `users/{uid}/mpRegistro` (últimas 100 entradas en pantalla). Nunca guarda tokens ni datos de tarjeta.
+- Cada entrada del servidor también sale en `firebase.cmd functions:log` con el prefijo `[mpRegistro]`.
+- Avisos de cuentas desconocidas y firmas rechazadas solo van a `functions:log` (`[mpWebhook]`).
+- Opcional: en Firestore → TTL, crea una política sobre el campo `expiraEn` del grupo
+  `mpRegistro` para borrar entradas de más de 30 días.

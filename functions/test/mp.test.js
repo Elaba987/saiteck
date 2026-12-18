@@ -102,3 +102,16 @@ test('validación del proxy', () => {
     assert.equal(validarSolicitud({ method: 'POST', path: '/v1/orders', body: {} }).ok, true);
     assert.equal(leerUidsPermitidos(''), null);
 });
+
+test('registro: oculta secretos y recorta textos', () => {
+    const { limpiarDetalle, construirEntrada } = require('../registroMP');
+    const d = limpiarDetalle({ accessToken: 'APP_USR-1', refresh_token: 'TG', orderId: 'ORD1', nota: 'x'.repeat(600), anidado: { client_secret: 's' } });
+    assert.equal(d.accessToken, '[oculto]');
+    assert.equal(d.refresh_token, '[oculto]');
+    assert.equal(d.anidado.client_secret, '[oculto]');
+    assert.equal(d.orderId, 'ORD1');
+    assert.ok(d.nota.length <= 501);
+    const e = construirEntrada('api', 'raro', 'hola', null, 0);
+    assert.equal(e.nivel, 'info');
+    assert.equal(e.origen, 'servidor');
+});

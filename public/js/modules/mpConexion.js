@@ -111,6 +111,7 @@ export class ConexionMPManager {
             return { success: true };
         } catch (err) {
             console.error('[ConexionMP] No se pudo iniciar la conexión:', err);
+            this._mp._log('oauth', 'error', 'No se pudo iniciar la conexión desde la app', { http: err.status || null, codigo: err.codigo || null, error: err.message });
             return { success: false, mensaje: this._mp._mensajeAmigable(err) };
         }
     }
