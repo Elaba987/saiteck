@@ -524,6 +524,20 @@ export class UsuariosManager {
         return this._exigirSesionServidor(accion, claims => claims.perfilRol === 'administrador');
     }
 
+    /**
+     * Acciones de administrador que valida el servidor (por ejemplo, conectar
+     * Mercado Pago): si la sesión del perfil no está vigente en el token, pide
+     * el NIP y la renueva. Una cuenta recién creada entra sin esa sesión.
+     * @param {string} accion texto para los mensajes ("conectar Mercado Pago")
+     */
+    async asegurarAdministrador(accion) {
+        if (!this.usuarioActual) return { ok: false, message: 'Selecciona un perfil para continuar' };
+        if (!this.esAdministrador()) {
+            return { ok: false, message: `Solo un administrador puede ${accion}.` };
+        }
+        return this._exigirSesionServidor(accion, claims => claims.perfilRol === 'administrador');
+    }
+
     /** Crea o cambia el NIP en el servidor (hash + sal). */
     async _guardarNIPServidor(perfilId, nip, nipActual = null) {
         const r = await this._llamarServidorNIP({

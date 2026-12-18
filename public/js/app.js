@@ -3894,6 +3894,12 @@ class TiendaApp {
 
     async _conectarCuentaMP(boton) {
         if (!this._puedeGestionarTerminales()) return;
+        // El servidor exige la sesión de administrador verificada con NIP
+        const autorizacion = await this.usuariosManager.asegurarAdministrador('conectar Mercado Pago');
+        if (!autorizacion.ok) {
+            if (!autorizacion.cancelado) this.uiManager.alerta(`❌ ${autorizacion.message}`);
+            return;
+        }
         if (boton) { boton.disabled = true; boton.textContent = '🔗 Abriendo Mercado Pago...'; }
         const resultado = await this.conexionMPManager.conectar();
         // Si todo sale bien la página ya se fue a Mercado Pago
@@ -3912,6 +3918,11 @@ class TiendaApp {
         const ok = await this.uiManager.confirmar(
             'Si desconectas la cuenta de Mercado Pago, ninguna terminal podrá cobrar hasta que la vuelvas a conectar. ¿Continuar?');
         if (!ok) return;
+        const autorizacion = await this.usuariosManager.asegurarAdministrador('desconectar Mercado Pago');
+        if (!autorizacion.ok) {
+            if (!autorizacion.cancelado) this.uiManager.alerta(`❌ ${autorizacion.message}`);
+            return;
+        }
         if (boton) boton.disabled = true;
         const resultado = await this.conexionMPManager.desconectar();
         if (boton) boton.disabled = false;
