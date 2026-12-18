@@ -1,10 +1,14 @@
 // mercadopago.js - Integración con Mercado Pago Point (Orders API v1)
 // Documentación: https://www.mercadopago.com.mx/developers/es/docs/mp-point
 //
+// Cada negocio cobra con SU cuenta de Mercado Pago, conectada por OAuth
+// (ver mpConexion.js). Las Cloud Functions guardan el token; el navegador nunca lo ve.
+//
 // Flujo:
 //  1. GET  /terminals/v1/list         → obtener terminals disponibles
 //  2. POST /v1/orders                 → crear order y enviarla a la terminal
-//  3. GET  /v1/orders/:id             → polling para consultar estado
+//  3. mpOrdenes/{orderId}             → estado en tiempo real (lo actualiza el
+//                                       Webhook de MP); GET /v1/orders/:id como respaldo
 //  4. POST /v1/orders/:id/cancel      → cancelar order (created o at_terminal)
 //
 // Estados posibles de la order:
@@ -14,22 +18,63 @@
 //   canceled        → Cancelada (por API o desde la terminal)
 //   expired         → Expiró sin ser procesada
 //   failed          → Error en el pago
+//   refunded        → Pago reembolsado
+//   action_required → La terminal pide una acción (estado intermedio)
+
+import { StorageManager } from './storage.js';
+
+// Cloud Functions (proyecto: saiteck-pos-db907)
+const URL_FUNCIONES = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net';
+
+/** Estados en los que la order ya no puede cobrar */
+export const ESTADOS_FINALES_MP = ['processed', 'canceled', 'expired', 'failed', 'refunded'];
+
+// Consulta de respaldo: rápida si el tiempo real falla, lenta si funciona
+const RESPALDO_SIN_TIEMPO_REAL_MS = 4000;
+const RESPALDO_CON_TIEMPO_REAL_MS = 15000;
 
 export class MercadoPagoManager {
     constructor() {
-        // URL de la Cloud Function proxy (proyecto: saiteck-pos-db907)
-        this._proxyUrl = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net/mpPoint';
+        this._urlFunciones = URL_FUNCIONES;
+        this._proxyUrl = `${URL_FUNCIONES}/mpPoint`;
 
         this._orderActual    = null;   // { id, terminalId, monto, status, externalRef }
         this._pollingTimer   = null;
         this._generacionPolling = 0;  // invalida respuestas de consultas anteriores
         this._onEstadoCambia = null;
+        this._detenerEscuchaOrder = null;
     }
 
     // ─── CONFIGURACIÓN ────────────────────────────────────────────────────────
 
     setProxyUrl(url)       { this._proxyUrl = url; }
     setOnEstadoCambia(fn)  { this._onEstadoCambia = fn; }
+
+    // ─── CONEXIÓN DE LA CUENTA (OAuth) ────────────────────────────────────────
+
+    /**
+     * Pide al servidor la URL de autorización de Mercado Pago (OAuth + PKCE).
+     * Requiere un administrador con NIP verificado.
+     * @returns {Promise<string>} URL a la que hay que llevar al usuario
+     */
+    async obtenerUrlConexion() {
+        const resp = await this._llamarFuncion('mpOAuthIniciar', {});
+        if (!resp?.url || !/^https:\/\/auth\.mercadopago\.com\//.test(resp.url)) {
+            throw new Error('El servidor no devolvió una URL de Mercado Pago válida');
+        }
+        return resp.url;
+    }
+
+    /** Borra en el servidor los tokens de la cuenta conectada */
+    async desconectarCuenta() {
+        try {
+            await this._llamarFuncion('mpOAuthDesconectar', {});
+            return { success: true };
+        } catch (err) {
+            console.error('[MP] Error al desconectar la cuenta:', err);
+            return { success: false, mensaje: this._mensajeAmigable(err) };
+        }
+    }
 
     // ─── TERMINALES ───────────────────────────────────────────────────────────
 
@@ -197,7 +242,7 @@ export class MercadoPagoManager {
 
         const real = await this.obtenerEstadoOrder(orderId);
 
-        if (['canceled', 'expired', 'failed'].includes(real?.status)) {
+        if (['canceled', 'expired', 'failed', 'refunded'].includes(real?.status)) {
             descartar();
             return { success: true, estado: real.status, mensaje: 'La order ya no está activa' };
         }
@@ -273,43 +318,83 @@ export class MercadoPagoManager {
         if (estado === 'processed') this._orderActual.verificadoPorServidor = true;
     }
 
-    // ─── POLLING AUTOMÁTICO ───────────────────────────────────────────────────
+    // ─── SEGUIMIENTO DEL ESTADO ───────────────────────────────────────────────
 
     /**
-     * Inicia polling para detectar cambios de estado en la order.
-     * @param {string} orderId      - ID de la order a monitorear
-     * @param {number} intervaloMs  - Intervalo entre consultas (default 4s)
+     * Sigue el estado de la order:
+     *  · En tiempo real: mpOrdenes/{orderId}, que el servidor actualiza al
+     *    recibir el Webhook de Mercado Pago (llega aunque se cierre el navegador).
+     *  · Respaldo: consulta GET /v1/orders/:id cada 15 s (cada 4 s si el tiempo
+     *    real no está disponible).
+     * El nombre se conserva por compatibilidad con app.js.
+     *
+     * @param {string} orderId
+     * @param {number} intervaloMs - Intervalo del respaldo sin tiempo real
      */
-    iniciarPolling(orderId, intervaloMs = 4000) {
+    iniciarPolling(orderId, intervaloMs = RESPALDO_SIN_TIEMPO_REAL_MS) {
         this.detenerPolling();
         const generacion = this._generacionPolling;
         let consultando  = false;
 
-        this._pollingTimer = setInterval(async () => {
+        const programar = (ms) => {
+            if (this._pollingTimer) clearInterval(this._pollingTimer);
+            this._pollingTimer = setInterval(consultar, ms);
+        };
+
+        const consultar = async () => {
             if (consultando) return; // no acumular consultas con red lenta
             consultando = true;
             try {
                 const resp = await this.obtenerEstadoOrder(orderId);
                 // Una respuesta tardía de un cobro cerrado no debe tocar el actual
                 if (!resp || generacion !== this._generacionPolling) return;
-
-                const estadoAnterior = this._orderActual?.status;
-                const estadoNuevo    = resp.status;
-
-                if (estadoNuevo) this._registrarEstadoDelServidor(orderId, estadoNuevo);
-                if (estadoNuevo && estadoNuevo !== estadoAnterior) {
-                    if (this._onEstadoCambia) this._onEstadoCambia(estadoNuevo, resp);
-                }
-
-                // Detener polling en estados terminales
-                if (['processed', 'canceled', 'expired', 'failed'].includes(estadoNuevo)
-                    && generacion === this._generacionPolling) {
-                    this.detenerPolling();
-                }
+                this._procesarEstado(orderId, resp.status, resp, generacion);
             } finally {
                 consultando = false;
             }
-        }, intervaloMs);
+        };
+
+        programar(intervaloMs);
+
+        // Tiempo real: con él, el respaldo se vuelve lento
+        this._detenerEscuchaOrder = StorageManager.escucharDocumentoRaiz('mpOrdenes', orderId,
+            (datos) => {
+                if (generacion !== this._generacionPolling || !datos?.status) return;
+                programar(Math.max(intervaloMs, RESPALDO_CON_TIEMPO_REAL_MS));
+                this._procesarEstado(orderId, datos.status, this._orderDesdeRegistro(datos), generacion);
+            },
+            () => {
+                if (generacion === this._generacionPolling) programar(intervaloMs);
+            });
+    }
+
+    /** Aplica un estado nuevo (venga del Webhook o de la consulta) */
+    _procesarEstado(orderId, estadoNuevo, order, generacion) {
+        if (!estadoNuevo || generacion !== this._generacionPolling) return;
+        const estadoAnterior = this._orderActual?.status;
+
+        this._registrarEstadoDelServidor(orderId, estadoNuevo);
+        if (estadoNuevo !== estadoAnterior && this._onEstadoCambia) {
+            this._onEstadoCambia(estadoNuevo, order);
+        }
+
+        if (ESTADOS_FINALES_MP.includes(estadoNuevo) && generacion === this._generacionPolling) {
+            this.detenerPolling();
+        }
+    }
+
+    /** mpOrdenes guarda un resumen: se le da la forma de la respuesta de la API */
+    _orderDesdeRegistro(datos) {
+        return {
+            id:     datos.id,
+            status: datos.status,
+            status_detail: datos.statusDetail || null,
+            transactions: { payments: [{
+                id: datos.paymentId || null,
+                status: datos.paymentStatus || null,
+                status_detail: datos.statusDetail || null
+            }] }
+        };
     }
 
     detenerPolling() {
@@ -317,6 +402,10 @@ export class MercadoPagoManager {
         if (this._pollingTimer) {
             clearInterval(this._pollingTimer);
             this._pollingTimer = null;
+        }
+        if (this._detenerEscuchaOrder) {
+            this._detenerEscuchaOrder();
+            this._detenerEscuchaOrder = null;
         }
     }
 
@@ -341,6 +430,7 @@ export class MercadoPagoManager {
             'canceled':        { texto: 'Pago cancelado',               icono: '❌', color: 'var(--color-peligro-ink)' },
             'expired':         { texto: 'Order expirada',               icono: '⏱️', color: 'var(--color-peligro-ink)' },
             'failed':          { texto: 'Error en el pago',             icono: '⚠️', color: 'var(--color-peligro-ink)' },
+            'refunded':        { texto: 'Pago reembolsado',             icono: '↩️', color: 'var(--color-peligro-ink)' },
             'action_required': { texto: 'Se requiere acción en terminal',icono:'👆', color: 'var(--color-advertencia-ink)' }
         };
         return estados[estado] || { texto: estado || 'Desconocido', icono: '❓', color: 'var(--ink-soft)' };
@@ -353,21 +443,28 @@ export class MercadoPagoManager {
      * El Firebase ID Token se verifica en el servidor antes de llamar a MP.
      */
     async _mp(method, path, body = null, idempotencyKey = null, extra = {}) {
+        const iKey = idempotencyKey || `SAITECK_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        return this._post(this._proxyUrl, { method, path, body, idempotencyKey: iKey, ...extra }, iKey);
+    }
+
+    /** Llama a otra Cloud Function de Mercado Pago (mpOAuthIniciar, mpOAuthDesconectar) */
+    _llamarFuncion(nombre, datos) {
+        return this._post(`${this._urlFunciones}/${nombre}`, datos);
+    }
+
+    async _post(url, datos, idempotencyKey = null) {
         const currentUser = window.auth?.currentUser;
         if (!currentUser) throw new Error('Usuario no autenticado en Firebase');
 
+        // Token fresco: los permisos del perfil (claims) cambian al verificar el NIP
         const idToken = await currentUser.getIdToken();
-        const iKey    = idempotencyKey || `SAITECK_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        const headers = {
+            'Content-Type':  'application/json',
+            'Authorization': `Bearer ${idToken}`
+        };
+        if (idempotencyKey) headers['X-Idempotency-Key'] = idempotencyKey;
 
-        const resp = await fetch(this._proxyUrl, {
-            method:  'POST',
-            headers: {
-                'Content-Type':      'application/json',
-                'Authorization':     `Bearer ${idToken}`,
-                'X-Idempotency-Key': iKey
-            },
-            body: JSON.stringify({ method, path, body, idempotencyKey: iKey, ...extra })
-        });
+        const resp = await fetch(url, { method: 'POST', headers, body: JSON.stringify(datos) });
 
         if (resp.status === 204) return { success: true, noContent: true };
 
@@ -377,6 +474,7 @@ export class MercadoPagoManager {
             const err  = new Error(this._parsearError(data) || `HTTP ${resp.status}`);
             err.status = resp.status;
             err.data   = data;
+            err.codigo = data?.codigo || null;
             throw err;
         }
 
@@ -389,14 +487,26 @@ export class MercadoPagoManager {
         const status = err.status;
         const msg    = err.message || '';
 
+        if (err.codigo === 'cuenta-no-conectada') {
+            return 'Tu cuenta de Mercado Pago no está conectada. Un administrador debe conectarla en Configuración → Terminales.';
+        }
+        if (err.codigo === 'sin-permiso') {
+            return 'Solo un administrador con NIP verificado puede hacer esto. Cambia al perfil de administrador e intenta de nuevo.';
+        }
+        if (err.codigo === 'sin-configurar') {
+            return 'La conexión con Mercado Pago aún no está configurada en el servidor.';
+        }
+
         if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
             return 'Sin conexión a internet o la Cloud Function no responde.';
         }
 
         const tabla = {
             400: this._parsearError(err.data) || `Solicitud inválida: ${msg}`,
-            401: 'No autorizado. Vuelve a iniciar sesión.',
-            403: 'Sin permisos para usar la API de Point. Verifica tu cuenta de Mercado Pago.',
+            401: ['No autorizado', 'Token de Firebase inválido'].includes(err.data?.error)
+                ? 'No autorizado. Vuelve a iniciar sesión.'
+                : 'Mercado Pago rechazó la autorización. Vuelve a conectar tu cuenta en Configuración → Terminales.',
+            403: this._parsearError(err.data) || 'Sin permisos para usar la API de Point. Verifica tu cuenta de Mercado Pago.',
             404: 'Recurso no encontrado. Verifica el ID de la terminal o la order.',
             409: this._codigoError(err.data) === 'already_queued_order_for_terminal'
                 ? 'La terminal ya tiene un cobro pendiente. Cancélalo en el dispositivo (o espera a que expire) e intenta de nuevo.'

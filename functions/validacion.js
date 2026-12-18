@@ -62,4 +62,10 @@ function leerUidsPermitidos(valor) {
     return uids.length > 0 ? new Set(uids) : null;
 }
 
-module.exports = { validarSolicitud, leerUidsPermitidos };
+/** ID de la order que toca un path (/v1/orders/:id[/...]), o null */
+function orderIdDePath(path) {
+    const m = /^\/v1\/orders\/([A-Z0-9]+)(\/|$)/.exec(String(path || ''));
+    return m ? m[1] : null;
+}
+
+module.exports = { validarSolicitud, leerUidsPermitidos, orderIdDePath };

@@ -41,6 +41,8 @@ export const TIPOS_OPERACION = {
     PAGO_TARJETA_CANCELADO:     { label: 'Canceló cobro con tarjeta',      icono: '💳❌', categoria: 'Ventas' },
     PAGO_TARJETA_EXPIRADO:      { label: 'Order de pago expirada',         icono: '💳⏱️', categoria: 'Ventas' },
     PAGO_TARJETA_FALLIDO:       { label: 'Pago con tarjeta fallido',       icono: '💳⚠️', categoria: 'Ventas' },
+    PAGO_TARJETA_ACCION:        { label: 'Terminal pidió una acción',      icono: '💳👆', categoria: 'Ventas' },
+    PAGO_TARJETA_REEMBOLSADO:   { label: 'Pago con tarjeta reembolsado',   icono: '💳↩️', categoria: 'Ventas' },
 
     // ── Proveedores ──
     PROVEEDOR_CREAR:            { label: 'Creó proveedor',                 icono: '🚚➕', categoria: 'Proveedores' },
@@ -88,6 +90,9 @@ export const TIPOS_OPERACION = {
     TERMINAL_EDITAR:            { label: 'Editó terminal MP',              icono: '🖥️✏️', categoria: 'Terminales' },
     TERMINAL_ELIMINAR:          { label: 'Eliminó terminal MP',            icono: '🖥️🗑️', categoria: 'Terminales' },
     TERMINAL_PDV_ACTIVADO:      { label: 'Activó modo PDV en terminal',    icono: '🖥️✅', categoria: 'Terminales' },
+    MP_CUENTA_CONECTADA:        { label: 'Conectó cuenta de Mercado Pago',  icono: '🔗✅', categoria: 'Terminales' },
+    MP_CUENTA_DESCONECTADA:     { label: 'Desconectó cuenta de Mercado Pago', icono: '🔗❌', categoria: 'Terminales' },
+    MP_CUENTA_REVOCADA:         { label: 'Mercado Pago revocó la conexión', icono: '🔗⚠️', categoria: 'Terminales' },
 
     // ── Usuarios / Perfiles ──
     USUARIO_CREAR:              { label: 'Creó usuario',                   icono: '👤➕', categoria: 'Usuarios' },

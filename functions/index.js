@@ -1,162 +1,172 @@
 // functions/index.js
-// Proxy seguro para la API de Mercado Pago Point (Orders API v1)
-// Proyecto: saiteck-pos-db907
+// Cloud Functions de SaiTeck (proyecto: saiteck-pos-db907)
 // Despliega con: firebase deploy --only functions
+//
+// Mercado Pago Point (Orders API v1), multiusuario: cada negocio conecta SU
+// cuenta de Mercado Pago con OAuth y cobra con su propio token.
+//
+//   mpPoint              Proxy de la API de Point con el token del usuario
+//   mpOAuthIniciar       Devuelve la URL para conectar la cuenta (solo administrador)
+//   mpOAuthCallback      Redirect URL de OAuth: canjea el code y guarda los tokens
+//   mpOAuthDesconectar   Borra los tokens del usuario (solo administrador)
+//   mpWebhook            Recibe notificaciones (order, mp-connect) y valida la firma
+//   procesarNotificacionMP  Procesa cada notificación guardada (disparador de Firestore)
+//   mpRenovarTokens      Renueva cada día los tokens que vencen en menos de 30 días
+//
+// Secretos (Secret Manager):
+//   firebase functions:secrets:set MP_CLIENT_ID
+//   firebase functions:secrets:set MP_CLIENT_SECRET
+//   firebase functions:secrets:set MP_TOKEN_KEY        (32 bytes en base64, ver cifrado.js)
+//   firebase functions:secrets:set MP_WEBHOOK_SECRET   (clave de Webhooks del panel de MP)
+//   firebase functions:secrets:set MERCADOPAGO_ACCESS_TOKEN   (solo transición, ver abajo)
+// Parámetros opcionales (functions/.env): MP_APP_URL, MP_REDIRECT_URI,
+//   MP_OAUTH_TEST_TOKEN=true (con credenciales de prueba), MP_UIDS_PERMITIDOS,
+//   MP_WEBHOOK_TOLERANCIA_MS
 
 const { onRequest } = require('firebase-functions/v2/https');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const admin = require('firebase-admin');
-const https = require('https');
-const { validarSolicitud, leerUidsPermitidos } = require('./validacion');
+const { validarSolicitud, leerUidsPermitidos, orderIdDePath } = require('./validacion');
+const { mpRequest } = require('./httpMP');
+const { validarFirma } = require('./firma');
+const { validarRetorno } = require('./oauth');
+const cuentas = require('./cuentasMP');
+const ordenes = require('./ordenesMP');
 const nip = require('./nip');
-
-// Tiempo máximo de espera a la API de Mercado Pago
-const TIEMPO_ESPERA_MP_MS = 20000;
 
 admin.initializeApp();
 
-// Región donde se desplegará la función
+// Región donde se desplegarán las funciones
 setGlobalOptions({ region: 'us-central1' });
 
+const SECRETOS_OAUTH = ['MP_CLIENT_ID', 'MP_CLIENT_SECRET', 'MP_TOKEN_KEY'];
+
 // ─────────────────────────────────────────────────────────────────────────
-// Access Token de Mercado Pago
-// Se obtiene EXCLUSIVAMENTE desde Secret Manager, nunca hardcodeado.
-// Configúralo con:
-//   firebase functions:secrets:set MERCADOPAGO_ACCESS_TOKEN
+// Token global (TRANSICIÓN). Antes todo SaiTeck cobraba con un solo token.
+// Ahora solo lo usan las cuentas listadas en MP_UIDS_PERMITIDOS que aún no
+// conectan su propia cuenta. Sin MP_UIDS_PERMITIDOS, nadie lo usa.
 // ─────────────────────────────────────────────────────────────────────────
-const MP_TOKEN = () => {
-    const token = process.env.MERCADOPAGO_ACCESS_TOKEN;
-    if (!token) {
-        throw new Error(
-            'MERCADOPAGO_ACCESS_TOKEN no está configurado. Ejecuta: firebase functions:secrets:set MERCADOPAGO_ACCESS_TOKEN'
-        );
+function tokenLegado() {
+    return process.env.MERCADOPAGO_ACCESS_TOKEN || null;
+}
+function puedeUsarTokenLegado(uid) {
+    const permitidos = leerUidsPermitidos(process.env.MP_UIDS_PERMITIDOS);
+    return Boolean(permitidos && permitidos.has(uid) && tokenLegado());
+}
+
+// ─── Helpers HTTP ─────────────────────────────────────────────────────────
+
+/** Verifica el Firebase ID Token del header Authorization. Responde 401 si falla. */
+async function usuarioAutenticado(req, res) {
+    const authHeader = req.headers.authorization || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    if (!idToken) { res.status(401).json({ error: 'No autorizado' }); return null; }
+    try {
+        return await admin.auth().verifyIdToken(idToken);
+    } catch (_) {
+        res.status(401).json({ error: 'Token de Firebase inválido' });
+        return null;
     }
-    return token;
-};
+}
 
-// ─── Helper: llamada HTTPS a MP ───────────────────────────────────────────────
-function mpRequest(method, path, body, idempotencyKey, cancelarEnTerminal = false) {
-    return new Promise((resolve, reject) => {
-        const bodyStr = body ? JSON.stringify(body) : null;
-
-        const options = {
-            hostname: 'api.mercadopago.com',
-            port:     443,
-            path,
-            method,
-            headers: {
-                'Authorization':     `Bearer ${MP_TOKEN()}`,
-                'Content-Type':      'application/json',
-                'X-Idempotency-Key': idempotencyKey || `CF_${Date.now()}`
-            }
-        };
-
-        if (cancelarEnTerminal) {
-            options.headers['x-allow-cancelable-status'] = 'at_terminal';
-        }
-
-        if (bodyStr) {
-            options.headers['Content-Length'] = Buffer.byteLength(bodyStr);
-        }
-
-        const req = https.request(options, (res) => {
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                try {
-                    resolve({ status: res.statusCode, body: data ? JSON.parse(data) : {} });
-                } catch (_) {
-                    resolve({ status: res.statusCode, body: data });
-                }
-            });
-        });
-
-        req.setTimeout(TIEMPO_ESPERA_MP_MS, () => {
-            const error = new Error('Mercado Pago no respondió a tiempo');
-            error.esTiempoAgotado = true;
-            req.destroy(error);
-        });
-        req.on('error', reject);
-        if (bodyStr) req.write(bodyStr);
-        req.end();
-    });
+function soloPost(req, res) {
+    if (req.method === 'OPTIONS') { res.status(204).send(''); return false; }
+    if (req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return false; }
+    return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // FUNCIÓN: mpPoint
-// Proxy para la API de Mercado Pago Point (Orders API).
-// El frontend envía: { method, path, body, idempotencyKey }
-// La función verifica el Firebase ID Token antes de llamar a MP.
+// Proxy para la API de Mercado Pago Point con el token DEL USUARIO que llama.
+// El frontend envía: { method, path, body, idempotencyKey, permitirEnTerminal }
 //
-// Paths permitidos:
-//   GET  /terminals/v1/list                    → Listar terminals
-//   PATCH /terminals/v1/setup                  → Activar modo PDV
-//   POST /v1/orders                            → Crear order de pago
-//   GET  /v1/orders/:id                        → Obtener estado de order
-//   POST /v1/orders/:id/cancel                 → Cancelar order (created o at_terminal)
-//   POST /v1/orders/:id/events                 → Simular evento (modo prueba)
+// Paths permitidos (validacion.js):
+//   GET  /terminals/v1/list          PATCH /terminals/v1/setup
+//   POST /v1/orders                  GET   /v1/orders/:id
+//   POST /v1/orders/:id/cancel       POST  /v1/orders/:id/events (simulación, solo prueba)
+//
+// Cada order creada queda en mpOrdenes/{id} con su dueño: nadie consulta ni
+// cancela una order de otro usuario.
 // ═══════════════════════════════════════════════════════════════════════════════
 exports.mpPoint = onRequest(
     {
         cors: true,
         region: 'us-central1',
-        secrets: ['MERCADOPAGO_ACCESS_TOKEN']
+        secrets: ['MERCADOPAGO_ACCESS_TOKEN', ...SECRETOS_OAUTH]
     },
     async (req, res) => {
+        if (!soloPost(req, res)) return;
+        const usuario = await usuarioAutenticado(req, res);
+        if (!usuario) return;
+        const uid = usuario.uid;
 
-        // Preflight
-        if (req.method === 'OPTIONS') {
-            res.status(204).send('');
-            return;
-        }
-
-        if (req.method !== 'POST') {
-            res.status(405).json({ error: 'Method not allowed' });
-            return;
-        }
-
-        // Verificar Firebase ID Token
-        const authHeader = req.headers.authorization || '';
-        const idToken    = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-
-        if (!idToken) {
-            res.status(401).json({ error: 'No autorizado' });
-            return;
-        }
-
-        let usuario;
-        try {
-            usuario = await admin.auth().verifyIdToken(idToken);
-        } catch (_) {
-            res.status(401).json({ error: 'Token de Firebase inválido' });
-            return;
-        }
-
-        // El token de Mercado Pago es UNO para todo el proyecto: si se define
-        // MP_UIDS_PERMITIDOS, solo esas cuentas pueden usarlo.
-        const permitidos = leerUidsPermitidos(process.env.MP_UIDS_PERMITIDOS);
-        if (!permitidos) {
-            console.warn('[mpPoint] MP_UIDS_PERMITIDOS no está configurado: cualquier cuenta autenticada del proyecto puede usar el token de Mercado Pago.');
-        } else if (!permitidos.has(usuario.uid)) {
-            res.status(403).json({ error: 'Esta cuenta no está autorizada para cobrar con terminal' });
-            return;
-        }
-
-        // Parámetros de la llamada a MP
         const solicitud = validarSolicitud(req.body);
         if (!solicitud.ok) {
             res.status(400).json({ error: solicitud.error });
             return;
         }
+        const { method, path, body, idempotencyKey, cancelarEnTerminal } = solicitud;
 
         try {
-            const { method, path, body, idempotencyKey, cancelarEnTerminal } = solicitud;
-            const result = await mpRequest(method, path, body, idempotencyKey, cancelarEnTerminal);
+            // Token: primero la cuenta conectada por OAuth; si no, el global de transición
+            let conexion = null;
+            try {
+                conexion = await cuentas.tokenDeUsuario(uid);
+            } catch (err) {
+                console.error('[mpPoint] No se pudo leer la conexión de', uid, err.message);
+            }
+            const legado = !conexion && puedeUsarTokenLegado(uid);
+            if (!conexion && !legado) {
+                res.status(409).json({
+                    codigo: 'cuenta-no-conectada',
+                    error: 'Conecta tu cuenta de Mercado Pago en Configuración → Terminales para cobrar con terminal.'
+                });
+                return;
+            }
+            let token = conexion ? conexion.token : tokenLegado();
+
+            // Una order registrada solo la consulta o cancela su dueño
+            const orderId = orderIdDePath(path);
+            if (orderId) {
+                const dueno = await ordenes.duenoDeOrden(orderId);
+                if (dueno && dueno !== uid) {
+                    res.status(403).json({ error: 'Esta order no pertenece a tu cuenta' });
+                    return;
+                }
+            }
+
+            const llamar = () => mpRequest({ method, path, body, token, idempotencyKey, cancelarEnTerminal });
+            let result = await llamar();
+
+            // Token rechazado: se renueva una vez y se reintenta
+            if (result.status === 401 && conexion) {
+                const renovado = await cuentas.tokenDeUsuario(uid, { forzarRenovacion: true });
+                if (renovado && renovado.token !== token) {
+                    token = renovado.token;
+                    result = await llamar();
+                }
+                if (result.status === 401) await cuentas.marcarEstado(uid, 'vencida', 'token-rechazado');
+            }
 
             // Sin esto, un rechazo de Mercado Pago no deja rastro en los logs
             if (result.status >= 400) {
                 console.warn('[mpPoint] Mercado Pago respondió con error:',
                     method, path, result.status, JSON.stringify(result.body).slice(0, 1000));
+            }
+
+            // Registro de la order (dueño) y su último estado conocido
+            if (result.status < 400 && result.body?.id) {
+                try {
+                    if (method === 'POST' && path === '/v1/orders') {
+                        await ordenes.registrarOrden(uid, result.body, { legado });
+                    } else if (orderId) {
+                        await ordenes.actualizarOrden(orderId, result.body);
+                    }
+                } catch (err) {
+                    console.error('[mpPoint] No se pudo registrar la order:', err.message);
+                }
             }
 
             // 204 sin body
@@ -175,6 +185,184 @@ exports.mpPoint = onRequest(
                     : 'Error interno al comunicarse con Mercado Pago'
             });
         }
+    }
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// OAUTH: conectar y desconectar la cuenta de Mercado Pago del negocio
+// Solo un administrador con NIP verificado (claims vigentes) puede hacerlo.
+// ═══════════════════════════════════════════════════════════════════════════════
+exports.mpOAuthIniciar = onRequest(
+    { cors: true, region: 'us-central1', secrets: SECRETOS_OAUTH },
+    async (req, res) => {
+        if (!soloPost(req, res)) return;
+        const usuario = await usuarioAutenticado(req, res);
+        if (!usuario) return;
+
+        if (!nip.adminVigente(usuario, Date.now())) {
+            res.status(403).json({ codigo: 'sin-permiso', error: 'Solo un administrador verificado con NIP puede conectar Mercado Pago' });
+            return;
+        }
+        const faltan = cuentas.faltaConfiguracion();
+        if (faltan.length) {
+            console.error('[mpOAuthIniciar] Falta configurar:', faltan.join(', '));
+            res.status(503).json({ codigo: 'sin-configurar', error: 'La conexión con Mercado Pago aún no está configurada en el servidor' });
+            return;
+        }
+        try {
+            const url = await cuentas.iniciarConexion(usuario.uid);
+            res.status(200).json({ url });
+        } catch (err) {
+            console.error('[mpOAuthIniciar] Error:', err);
+            res.status(500).json({ error: 'No se pudo iniciar la conexión con Mercado Pago' });
+        }
+    }
+);
+
+/**
+ * Redirect URL registrada en la aplicación de Mercado Pago. firebase.json la
+ * publica como https://saiteck-pos-db907.web.app/mp/oauth/callback
+ */
+exports.mpOAuthCallback = onRequest(
+    { region: 'us-central1', secrets: SECRETOS_OAUTH },
+    async (req, res) => {
+        const { appUrl } = cuentas.config();
+        const volver = (params) => {
+            res.set('Cache-Control', 'no-store');
+            res.redirect(302, `${appUrl}/?${new URLSearchParams(params).toString()}`);
+        };
+
+        if (req.method !== 'GET') { res.status(405).send('Method not allowed'); return; }
+
+        const retorno = validarRetorno(req.query);
+        if (!retorno.ok) { volver({ mp: 'error', motivo: retorno.motivo }); return; }
+
+        try {
+            const resultado = await cuentas.completarConexion(retorno.code, retorno.state);
+            if (!resultado.ok) { volver({ mp: 'error', motivo: resultado.motivo }); return; }
+            volver({ mp: 'conectada' });
+        } catch (err) {
+            console.error('[mpOAuthCallback] Error:', err);
+            volver({ mp: 'error', motivo: 'interno' });
+        }
+    }
+);
+
+exports.mpOAuthDesconectar = onRequest(
+    { cors: true, region: 'us-central1' },
+    async (req, res) => {
+        if (!soloPost(req, res)) return;
+        const usuario = await usuarioAutenticado(req, res);
+        if (!usuario) return;
+
+        if (!nip.adminVigente(usuario, Date.now())) {
+            res.status(403).json({ codigo: 'sin-permiso', error: 'Solo un administrador verificado con NIP puede desconectar Mercado Pago' });
+            return;
+        }
+        try {
+            await cuentas.desconectar(usuario.uid, 'usuario');
+            res.status(200).json({ ok: true });
+        } catch (err) {
+            console.error('[mpOAuthDesconectar] Error:', err);
+            res.status(500).json({ error: 'No se pudo desconectar la cuenta' });
+        }
+    }
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// WEBHOOKS
+// URL a configurar en Tus integraciones → Webhooks → Modo productivo:
+//   https://us-central1-saiteck-pos-db907.cloudfunctions.net/mpWebhook
+// Eventos: "Order (Mercado Pago)" y "Vinculación de aplicaciones" (mp-connect).
+//
+// Se valida la firma, se guarda el aviso y se responde 200 de inmediato
+// (MP espera respuesta en menos de 22 s). El procesamiento ocurre en
+// procesarNotificacionMP, que Firestore reintenta si falla.
+// ═══════════════════════════════════════════════════════════════════════════════
+exports.mpWebhook = onRequest(
+    { region: 'us-central1', secrets: ['MP_WEBHOOK_SECRET'] },
+    async (req, res) => {
+        if (req.method !== 'POST') { res.status(405).send(''); return; }
+
+        const dataIdQuery = req.query['data.id'] ?? req.query?.data?.id ?? req.body?.data?.id ?? '';
+        const firma = validarFirma({
+            xSignature:   req.get('x-signature'),
+            xRequestId:   req.get('x-request-id'),
+            dataId:       String(dataIdQuery),
+            secreto:      process.env.MP_WEBHOOK_SECRET,
+            toleranciaMs: Number(process.env.MP_WEBHOOK_TOLERANCIA_MS) || 0
+        });
+        if (!firma.ok) {
+            console.warn('[mpWebhook] Firma rechazada:', firma.motivo);
+            res.status(401).send('');
+            return;
+        }
+
+        const n = ordenes.leerNotificacion(req.body, req.query);
+        if (!n.ok) {
+            // Firmada pero sin datos útiles: se confirma para que MP no la reenvíe
+            console.warn('[mpWebhook] Notificación ignorada:', n.motivo);
+            res.status(200).send('');
+            return;
+        }
+
+        try {
+            const id = ordenes.idDeNotificacion(n, req.get('x-request-id'));
+            await admin.firestore().collection('mpNotificaciones').doc(id).create({
+                ...n,
+                recibidaEn: admin.firestore.FieldValue.serverTimestamp(),
+                procesada: false
+            });
+        } catch (err) {
+            // ALREADY_EXISTS (6): reintento de un aviso ya guardado
+            if (err.code !== 6) {
+                console.error('[mpWebhook] No se pudo guardar:', err);
+                res.status(500).send('');
+                return;
+            }
+        }
+        res.status(200).send('');
+    }
+);
+
+exports.procesarNotificacionMP = onDocumentCreated(
+    {
+        document: 'mpNotificaciones/{id}',
+        region: 'us-central1',
+        retry: true,
+        secrets: ['MERCADOPAGO_ACCESS_TOKEN', ...SECRETOS_OAUTH]
+    },
+    async (event) => {
+        const snap = event.data;
+        if (!snap) return;
+        const n = snap.data();
+
+        // Un aviso viejo que sigue fallando deja de reintentarse tras 24 h
+        const recibida = snap.createTime?.toMillis?.() || Date.now();
+        if (Date.now() - recibida > 24 * 60 * 60 * 1000) {
+            await snap.ref.update({ procesada: true, resultado: 'descartada por antigüedad' });
+            return;
+        }
+
+        const resultado = await ordenes.procesarNotificacion(n, tokenLegado);
+        await snap.ref.update({
+            procesada: true,
+            resultado,
+            procesadaEn: admin.firestore.FieldValue.serverTimestamp()
+        });
+    }
+);
+
+exports.mpRenovarTokens = onSchedule(
+    {
+        schedule: 'every day 03:30',
+        timeZone: 'America/Mexico_City',
+        region: 'us-central1',
+        secrets: SECRETOS_OAUTH
+    },
+    async () => {
+        const r = await cuentas.renovarProximasAVencer();
+        console.log(`[mpRenovarTokens] Revisadas ${r.revisadas}, renovadas ${r.renovadas}`);
     }
 );
 
