@@ -1,5 +1,6 @@
 // terminales.js - Módulo para gestión de terminales Mercado Pago Point
-// Ahora soporta sincronización con la API de MP para obtener el terminal ID real.
+// Las terminales se consultan con la cuenta de Mercado Pago que el negocio
+// conectó por OAuth (mpConexion.js); sin cuenta conectada no se puede cobrar.
 
 import { StorageManager } from './storage.js';
 import { sinDuplicar } from './util.js';
@@ -167,6 +168,10 @@ export class TerminalesManager {
         try {
             lista = await mpManager.obtenerTerminalesMP();
         } catch (err) {
+            // Sin cuenta conectada la order tampoco se podría crear: se avisa ya
+            if (err.codigo === 'cuenta-no-conectada') {
+                return { ok: false, mensaje: mpManager._mensajeAmigable(err) };
+            }
             console.warn('[Terminales] No se pudo comprobar la terminal:', err);
             return { ok: true };
         }

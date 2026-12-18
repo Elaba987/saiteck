@@ -1,9 +1,10 @@
 {
   "name": "saiteck-functions",
-  "description": "Firebase Cloud Functions — proxy Mercado Pago Point",
+  "description": "Firebase Cloud Functions — Mercado Pago Point (OAuth, webhooks) y NIP",
   "scripts": {
     "serve": "firebase emulators:start --only functions",
-    "deploy": "firebase deploy --only functions"
+    "deploy": "firebase deploy --only functions",
+    "test": "node --test"
   },
   "engines": {
     "node": "22"

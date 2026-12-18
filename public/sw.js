@@ -12,7 +12,7 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saiteck-v7';
+const VERSION = 'saiteck-v8';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
 const ESPERA_RED_MS = 3000;
@@ -38,6 +38,7 @@ const ARCHIVOS_APP = [
     'js/modules/escaner.js',
     'js/modules/fechasUtil.js',
     'js/modules/mercadopago.js',
+    'js/modules/mpConexion.js',
     'js/modules/pedidos.js',
     'js/modules/caja.js',
     'js/modules/cierre.js',
@@ -134,6 +135,9 @@ self.addEventListener('fetch', (evento) => {
     if (solicitud.method !== 'GET') return;
 
     const url = new URL(solicitud.url);
+
+    // El regreso de OAuth lo atiende una Cloud Function: nunca desde la copia guardada
+    if (url.origin === self.location.origin && url.pathname.startsWith('/mp/')) return;
 
     if (url.origin === self.location.origin) {
         evento.respondWith(redPrimero(solicitud, solicitud.mode === 'navigate'));

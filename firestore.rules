@@ -4,6 +4,20 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // Cada cuenta solo accede a SU PROPIO árbol de datos: users/{uid}/...
+    // ── Mercado Pago (servidor) ──
+    // Tokens cifrados, cuentas conectadas, intentos de OAuth y Webhooks: solo
+    // las Cloud Functions (Admin SDK) los leen y escriben.
+    match /mpConexiones/{id}     { allow read, write: if false; }
+    match /mpCuentas/{id}        { allow read, write: if false; }
+    match /mpOAuthEstados/{id}   { allow read, write: if false; }
+    match /mpNotificaciones/{id} { allow read, write: if false; }
+
+    // Órdenes de Point: el dueño sigue su estado en tiempo real; escribe el servidor
+    match /mpOrdenes/{orderId} {
+      allow get: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow list, write: if false;
+    }
+
     match /users/{uid} {
 
       function esDueno() {
@@ -119,6 +133,12 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // ── Conexión con Mercado Pago: la escribe solo el servidor (OAuth) ──
+      match /mercadoPago/{documento} {
+        allow read: if esDueno();
+        allow write: if false;
+      }
+
       // ── Resto de colecciones (configuración, terminales, devolucionesVenta…) ──
       // Las reglas se SUMAN (basta que una permita), por eso este comodín
       // excluye expresamente las colecciones que tienen reglas propias.
@@ -127,7 +147,7 @@ service cloud.firestore {
           && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos',
                              'productos', 'proveedores', 'perfiles', 'seguridad',
                              'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
-                             'totalesDiarios']);
+                             'totalesDiarios', 'mercadoPago']);
       }
     }
   }

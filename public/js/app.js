@@ -12,7 +12,8 @@ import { EscanerManager }      from './modules/escaner.js';
 import { AuditoriaManager }    from './modules/auditoria.js';
 import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
-import { MercadoPagoManager }  from './modules/mercadopago.js';
+import { MercadoPagoManager, ESTADOS_FINALES_MP } from './modules/mercadopago.js';
+import { ConexionMPManager }   from './modules/mpConexion.js';
 import { PedidosManager }      from './modules/pedidos.js';
 import { GastosManager }       from './modules/gastos.js';
 import { ClientesManager }     from './modules/clientes.js';
@@ -59,7 +60,12 @@ class TiendaApp {
         this.auditoriaManager     = new AuditoriaManager();
         this.terminalesManager    = new TerminalesManager();
         this.mercadoPagoManager   = new MercadoPagoManager();
+        this.conexionMPManager    = new ConexionMPManager(this.mercadoPagoManager);
         this.adminPanelManager    = null;
+
+        // Regreso desde la autorización de Mercado Pago (?mp=...): se lee una
+        // sola vez al abrir la app y se muestra cuando haya datos cargados
+        this._retornoOAuthMP = ConexionMPManager.leerRetornoOAuth();
 
         this.productoSeleccionado = null;
         this.datosInicializados   = false;
@@ -448,6 +454,7 @@ class TiendaApp {
         this.proveedoresManager.detenerEscucha();
         this.proveedoresManager.detenerEscuchaVisitas();
         this.terminalesManager.detenerEscucha();
+        this.conexionMPManager.detenerEscucha();
         this.pedidosManager.detenerEscucha();
         this.gastosManager.detenerEscucha();
         this.clientesManager.detenerEscucha();
@@ -468,6 +475,7 @@ class TiendaApp {
             this.ventasManager.setAuditoriaManager(this.auditoriaManager);
             this.proveedoresManager.setAuditoriaManager(this.auditoriaManager);
             this.terminalesManager.setAuditoriaManager(this.auditoriaManager);
+            this.conexionMPManager.setAuditoriaManager(this.auditoriaManager);
             this.pedidosManager.setAuditoriaManager(this.auditoriaManager);
             this.reportesManager.setAuditoriaManager(this.auditoriaManager);
             this.pedidosManager.setProductosManager(this.productosManager);
@@ -571,6 +579,7 @@ class TiendaApp {
             this.gastosManager.iniciarEscucha(alCambiarDinero);
             this.clientesManager.iniciarEscucha(alCambiarDinero);
             this.cajaManager.iniciarEscucha(alCambiarDinero);
+            this.conexionMPManager.iniciarEscucha((actual, anterior) => this._alCambiarConexionMP(actual, anterior));
 
             this.actualizarDashboard();
             this.actualizarVistaProductos();
@@ -594,6 +603,7 @@ class TiendaApp {
             // Cada perfil entra en la primera sección que SÍ puede usar
             this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
             this._mostrarNIPGenerado();
+            this._mostrarRetornoOAuthMP();
             this._tareasEnSegundoPlano();
         } catch (error) {
             // No se opera con datos a medias: se vuelve a la pantalla de perfiles
@@ -2288,8 +2298,17 @@ class TiendaApp {
     /** Deja en auditoría (una sola vez) un cobro que terminó sin pago */
     _auditarCierreTarjeta(estado, extra = {}) {
         const cobro = this._cobro;
+        // Estados intermedios: se registran una vez, sin cerrar el cobro
+        if (estado === 'action_required' && cobro && !cobro.accionAuditada) {
+            cobro.accionAuditada = true;
+            this.auditoriaManager.registrar('PAGO_TARJETA_ACCION', {
+                terminal: cobro.terminal.nombre || '-',
+                orderId:  cobro.orderId
+            });
+            return;
+        }
         const tipo = { canceled: 'PAGO_TARJETA_CANCELADO', expired: 'PAGO_TARJETA_EXPIRADO',
-                       failed: 'PAGO_TARJETA_FALLIDO' }[estado];
+                       failed: 'PAGO_TARJETA_FALLIDO', refunded: 'PAGO_TARJETA_REEMBOLSADO' }[estado];
         if (!cobro || !tipo || cobro.cierreAuditado) return;
         cobro.cierreAuditado = true;
         this.auditoriaManager.registrar(tipo, {
@@ -2312,7 +2331,7 @@ class TiendaApp {
 
         if (iconoEl) {
             iconoEl.textContent = info.icono;
-            if (['processed', 'canceled', 'expired', 'failed'].includes(estado)) {
+            if (ESTADOS_FINALES_MP.includes(estado)) {
                 iconoEl.classList.add('static');
             } else {
                 iconoEl.classList.remove('static');
@@ -2327,7 +2346,8 @@ class TiendaApp {
             'canceled':        'El pago fue cancelado. Puedes intentar de nuevo o cobrar en efectivo.',
             'expired':         'La order expiró sin ser procesada (15 min). Intenta de nuevo.',
             'failed':          'El pago fue rechazado. Intenta de nuevo o cobra en efectivo.',
-            'action_required': 'La terminal requiere una acción del cliente o del cajero.'
+            'refunded':        'El pago fue reembolsado al cliente. La venta no se registró como cobrada.',
+            'action_required': 'La terminal requiere una acción del cliente o del cajero. Revisa la pantalla de la terminal.'
         };
         if (subEl) {
             subEl.textContent = (subs[estado] || '') +
@@ -2354,13 +2374,13 @@ class TiendaApp {
             if (estado === 'processed') {
                 btnCancel.disabled    = true;
                 btnCancel.textContent = '✅ Pago exitoso';
-            } else if (['canceled', 'expired', 'failed'].includes(estado)) {
+            } else if (['canceled', 'expired', 'failed', 'refunded'].includes(estado)) {
                 btnCancel.disabled    = false;
                 btnCancel.textContent = 'Cerrar';
             }
         }
 
-        if (['processed', 'canceled', 'expired', 'failed'].includes(estado)) {
+        if (ESTADOS_FINALES_MP.includes(estado)) {
             if (barEl) barEl.style.display = 'none';
         }
     }
@@ -2403,7 +2423,7 @@ class TiendaApp {
         }
 
         const order = this.mercadoPagoManager.obtenerOrderActual();
-        const yaInactiva = ['canceled', 'expired', 'failed'].includes(order?.status);
+        const yaInactiva = ['canceled', 'expired', 'failed', 'refunded'].includes(order?.status);
 
         if (!yaInactiva) {
             cobro.cancelando = true;
@@ -3670,8 +3690,30 @@ class TiendaApp {
         }
 
         const terminales = this.terminalesManager.obtenerTodas();
+        const conexion   = this.conexionMPManager.resumen();
+        const conectada  = conexion.estado === 'conectada';
+        const panelConexion = !this.conexionMPManager.estaCargada() ? '' : `
+            <div class="info-panel ${conectada ? 'is-success' : (conexion.estado === 'sin-conectar' ? 'is-primary' : 'is-warning')} mp-conexion-panel">
+                <p class="text-bold mb-sm">${conectada ? '🔗' : '⚠️'} ${esc(conexion.texto)}</p>
+                ${conectada ? `
+                    <p class="text-muted text-sm">
+                        Cuenta MP: ${esc(conexion.mpUserId || '-')}
+                        ${conexion.liveMode ? '' : ' · <strong>modo de prueba</strong>'}
+                        ${conexion.venceEn ? ` · autorización vigente hasta ${esc(new Date(conexion.venceEn).toLocaleDateString('es-MX'))} (se renueva sola)` : ''}
+                    </p>` : `
+                    <p class="text-muted text-sm">
+                        Conecta la cuenta de Mercado Pago de tu negocio para cobrar con tus terminales Point.
+                        El dinero llega directo a tu cuenta y SaiTeck nunca ve tu contraseña.
+                    </p>`}
+                <div class="btn-row mt-sm">
+                    ${conectada
+                        ? '<button id="btnDesconectarMP" class="btn btn-secondary btn-sm">Desconectar cuenta</button>'
+                        : `<button id="btnConectarMP" class="btn-mp-add">🔗 ${conexion.estado === 'sin-conectar' ? 'Conectar' : 'Volver a conectar'} Mercado Pago</button>`}
+                </div>
+            </div>`;
 
         contenedor.innerHTML = `
+            ${panelConexion}
             <div class="btn-row terminales-toolbar">
                 <button id="btnAgregarTerminal" class="btn-mp-add">
                     ➕ Agregar Terminal
@@ -3717,6 +3759,8 @@ class TiendaApp {
             `).join('')}
         `;
 
+        document.getElementById('btnConectarMP')?.addEventListener('click', (e) => this._conectarCuentaMP(e.currentTarget));
+        document.getElementById('btnDesconectarMP')?.addEventListener('click', (e) => this._desconectarCuentaMP(e.currentTarget));
         document.getElementById('btnAgregarTerminal')?.addEventListener('click', () => this.abrirModalTerminal());
         document.getElementById('btnVerTerminalesMP')?.addEventListener('click', () => this._cargarTerminalesDeMP());
 
@@ -3844,6 +3888,56 @@ class TiendaApp {
         }
 
         this.abrirModal('modalTerminal');
+    }
+
+    // ─── CUENTA DE MERCADO PAGO (OAuth) ──────────────────────────────────────
+
+    async _conectarCuentaMP(boton) {
+        if (!this._puedeGestionarTerminales()) return;
+        if (boton) { boton.disabled = true; boton.textContent = '🔗 Abriendo Mercado Pago...'; }
+        const resultado = await this.conexionMPManager.conectar();
+        // Si todo sale bien la página ya se fue a Mercado Pago
+        if (!resultado.success) {
+            if (boton) { boton.disabled = false; boton.textContent = '🔗 Conectar Mercado Pago'; }
+            this.uiManager.alerta(`❌ ${resultado.mensaje}`);
+        }
+    }
+
+    async _desconectarCuentaMP(boton) {
+        if (!this._puedeGestionarTerminales()) return;
+        if (this._cobro) {
+            this.uiManager.advertencia('Hay un cobro con tarjeta en curso. Termínalo antes de desconectar la cuenta.');
+            return;
+        }
+        const ok = await this.uiManager.confirmar(
+            'Si desconectas la cuenta de Mercado Pago, ninguna terminal podrá cobrar hasta que la vuelvas a conectar. ¿Continuar?');
+        if (!ok) return;
+        if (boton) boton.disabled = true;
+        const resultado = await this.conexionMPManager.desconectar();
+        if (boton) boton.disabled = false;
+        if (resultado.success) this.uiManager.exito('Cuenta de Mercado Pago desconectada');
+        else this.uiManager.alerta(`❌ ${resultado.mensaje}`);
+    }
+
+    /** El servidor cambió el estado de la conexión (OAuth, mp-connect, renovación) */
+    _alCambiarConexionMP(actual, anterior) {
+        this._actualizarVistaTerminales();
+        if (anterior?.estado === 'conectada' && actual.estado !== 'conectada' && actual.motivo !== 'usuario') {
+            this.uiManager.advertencia(actual.texto, { titulo: 'Mercado Pago', duracion: 12000 });
+        }
+    }
+
+    _mostrarRetornoOAuthMP() {
+        const retorno = this._retornoOAuthMP;
+        if (!retorno) return;
+        this._retornoOAuthMP = null;
+        if (retorno.exito) {
+            this.auditoriaManager.registrar('MP_CUENTA_CONECTADA', {});
+            this.uiManager.exito(retorno.mensaje, { titulo: 'Mercado Pago', duracion: 9000 });
+        } else {
+            this.uiManager.alerta(`❌ ${retorno.mensaje}`);
+        }
+        if (this.usuariosManager.tienePermiso('configuracion')) this._navegarA('configuracion');
     }
 
     _puedeGestionarTerminales() {

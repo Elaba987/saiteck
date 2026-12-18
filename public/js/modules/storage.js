@@ -172,6 +172,39 @@ export const StorageManager = {
     },
 
     /**
+     * Escucha UN documento de la cuenta (users/{uid}/{coleccion}/{docId}).
+     * `callback(datos|null)`: null si el documento no existe.
+     * @returns {Function} para dejar de escuchar
+     */
+    escucharDocumento(collectionName, docId, callback, alFallar = null) {
+        return this._escucharRef(this.getDocRef(collectionName, docId), callback, alFallar);
+    },
+
+    /**
+     * Escucha un documento de una colección RAÍZ que escribe el servidor
+     * (por ejemplo mpOrdenes/{orderId}); las reglas solo dejan leer los propios.
+     */
+    escucharDocumentoRaiz(collectionName, docId, callback, alFallar = null) {
+        return this._escucharRef(window.db.collection(collectionName).doc(String(docId)), callback, alFallar);
+    },
+
+    _escucharRef(ref, callback, alFallar) {
+        try {
+            return ref.onSnapshot(
+                snap => callback(snap.exists ? { ...snap.data(), id: snap.id } : null),
+                error => {
+                    console.warn(`Error al escuchar ${ref.path}:`, error);
+                    alFallar?.(error);
+                }
+            );
+        } catch (error) {
+            console.warn('Error al escuchar documento:', error);
+            alFallar?.(error);
+            return () => {};
+        }
+    },
+
+    /**
      * Igual que onSnapshot, pero además devuelve `primera`: una promesa que se
      * cumple con la primera carga (la del dispositivo si no hay red) y se
      * rechaza si esa primera carga falla. Así la app arranca con UNA lectura
