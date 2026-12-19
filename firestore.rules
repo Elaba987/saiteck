@@ -62,7 +62,20 @@ service cloud.firestore {
       match /ventas/{id} {
         allow read: if esDueno();
         allow create: if esDueno()
-          && (request.resource.data.get('tipo', 'venta') != 'devolucion' || devolucionValida());
+          && (request.resource.data.get('tipo', 'venta') != 'devolucion' ? ventaValida() : devolucionValida());
+      }
+
+      // Auditoría A-08: una venta no puede restar dinero. Sin esto, una "venta"
+      // con total o pago negativo, o con más cambio del que corresponde, bajaba
+      // el efectivo que espera el corte de caja (y esquivaba la regla A-05).
+      function ventaValida() {
+        let d = request.resource.data;
+        return d.total is number && d.total >= 0
+          && d.get('pago', 0) is number && d.get('pago', 0) >= 0
+          && d.get('cambio', 0) is number && d.get('cambio', 0) >= 0
+          && (d.get('metodoPago', '') == 'efectivo'
+                ? d.get('cambio', 0) <= d.get('pago', 0) - d.total + 0.01
+                : d.get('cambio', 0) == 0);
       }
 
       // Auditoría A-05: una devolución debe ligarse a una venta real, sumar su

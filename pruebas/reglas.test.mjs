@@ -39,7 +39,7 @@ test('ventas y auditoría: se crean, nunca se modifican ni se borran', async () 
     const uid = uidNuevo();
     const db = usarCuenta(entorno, uid, claimsDe());
     const venta = db.doc(`users/${uid}/ventas/v1`);
-    await assertSucceeds(venta.set({ total: 10, metodoPago: 'efectivo', items: [] }));
+    await assertSucceeds(venta.set({ total: 10, metodoPago: 'efectivo', pago: 10, cambio: 0, items: [] }));
     await assertFails(venta.update({ total: 1 }));
     await assertFails(venta.delete());
     const aud = db.doc(`users/${uid}/auditoria/a1`);
@@ -192,4 +192,17 @@ test('Hallazgo A-06: eliminar un cliente exige el permiso verificado (NIP)', asy
     await assertFails(emp.doc(`users/${uid}/clientes/c1`).delete());
     const admin = usarCuenta(entorno, uid, claimsDe());
     await assertSucceeds(admin.doc(`users/${uid}/clientes/c1`).delete());
+});
+
+test('Hallazgo A-08: una venta no puede restar dinero (total, pago o cambio inflado)', async () => {
+    const uid = uidNuevo();
+    const db = usarCuenta(entorno, uid, empleado());
+    const v = (id, datos) => db.doc(`users/${uid}/ventas/${id}`).set({ items: [], ...datos });
+    await assertSucceeds(v('ok1', { total: 80, metodoPago: 'efectivo', pago: 100, cambio: 20 }));
+    await assertSucceeds(v('ok2', { total: 80, metodoPago: 'tarjeta', pago: 80, cambio: 0 }));
+    await assertSucceeds(v('ok3', { total: 80, metodoPago: 'fiado', pago: 0, cambio: 0 }));
+    await assertFails(v('m1', { total: -500, metodoPago: 'efectivo', pago: -500, cambio: 0 }));
+    await assertFails(v('m2', { total: 10, metodoPago: 'efectivo', pago: 100, cambio: 900 }));
+    await assertFails(v('m3', { total: 10, metodoPago: 'tarjeta', pago: 10, cambio: 5 }));
+    await assertFails(v('m4', { total: '10', metodoPago: 'efectivo' }));
 });

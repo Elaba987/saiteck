@@ -5,7 +5,7 @@ contra el **emulador de Firestore**, sin tocar la base de producción.
 
 | Archivo | Qué prueba |
 | --- | --- |
-| `reglas.test.mjs` | Aislamiento entre cuentas, historial de solo agregar, permisos por NIP (claims), cortes de caja, contadores, devoluciones y clientes |
+| `reglas.test.mjs` | Aislamiento entre cuentas, historial de solo agregar, permisos por NIP (claims), cortes de caja, contadores, devoluciones, ventas con importes negativos y clientes |
 | `modulos.test.mjs` | Venta, reintento sin duplicar, existencias, devoluciones, corte de caja, fiado y abonos, códigos internos, venta sin conexión rechazada (A-02), cobro con tarjeta tras recargar (A-01), productos a granel antiguos (A-09) |
 | `entorno.mjs` | Prepara Node para cargar los módulos del navegador y los conecta al emulador |
 
