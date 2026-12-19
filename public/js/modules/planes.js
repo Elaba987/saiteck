@@ -1,0 +1,85 @@
+// planes.js - Planes de suscripción de SaiTeck (Básico y Pro)
+//
+// Un solo lugar para lo que incluye cada plan. El plan de la cuenta lo marca
+// el campo `accesoTotal` de users/{uid} (false = Básico, true = Pro) y solo se
+// cambia desde la consola de Firebase o con el Admin SDK.
+//
+// Las mismas listas viven en functions/planes.js (servidor). Una prueba
+// (functions/test/planes.test.js) falla si dejan de coincidir.
+
+/** Básico: Dashboard, Productos, Realizar venta, Reportes (solo tickets y reporte de ventas), Configuración */
+export const PERMISOS_BASICO = [
+    'dashboard',
+    'productos',
+    'productos_crear',
+    'productos_editar',
+    'productos_eliminar',
+    'ventas',
+    'ventas_devolver',
+    'caja',
+    'clientes',
+    'reportes',
+    'reportes_ventas',
+    'configuracion',
+    'configuracion_colores'
+];
+
+/** Pro: todo el sistema */
+export const PERMISOS_PRO = [
+    ...PERMISOS_BASICO,
+    'proveedores',
+    'proveedores_crear',
+    'proveedores_editar',
+    'proveedores_eliminar',
+    'reportes_generar',
+    'pedidos',
+    'pedidos_gestionar',
+    'pedidos_reportes'
+];
+
+export const PLANES = {
+    basico: {
+        id: 'basico',
+        nombre: 'Básico',
+        usuariosAdicionales: 1,
+        resumen: 'Dashboard, Productos, Ventas, Reportes de ventas y tickets y Configuración',
+        permisos: PERMISOS_BASICO
+    },
+    pro: {
+        id: 'pro',
+        nombre: 'Pro',
+        usuariosAdicionales: 3,
+        resumen: 'Acceso total: proveedores, pedidos, reportes avanzados y auditoría',
+        permisos: PERMISOS_PRO
+    }
+};
+
+/** Plan de la cuenta a partir de `accesoTotal` (users/{uid}) */
+export function planDeCuenta(accesoTotal) {
+    return accesoTotal === true ? PLANES.pro : PLANES.basico;
+}
+
+function milisegundos(fecha) {
+    if (!fecha) return 0;
+    if (typeof fecha.toMillis === 'function') return fecha.toMillis();
+    if (typeof fecha.seconds === 'number') return fecha.seconds * 1000;
+    const n = new Date(fecha).getTime();
+    return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Ids de los perfiles que el plan deja usar: el principal y los primeros
+ * usuarios adicionales por fecha de alta. Si una cuenta Pro baja a Básico,
+ * los perfiles más nuevos quedan pausados (no se borran) hasta que vuelva a
+ * Pro o el administrador elimine otros.
+ */
+export function perfilesHabilitados(perfiles, plan) {
+    const secundarios = perfiles
+        .filter(p => !p.esPrincipal)
+        .sort((a, b) => (milisegundos(a.createdAt) - milisegundos(b.createdAt))
+            || String(a.id).localeCompare(String(b.id)));
+    return new Set([
+        ...perfiles.filter(p => p.esPrincipal).map(p => p.id),
+        ...secundarios.slice(0, plan.usuariosAdicionales).map(p => p.id)
+    ]);
+}

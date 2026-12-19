@@ -5,52 +5,14 @@
 // por lo que no protegen frente a alguien con la sesión de la cuenta abierta y
 // conocimientos técnicos. La frontera real de seguridad son firestore.rules.
 
-// ─────────────────────────────────────────────────────────────
-// CONJUNTOS DE PERMISOS POR NIVEL
-//
-// BASICOS  → lo que puede hacer cualquier cuenta (suscripción Basic)
-//            Inventario (productos), Ventas, Dashboard, Configuración
-//
-// TOTALES  → lo que puede hacer una cuenta con suscripción Pro
-//            Todo lo anterior + Proveedores + Pedidos + Reportes
-// ─────────────────────────────────────────────────────────────
-const PERMISOS_BASICOS = [
-    'dashboard',
-    'productos',
-    'productos_crear',
-    'productos_editar',
-    'productos_eliminar',
-    'ventas',
-    'ventas_devolver',
-    'caja',
-    'clientes',
-    'configuracion',
-    'configuracion_colores'
-];
+import { PERMISOS_BASICO, PERMISOS_PRO, planDeCuenta, perfilesHabilitados } from './planes.js';
 
-const PERMISOS_TOTALES = [
-    'dashboard',
-    'productos',
-    'productos_crear',
-    'productos_editar',
-    'productos_eliminar',
-    'ventas',
-    'ventas_devolver',
-    'caja',
-    'clientes',
-    'proveedores',
-    'proveedores_crear',
-    'proveedores_editar',
-    'proveedores_eliminar',
-    'reportes',
-    'reportes_ventas',
-    'reportes_generar',
-    'pedidos',
-    'pedidos_gestionar',
-    'pedidos_reportes',
-    'configuracion',
-    'configuracion_colores'
-];
+// ─────────────────────────────────────────────────────────────
+// PLANES (ver planes.js)
+// Básico → Dashboard, Productos, Ventas, Reportes (tickets y reporte de
+//          ventas), Configuración. 1 usuario adicional.
+// Pro    → Todo el sistema. 3 usuarios adicionales.
+// ─────────────────────────────────────────────────────────────
 
 // Id fijo: dos dispositivos que entran por primera vez crean el MISMO documento
 const ID_ADMIN_PRINCIPAL = 'principal';
@@ -175,7 +137,17 @@ export class UsuariosManager {
     // TÚ lo controlas en Firestore Console: users/{uid} → accesoTotal: true/false
     // ─────────────────────────────────────────────────────────
     _permisosMaximosCuenta() {
-        return window.cuentaAccesoTotal === true ? PERMISOS_TOTALES : PERMISOS_BASICOS;
+        return this.obtenerPlan().permisos;
+    }
+
+    /** Plan de la cuenta: PLANES.basico o PLANES.pro (ver planes.js) */
+    obtenerPlan() {
+        return planDeCuenta(window.cuentaAccesoTotal);
+    }
+
+    /** ¿El plan contratado incluye este permiso? (para deshabilitarlo en pantalla) */
+    permisoIncluidoEnPlan(permiso) {
+        return this._permisosMaximosCuenta().includes(permiso);
     }
 
     // ─────────────────────────────────────────────────────────
@@ -199,7 +171,7 @@ export class UsuariosManager {
             permisosEmpleado = usuario.permisos;
         } else if (typeof usuario.accesoTotal === 'boolean') {
             // Compatibilidad con campo booleano legacy
-            permisosEmpleado = usuario.accesoTotal ? PERMISOS_TOTALES : PERMISOS_BASICOS;
+            permisosEmpleado = usuario.accesoTotal ? PERMISOS_PRO : PERMISOS_BASICO;
         }
 
         // Intersección con el techo de la cuenta
@@ -211,7 +183,7 @@ export class UsuariosManager {
     // Es una función PREMIUM: solo visible para el administrador
     // (rol 'administrador' o esPrincipal) de una cuenta con plan Pro
     // (accesoTotal === true). Un empleado nunca lo ve, sin importar
-    // sus permisos asignados, y un administrador de plan Basic tampoco.
+    // sus permisos asignados, y un administrador de plan Básico tampoco.
     // ─────────────────────────────────────────────────────────
     puedeVerAdministracion() {
         return this.esAdministrador() && this.cuentaTieneAccesoTotal();
@@ -274,9 +246,18 @@ export class UsuariosManager {
         return window.cuentaAccesoTotal === true;
     }
 
-    /** Límite de usuarios secundarios para esta cuenta (configurable en Firestore) */
+    /** Usuarios adicionales (además del principal) que incluye el plan: Básico 1, Pro 3 */
     obtenerLimiteUsuarios() {
-        return typeof window.cuentaMaxUsuarios === 'number' ? window.cuentaMaxUsuarios : 5;
+        return this.obtenerPlan().usuariosAdicionales;
+    }
+
+    /**
+     * ¿El plan deja usar este perfil? Si la cuenta baja de Pro a Básico, los
+     * usuarios más nuevos quedan pausados (no se borran). El servidor aplica la
+     * misma regla al verificar el NIP.
+     */
+    perfilHabilitado(usuarioId) {
+        return perfilesHabilitados(this.usuarios, this.obtenerPlan()).has(usuarioId);
     }
 
     /** Cuántos usuarios secundarios existen actualmente */
@@ -403,6 +384,7 @@ export class UsuariosManager {
      */
     async verificarNIPDetallado(usuarioId, nip) {
         if (!this.obtenerPorId(usuarioId)) return { ok: false, codigo: 'perfil-inexistente' };
+        if (!this.perfilHabilitado(usuarioId)) return { ok: false, codigo: 'fuera-de-plan' };
         const espera = this.segundosBloqueo(usuarioId);
         if (espera > 0) return { ok: false, codigo: 'bloqueado', segundos: espera };
         if (!/^\d{4}$/.test(String(nip))) return { ok: false, codigo: 'nip-incorrecto' };
@@ -453,6 +435,8 @@ export class UsuariosManager {
                 return 'Sin internet: la primera vez que se usa un perfil en este dispositivo hay que ingresar con conexión.';
             case 'perfil-inexistente':
                 return 'El perfil ya no existe.';
+            case 'fuera-de-plan':
+                return `Tu plan ${this.obtenerPlan().nombre} incluye ${this.obtenerLimiteUsuarios()} usuario(s) adicional(es): este perfil está pausado. Actualiza a Pro o elimina otro usuario.`;
             default:
                 return 'No se pudo verificar el NIP.';
         }

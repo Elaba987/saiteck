@@ -890,11 +890,12 @@ class TiendaApp {
             const icono    = perfil.rol === 'administrador' ? '👑' : '👤';
             const clase    = perfil.rol === 'administrador' ? 'admin' : 'employee';
             const rolTexto = perfil.rol === 'administrador' ? 'Administrador' : 'Empleado';
+            const pausado  = !this.usuariosManager.perfilHabilitado(perfil.id);
             return `
                 <div class="profile-card-item ${clase}" data-id="${esc(perfil.id)}">
                     <span class="profile-card-icon">${icono}</span>
                     <div class="profile-card-name">${esc(perfil.nombre)}</div>
-                    <div class="profile-card-role">${rolTexto}</div>
+                    <div class="profile-card-role">${rolTexto}${pausado ? ' · ⏸️ Pausado por tu plan' : ''}</div>
                 </div>
             `;
         }).join('');
@@ -3413,7 +3414,19 @@ class TiendaApp {
     }
 
     mostrarOpcionesReporte() {
-        const tipoDato       = document.getElementById('tipoDatoReporte')?.value || 'ventas';
+        // Plan Básico: solo el reporte de ventas (y sus tickets)
+        const selectTipoDato = document.getElementById('tipoDatoReporte');
+        if (selectTipoDato) {
+            const permisoPorTipo = { compras: 'pedidos_reportes', flujo: 'reportes_generar' };
+            for (const opcion of selectTipoDato.options) {
+                const permiso = permisoPorTipo[opcion.value];
+                const oculta  = Boolean(permiso) && !this.usuariosManager.tienePermiso(permiso);
+                opcion.hidden = oculta;
+                opcion.disabled = oculta;
+            }
+            if (selectTipoDato.selectedOptions[0]?.disabled) selectTipoDato.value = 'ventas';
+        }
+        const tipoDato       = selectTipoDato?.value || 'ventas';
         const tipo           = document.getElementById('tipoReporte').value;
         const opcionesFecha  = document.getElementById('opcionesFecha');
 
@@ -4085,18 +4098,19 @@ class TiendaApp {
 
         if (configPlanBadge) {
             const esPlanTotal = this.usuariosManager.cuentaTieneAccesoTotal();
-            const limite      = this.usuariosManager.obtenerLimiteUsuarios();
+            const plan        = this.usuariosManager.obtenerPlan();
+            const limite      = plan.usuariosAdicionales;
             if (esPlanTotal) {
                 configPlanBadge.innerHTML = `
-                    <span class="acceso-badge total">🟢 Plan Pro — Acceso Total</span>
+                    <span class="acceso-badge total">🟢 Plan ${plan.nombre} — Acceso Total</span>
                     <p class="plan-note">
-                        Máximo de usuarios secundarios: <strong>${limite}</strong>
+                        Usuarios adicionales incluidos: <strong>${limite}</strong>
                     </p>`;
             } else {
                 configPlanBadge.innerHTML = `
-                    <span class="acceso-badge basico">🔵 Plan Basic — Inventario, Ventas y Configuración</span>
+                    <span class="acceso-badge basico">🔵 Plan ${plan.nombre} — ${plan.resumen}</span>
                     <p class="plan-note">
-                        Máximo de usuarios secundarios: <strong>${limite}</strong>
+                        Usuarios adicionales incluidos: <strong>${limite}</strong>
                     </p>
                     <a href="https://elaba987.github.io/pagina_inventario/" target="_blank"
                        class="btn btn-primary btn-sm plan-upgrade">
@@ -4113,7 +4127,7 @@ class TiendaApp {
                 const limite   = this.usuariosManager.obtenerLimiteUsuarios();
                 const actuales = this.usuariosManager.contarUsuariosSecundarios();
                 const descEl   = seccionGestion.querySelector('.desc-limite-usuarios');
-                if (descEl) descEl.textContent = `Puedes crear hasta ${limite} usuarios (${actuales}/${limite} usados).`;
+                if (descEl) descEl.textContent = `Tu plan incluye ${limite} usuario(s) adicional(es) (${actuales}/${limite} usados).`;
                 seccionGestion.classList.remove('hidden');
                 this.cargarListaUsuarios();
             } else {
@@ -4289,19 +4303,22 @@ class TiendaApp {
         const contenedor        = document.getElementById('listadoPermisos');
         if (!contenedor) return;
         const permisosAgrupados = this.usuariosManager.obtenerPermisosAgrupados();
-        const cuentaEsTotal     = this.usuariosManager.cuentaTieneAccesoTotal();
-        const gruposBloqueados  = cuentaEsTotal ? [] : ['Proveedores', 'Pedidos', 'Reportes'];
+        const enPlan            = (p) => this.usuariosManager.permisoIncluidoEnPlan(p);
 
         let html = '';
         for (const [grupo, permisos] of Object.entries(permisosAgrupados)) {
-            const bloqueado = gruposBloqueados.includes(grupo);
+            const claves         = Object.keys(permisos);
+            const grupoBloqueado = claves.every(p => !enPlan(p));
+            const parcial        = !grupoBloqueado && claves.some(p => !enPlan(p));
             html += `
                 <div class="permission-group">
                     <div class="permission-group-title">
                         ${grupo}
-                        ${bloqueado ? '<span class="label-hint text-warning">(requiere Plan Pro)</span>' : ''}
+                        ${grupoBloqueado ? '<span class="label-hint text-warning">(requiere Plan Pro)</span>'
+                          : parcial ? '<span class="label-hint text-warning">(algunas opciones requieren Plan Pro)</span>' : ''}
                     </div>`;
             for (const [key, descripcion] of Object.entries(permisos)) {
+                const bloqueado = !enPlan(key);
                 html += `
                     <div class="permission-checkbox ${bloqueado ? 'is-disabled' : ''}">
                         <input type="checkbox" name="permisos" value="${key}" id="perm_${key}"
@@ -4390,7 +4407,6 @@ class TiendaApp {
         }
 
         const permisosMap   = this.usuariosManager.obtenerPermisos();
-        const cuentaEsTotal = this.usuariosManager.cuentaTieneAccesoTotal();
 
         contenedor.innerHTML = usuariosSecundarios.map(usuario => {
             const esAdmin   = usuario.rol === 'administrador';
@@ -4400,7 +4416,7 @@ class TiendaApp {
 
             let permisosHtml = '';
             if (esAdmin) {
-                permisosHtml = `<span class="text-success text-sm">✅ Acceso completo al plan ${cuentaEsTotal ? 'Pro' : 'Basic'}</span>`;
+                permisosHtml = `<span class="text-success text-sm">✅ Acceso completo al plan ${this.usuariosManager.obtenerPlan().nombre}</span>`;
             } else if (efectivos.length === 0) {
                 permisosHtml = '<span class="text-danger text-sm">Sin permisos asignados</span>';
             } else {
@@ -4425,6 +4441,10 @@ class TiendaApp {
                     <div class="user-card-nip">
                         ${usuario.nipConfigurado ? '🔒 NIP configurado' : '⚠️ Sin NIP: edita el usuario para asignarle uno'}
                     </div>
+                    ${this.usuariosManager.perfilHabilitado(usuario.id) ? '' : `
+                    <div class="user-card-nip text-warning">
+                        ⏸️ Pausado: tu plan incluye ${this.usuariosManager.obtenerLimiteUsuarios()} usuario(s) adicional(es). Actualiza a Pro o elimina otro usuario para reactivarlo.
+                    </div>`}
                 </div>
             `;
         }).join('');

@@ -24,17 +24,8 @@ const ACCIONES = ['verificar', 'guardar', 'eliminar'];
 const ID_PRINCIPAL = 'principal';
 const ID_PERFIL = /^[A-Za-z0-9_-]{1,64}$/;
 
-// Mismos conjuntos que public/js/modules/usuarios.js (techo del plan)
-const PERMISOS_BASICOS = [
-    'dashboard', 'productos', 'productos_crear', 'productos_editar',
-    'productos_eliminar', 'ventas', 'ventas_devolver', 'configuracion', 'configuracion_colores'
-];
-const PERMISOS_TOTALES = [
-    ...PERMISOS_BASICOS,
-    'proveedores', 'proveedores_crear', 'proveedores_editar', 'proveedores_eliminar',
-    'reportes', 'reportes_ventas', 'reportes_generar',
-    'pedidos', 'pedidos_gestionar', 'pedidos_reportes'
-];
+// Techo de permisos de cada plan (Básico / Pro): ver planes.js
+const { PERMISOS_BASICO, PERMISOS_PRO, planDeCuenta } = require('./planes');
 
 function nipValido(nip) {
     return typeof nip === 'string' && /^\d{4}$/.test(nip);
@@ -106,12 +97,12 @@ function registrarFallo(seguridad, ahora) {
 
 /** Permisos efectivos del perfil: lo asignado, acotado al plan de la cuenta */
 function permisosEfectivos(perfil, accesoTotal) {
-    const techo = accesoTotal === true ? PERMISOS_TOTALES : PERMISOS_BASICOS;
+    const techo = planDeCuenta(accesoTotal).permisos;
     if (perfil.rol === 'administrador' || perfil.esPrincipal) return techo;
     let asignados = [];
     if (Array.isArray(perfil.permisos) && perfil.permisos.length > 0) asignados = perfil.permisos;
     else if (typeof perfil.accesoTotal === 'boolean') {
-        asignados = perfil.accesoTotal ? PERMISOS_TOTALES : PERMISOS_BASICOS;
+        asignados = perfil.accesoTotal ? PERMISOS_PRO : PERMISOS_BASICO;
     }
     return asignados.filter(p => techo.includes(p));
 }
