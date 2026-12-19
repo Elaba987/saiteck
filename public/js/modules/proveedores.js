@@ -48,7 +48,7 @@ export class ProveedoresManager {
         const escucha = StorageManager.escuchar(STORAGE_KEYS.PROVEEDORES, (proveedores) => {
             this.proveedores = proveedores;
             if (callback) callback(proveedores);
-        });
+        }, { incremental: STORAGE_KEYS.PROVEEDORES, borrables: true });
         this.unsubscribe = escucha.detener;
         return escucha.primera;
     }
@@ -248,6 +248,7 @@ export class ProveedoresManager {
                             'Recíbelos o elimínalos primero.');
                     }
                     tx.delete(ref);
+                    StorageManager.marcarEliminado(tx, STORAGE_KEYS.PROVEEDORES, proveedorId);
                 });
 
                 this._auditoria?.registrar('PROVEEDOR_ELIMINAR', {
@@ -664,7 +665,8 @@ export class ProveedoresManager {
             if (callback) callback(this.visitas);
         }, {
             donde: [['fechaRealizada', '>=', inicioDeVentanaISO(new Date(), VENTANA_COMPRAS_DIAS)]],
-            orden: ['fechaRealizada', 'desc']
+            orden: ['fechaRealizada', 'desc'],
+            incremental: `visitas:${VENTANA_COMPRAS_DIAS}`   // las visitas nunca se modifican ni se borran
         });
         this.unsubscribeVisitas = escucha.detener;
         return escucha.primera;

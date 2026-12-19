@@ -126,10 +126,12 @@ export class ProductosManager {
      * inicial (ya no se lee todo dos veces): la promesa se cumple cuando llegó.
      */
     iniciarEscucha(callback) {
+        // Sincronización incremental: solo se cobran los productos que cambiaron
+        // (los borrados llegan por su marca en 'eliminados')
         const prod = StorageManager.escuchar(STORAGE_KEYS.PRODUCTOS, (productos) => {
             this.productos = productos;
             if (callback) callback(productos);
-        });
+        }, { incremental: STORAGE_KEYS.PRODUCTOS, borrables: true });
         const bajas = StorageManager.escuchar(STORAGE_KEYS.BAJAS, (lista) => {
             this.bajas = lista;
             if (callback) callback(this.productos);
@@ -839,6 +841,7 @@ export class ProductosManager {
                     const referencias = await this._prepararReferencias(tx, dependencias, actual, actual.clave);
 
                     tx.delete(ref);
+                    StorageManager.marcarEliminado(tx, STORAGE_KEYS.PRODUCTOS, productoId);
                     if (indiceSnap.exists && indiceSnap.data().productoId === productoId) tx.delete(indiceRef);
                     referencias.forEach(r => tx.update(r.ref, r.datos));
 

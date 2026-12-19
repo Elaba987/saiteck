@@ -47,7 +47,7 @@ export class ClientesManager {
         this._unsubClientes = StorageManager.onSnapshot(STORAGE_KEYS.CLIENTES, (clientes) => {
             this.clientes = clientes;
             if (callback) callback();
-        });
+        }, { incremental: STORAGE_KEYS.CLIENTES, borrables: true });
         // Los abonos solo se agregan o anulan (nunca se borran): sincronización incremental
         this._unsubAbonos = StorageManager.onSnapshot(STORAGE_KEYS.ABONOS, (abonos) => {
             this.abonos = abonos;
@@ -279,6 +279,7 @@ export class ClientesManager {
             const usuario = perfilActual();
             const lote = StorageManager.lote();
             lote.delete(StorageManager.getDocRef(STORAGE_KEYS.CLIENTES, id));
+            StorageManager.marcarEliminado(lote, STORAGE_KEYS.CLIENTES, id);
             this._auditoria?.registrarEn(lote, 'CLIENTE_ELIMINAR', {
                 nombre: cliente.nombre, ...(cliente.telefono && { telefono: cliente.telefono })
             }, usuario);
