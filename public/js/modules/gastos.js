@@ -34,7 +34,7 @@ export class GastosManager {
         this.unsubscribe = StorageManager.onSnapshot(STORAGE_KEYS.GASTOS, (gastos) => {
             this.gastos = gastos;
             if (callback) callback(gastos);
-        });
+        }, { incremental: STORAGE_KEYS.GASTOS });   // los gastos solo se agregan o anulan
     }
 
     detenerEscucha() {

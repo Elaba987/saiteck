@@ -52,7 +52,8 @@ export class AdminPanelManager {
             this._renderizarResultados();
         });
 
-        await this.auditoriaManager.cargarRegistros();
+        // La primera carga del listener basta (antes se leía otra vez con cargarRegistros)
+        await this.auditoriaManager.primeraCarga;
         this.renderizarPanel();
     }
 

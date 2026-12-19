@@ -181,12 +181,13 @@ export class VentasManager {
         }, {
             metadata: true,
             donde: [['fecha', '>=', inicioDeVentanaISO(Reloj.ahora())]],
-            orden: ['fecha', 'desc']
+            orden: ['fecha', 'desc'],
+            incremental: `ventas:ventana${VENTANA_VENTAS_DIAS}`   // solo se cobra lo nuevo (las ventas no se modifican ni se borran)
         });
         const fiado = StorageManager.escuchar(STORAGE_KEYS.VENTAS, (ventas) => {
             this.ventasFiado = ventas;
             if (callback) callback(this.ventas, this.estadoSync);
-        }, { donde: [['metodoPago', '==', 'fiado']], orden: null });
+        }, { donde: [['metodoPago', '==', 'fiado']], orden: null, incremental: 'ventas:fiado' });
 
         this.unsubscribe = () => { recientes.detener(); fiado.detener(); };
         return Promise.all([recientes.primera, fiado.primera]).then(() => this.ventas);

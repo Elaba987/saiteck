@@ -1,6 +1,7 @@
 // auditoria.js - Módulo para registro de auditoría de operaciones CRUD
 
 import { descargarArchivoTexto } from './descargas.js';
+import { StorageManager } from './storage.js';
 import { celdaCSV } from './util.js';
 
 /** Máximo que se espera la confirmación del servidor antes de seguir (queda en cola) */
@@ -243,28 +244,33 @@ export class AuditoriaManager {
         }
     }
 
+    /**
+     * Escucha los registros más recientes. La auditoría nunca se modifica ni se
+     * borra, así que se sincroniza de forma incremental: al abrir el panel solo
+     * se cobran los registros nuevos desde la última vez (antes, hasta 2,000
+     * lecturas cada vez). `this.primeraCarga` se cumple con la primera carga.
+     */
     iniciarEscucha(callback) {
         if (!window.currentUser) return () => {};
 
         try {
-            const ref = window.db
-                .collection('users')
-                .doc(window.currentUser.uid)
-                .collection('auditoria')
-                .orderBy('createdAt', 'desc')
-                .limit(LIMITE_REGISTROS);
-
-            this.unsubscribe = ref.onSnapshot(snapshot => {
-                this.registros = snapshot.docs.map(doc => ({
-                    id: doc.id,
-                    ...doc.data(),
-                    fecha: doc.data().createdAt?.toDate?.()?.toISOString() || doc.data().fecha
+            const escucha = StorageManager.escuchar('auditoria', (docs) => {
+                this.registros = docs.map(d => ({
+                    ...d,
+                    fecha: d.createdAt?.toDate?.()?.toISOString() || d.fecha
                 }));
                 if (callback) callback(this.registros);
-            }, err => {
-                console.error('[Auditoría] Error en snapshot:', err);
+            }, {
+                orden: ['createdAt', 'desc'],
+                limite: LIMITE_REGISTROS,
+                incremental: 'auditoria',
+                campoMarca: 'createdAt'
             });
-
+            this.primeraCarga = escucha.primera.catch(err => {
+                console.error('[Auditoría] Error en snapshot:', err);
+                return this.registros || [];
+            });
+            this.unsubscribe = escucha.detener;
             return this.unsubscribe;
         } catch (err) {
             console.error('[Auditoría] Error al iniciar escucha:', err);

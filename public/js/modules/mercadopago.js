@@ -31,7 +31,7 @@ export const ESTADOS_FINALES_MP = ['processed', 'canceled', 'expired', 'failed',
 
 // Consulta de respaldo: rápida si el tiempo real falla, lenta si funciona
 const RESPALDO_SIN_TIEMPO_REAL_MS = 4000;
-const RESPALDO_CON_TIEMPO_REAL_MS = 15000;
+const RESPALDO_CON_TIEMPO_REAL_MS = 30000;   // el webhook ya avisa; esto es solo respaldo (cada consulta es una invocación de Functions)
 
 export class MercadoPagoManager {
     constructor() {
@@ -342,7 +342,7 @@ export class MercadoPagoManager {
      * Sigue el estado de la order:
      *  · En tiempo real: mpOrdenes/{orderId}, que el servidor actualiza al
      *    recibir el Webhook de Mercado Pago (llega aunque se cierre el navegador).
-     *  · Respaldo: consulta GET /v1/orders/:id cada 15 s (cada 4 s si el tiempo
+     *  · Respaldo: consulta GET /v1/orders/:id cada 30 s (cada 4 s si el tiempo
      *    real no está disponible).
      * El nombre se conserva por compatibilidad con app.js.
      *
