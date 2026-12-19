@@ -12,6 +12,8 @@
 //   mpWebhook            Recibe notificaciones (order, mp-connect) y valida la firma
 //   procesarNotificacionMP  Procesa cada notificación guardada (disparador de Firestore)
 //   mpRenovarTokens      Renueva cada día los tokens que vencen en menos de 30 días
+//   nipPerfil            Verifica el NIP de un perfil y emite sus permisos
+//   paquetesProductos    Canje de claves de paquetes de productos y su administración (V 1.1)
 //
 // Secretos (Secret Manager):
 //   firebase functions:secrets:set MP_CLIENT_ID
@@ -629,6 +631,205 @@ exports.nipPerfil = onRequest(
         } catch (err) {
             console.error('[nipPerfil] Error:', err);
             res.status(500).json({ ok: false, error: 'Error interno al verificar el NIP' });
+        }
+    }
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FUNCIÓN: paquetesProductos (V 1.1)
+// Paquetes de productos que SaiTeck vende con claves de un solo uso (paquetes.js).
+//
+//   canjear          { clave }  administrador de la cuenta con sesión vigente (NIP).
+//                    Marca la clave como usada y copia la lista a
+//                    users/{uid}/paquetesCanjeados/{huella}. Repetir el canje
+//                    con la misma cuenta devuelve la misma lista (no la gasta dos veces).
+//   soyAdmin         ¿La cuenta administra los paquetes de SaiTeck?
+//   validarLista, crearPaquete, listarPaquetes, activarPaquete,
+//   generarClaves, listarClaves, anularClave
+//                    Solo cuentas en SAITECK_ADMIN_UIDS (functions/.env).
+// ═══════════════════════════════════════════════════════════════════════════════
+const paquetes = require('./paquetes');
+const { FieldValue } = require('firebase-admin/firestore');
+
+function milis(fecha) {
+    return fecha && typeof fecha.toMillis === 'function' ? fecha.toMillis() : null;
+}
+
+async function canjearClavePaquete(db, uid, clave) {
+    const marca = FieldValue.serverTimestamp;
+    const huella = paquetes.huellaClave(clave);
+    const claveRef = db.collection('clavesCanje').doc(huella);
+    const intentosRef = db.collection('canjeIntentos').doc(uid);
+    const canjeRef = db.collection('users').doc(uid).collection('paquetesCanjeados').doc(huella);
+
+    return db.runTransaction(async tx => {
+        const ahora = Date.now();
+        const [claveSnap, intentosSnap, canjeSnap] = await tx.getAll(claveRef, intentosRef, canjeRef);
+        const bloqueo = paquetes.bloqueoCanje(intentosSnap.exists ? intentosSnap.data() : null, ahora);
+        if (bloqueo.bloqueado) {
+            return { ok: false, codigo: 'bloqueado', error: `Demasiadas claves incorrectas. Intenta de nuevo en ${bloqueo.minutos} min.` };
+        }
+        const fallo = (codigo, error) => {
+            tx.set(intentosRef, paquetes.registrarFalloCanje(intentosSnap.exists ? intentosSnap.data() : null, ahora));
+            return { ok: false, codigo, error };
+        };
+        if (!claveSnap.exists) return fallo('clave-inexistente', 'La clave no existe. Revisa que esté bien escrita.');
+        const c = claveSnap.data();
+        if (c.estado === 'anulada') return fallo('clave-anulada', 'Esta clave fue cancelada. Contacta a SaiTeck.');
+        if (c.estado === 'canjeada') {
+            if (c.canjeadaPor === uid && canjeSnap.exists) return { ok: true, id: huella, repetido: true };
+            return fallo('clave-usada', 'Esta clave ya se usó.');
+        }
+
+        const paqueteSnap = await tx.get(db.collection('paquetesProductos').doc(c.paqueteId));
+        if (!paqueteSnap.exists) return { ok: false, codigo: 'paquete-inexistente', error: 'El paquete de esta clave ya no existe. Contacta a SaiTeck.' };
+        const p = paqueteSnap.data();
+
+        tx.update(claveRef, { estado: 'canjeada', canjeadaPor: uid, canjeadaEn: marca() });
+        tx.set(canjeRef, {
+            paqueteId:   c.paqueteId,
+            nombre:      p.nombre,
+            descripcion: p.descripcion || '',
+            productos:   p.productos,
+            total:       p.productos.length,
+            sufijo:      c.sufijo,
+            estado:      'pendiente',
+            canjeadoEn:  marca()
+        });
+        if (intentosSnap.exists) tx.delete(intentosRef);
+        return { ok: true, id: huella, repetido: false };
+    });
+}
+
+exports.paquetesProductos = onRequest(
+    { cors: true, region: 'us-central1' },
+    async (req, res) => {
+        if (!soloPost(req, res)) return;
+        const usuario = await usuarioAutenticado(req, res);
+        if (!usuario) return;
+        const uid = usuario.uid;
+
+        const s = paquetes.validarSolicitud(req.body);
+        if (!s.ok) { res.status(400).json(s); return; }
+
+        const db = admin.firestore();
+        const esAdminSaiTeck = paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS).has(uid);
+        const marca = FieldValue.serverTimestamp;
+
+        try {
+            if (s.accion === 'canjear') {
+                if (!nip.adminVigente(usuario, Date.now())) {
+                    res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Solo un administrador puede canjear paquetes. Verifica tu NIP.' });
+                    return;
+                }
+                const r = await canjearClavePaquete(db, uid, s.clave);
+                res.status(r.ok ? 200 : (r.codigo === 'bloqueado' ? 429 : 200)).json(r);
+                return;
+            }
+
+            if (s.accion === 'soyAdmin') { res.status(200).json({ ok: true, admin: esAdminSaiTeck }); return; }
+
+            if (!esAdminSaiTeck) {
+                res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Esta acción es solo para la administración de SaiTeck' });
+                return;
+            }
+
+            if (s.accion === 'validarLista') {
+                const r = paquetes.parsearLista(s.lista);
+                res.status(200).json({ ok: true, total: r.productos.length, muestra: r.productos.slice(0, 20), errores: r.errores.slice(0, 50), totalErrores: r.errores.length, avisos: r.avisos.slice(0, 50) });
+                return;
+            }
+
+            if (s.accion === 'crearPaquete') {
+                const r = paquetes.parsearLista(s.lista);
+                if (r.errores.length) {
+                    res.status(200).json({ ok: false, codigo: 'lista-con-errores', error: `La lista tiene ${r.errores.length} error(es)`, errores: r.errores.slice(0, 50) });
+                    return;
+                }
+                const ref = db.collection('paquetesProductos').doc();
+                await ref.set({
+                    nombre: s.nombre, descripcion: s.descripcion, productos: r.productos,
+                    total: r.productos.length, activo: true, creadoPor: uid, creadoEn: marca()
+                });
+                res.status(200).json({ ok: true, id: ref.id, total: r.productos.length });
+                return;
+            }
+
+            if (s.accion === 'listarPaquetes') {
+                const snap = await db.collection('paquetesProductos').orderBy('creadoEn', 'desc').limit(200).get();
+                const lista = await Promise.all(snap.docs.map(async d => {
+                    const x = d.data();
+                    const claves = await db.collection('clavesCanje').where('paqueteId', '==', d.id).select('estado').get();
+                    const cuenta = { disponible: 0, canjeada: 0, anulada: 0 };
+                    claves.forEach(k => { cuenta[k.data().estado] = (cuenta[k.data().estado] || 0) + 1; });
+                    return { id: d.id, nombre: x.nombre, descripcion: x.descripcion || '', total: x.total,
+                             activo: x.activo !== false, creadoEn: milis(x.creadoEn), claves: cuenta };
+                }));
+                res.status(200).json({ ok: true, paquetes: lista });
+                return;
+            }
+
+            if (s.accion === 'activarPaquete') {
+                const ref = db.collection('paquetesProductos').doc(s.paqueteId);
+                if (!(await ref.get()).exists) { res.status(404).json({ ok: false, error: 'Paquete no encontrado' }); return; }
+                await ref.update({ activo: s.activo });
+                res.status(200).json({ ok: true });
+                return;
+            }
+
+            if (s.accion === 'generarClaves') {
+                const paqSnap = await db.collection('paquetesProductos').doc(s.paqueteId).get();
+                if (!paqSnap.exists) { res.status(404).json({ ok: false, error: 'Paquete no encontrado' }); return; }
+                if (paqSnap.data().activo === false) { res.status(409).json({ ok: false, error: 'El paquete está desactivado' }); return; }
+                const lote = db.batch();
+                const loteId = `L${Date.now()}`;
+                const claves = [];
+                const usadas = new Set();
+                while (claves.length < s.cantidad) {
+                    const clave = paquetes.generarClave();
+                    const norm = paquetes.normalizarClave(clave);
+                    const huella = paquetes.huellaClave(norm);
+                    if (usadas.has(huella)) continue;
+                    usadas.add(huella);
+                    // create() falla si por azar la huella ya existiera: nunca se pisa una clave
+                    lote.create(db.collection('clavesCanje').doc(huella), {
+                        paqueteId: s.paqueteId, paqueteNombre: paqSnap.data().nombre,
+                        sufijo: paquetes.sufijoClave(norm), estado: 'disponible',
+                        lote: loteId, nota: s.nota, creadaPor: uid, creadaEn: marca()
+                    });
+                    claves.push(clave);
+                }
+                await lote.commit();
+                res.status(200).json({ ok: true, claves, lote: loteId, paquete: paqSnap.data().nombre });
+                return;
+            }
+
+            if (s.accion === 'listarClaves') {
+                const snap = await db.collection('clavesCanje').where('paqueteId', '==', s.paqueteId).get();
+                const claves = snap.docs.map(d => {
+                    const x = d.data();
+                    return { id: d.id, sufijo: x.sufijo, estado: x.estado, lote: x.lote, nota: x.nota || '',
+                             creadaEn: milis(x.creadaEn), canjeadaEn: milis(x.canjeadaEn), canjeadaPor: x.canjeadaPor || null };
+                }).sort((a, b) => (b.creadaEn || 0) - (a.creadaEn || 0));
+                res.status(200).json({ ok: true, claves });
+                return;
+            }
+
+            if (s.accion === 'anularClave') {
+                const ref = db.collection('clavesCanje').doc(s.id);
+                const r = await db.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) return { ok: false, error: 'Clave no encontrada' };
+                    if (snap.data().estado !== 'disponible') return { ok: false, error: 'Solo se anulan claves sin usar' };
+                    tx.update(ref, { estado: 'anulada', anuladaEn: marca() });
+                    return { ok: true };
+                });
+                res.status(200).json(r);
+                return;
+            }
+        } catch (err) {
+            console.error('[paquetesProductos] Error:', s.accion, err);
+            res.status(500).json({ ok: false, error: 'Error interno. Intenta de nuevo.' });
         }
     }
 );

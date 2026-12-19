@@ -213,6 +213,12 @@
                         <button id="btnCodigosEtiquetas" class="btn btn-secondary">
                             🏷️ Códigos y etiquetas
                         </button>
+                        <button id="btnCargarPaquete" class="btn btn-primary">
+                            🔑 Cargar paquete con clave
+                        </button>
+                        <button id="btnPaquetesAdmin" class="btn btn-secondary hidden">
+                            🛠️ Paquetes SaiTeck
+                        </button>
                         <button id="btnDescargarAlmacen" class="btn btn-success">
                             📥 Descargar Inventario Completo
                         </button>
@@ -858,6 +864,135 @@
     </div>
 
     <!-- ═══ Códigos de barras y etiquetas (UX-07) ═══ -->
+    <!-- ─── PAQUETE DE PRODUCTOS CON CLAVE (V 1.1) ─── -->
+    <div id="modalPaquete" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content modal-xl">
+            <div class="modal-header">
+                <h3>🔑 Cargar paquete de productos</h3>
+                <button class="modal-close" id="cerrarModalPaquete">×</button>
+            </div>
+
+            <div id="paqueteCanje">
+                <div class="config-section">
+                    <h4>Escribe tu clave</h4>
+                    <p class="section-desc">La clave viene con tu paquete de productos (formato SAI-XXXX-XXXX-XXXX-XXXX). Es de un solo uso: queda ligada a tu cuenta y después puedes volver a abrir la lista aquí abajo.</p>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="paqueteClave">Clave del paquete</label>
+                            <input type="text" id="paqueteClave" autocomplete="off" spellcheck="false"
+                                   placeholder="SAI-XXXX-XXXX-XXXX-XXXX" maxlength="23" class="input-clave-paquete">
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary" id="btnCanjearPaquete">Canjear clave</button>
+                </div>
+                <div class="config-section">
+                    <h4>Mis paquetes</h4>
+                    <div id="paquetesCanjeados" class="field-hint">Cargando…</div>
+                </div>
+            </div>
+
+            <div id="paqueteRevision" class="hidden">
+                <div class="paquete-encabezado">
+                    <div>
+                        <h4 id="paqueteNombre"></h4>
+                        <p id="paqueteResumen" class="section-desc"></p>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnVolverPaquetes">← Mis paquetes</button>
+                </div>
+                <p class="field-hint">Revisa y corrige lo que quieras antes de cargar: clave, nombre, precios y stock. Lo que ya tienes en tu inventario aparece marcado; elige si lo omites o le actualizas nombre y precios (tu stock no cambia).</p>
+                <div class="search-bar">
+                    <input type="text" id="paqueteBuscar" placeholder="Buscar en el paquete…">
+                    <select id="paqueteFiltro">
+                        <option value="">Todos</option>
+                        <option value="crear">Nuevos</option>
+                        <option value="existe">Ya los tengo</option>
+                        <option value="omitir">Sin cargar</option>
+                    </select>
+                </div>
+                <div class="btn-row mb-md">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnPaqueteTodos">Cargar todos los nuevos</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnPaqueteNinguno">No cargar ninguno</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnPaqueteActualizarTodos">Actualizar precios de los que ya tengo</button>
+                </div>
+                <div class="table-wrap paquete-tabla">
+                    <table id="tablaPaquete">
+                        <thead>
+                            <tr>
+                                <th>Cargar</th>
+                                <th>Clave</th>
+                                <th>Nombre producto</th>
+                                <th>Precio de compra</th>
+                                <th>Precio de venta</th>
+                                <th>Stock</th>
+                                <th>Granel</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <p id="paqueteMasFilas" class="field-hint hidden"></p>
+                <p id="paqueteProgreso" class="field-hint is-accent hidden"></p>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-primary" id="btnImportarPaquete">Cargar al inventario</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ─── ADMINISTRACIÓN DE PAQUETES SAITECK (V 1.1) ─── -->
+    <div id="modalPaquetesAdmin" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content modal-xl">
+            <div class="modal-header">
+                <h3>🛠️ Paquetes SaiTeck</h3>
+                <button class="modal-close" id="cerrarModalPaquetesAdmin">×</button>
+            </div>
+            <div class="config-section">
+                <h4>Nuevo paquete</h4>
+                <p class="section-desc">Pega la lista desde Excel o sube un CSV. Columnas: <strong>Clave | Nombre producto | Precio de compra | Precio de venta | Stock | Granel</strong>. Solo nombre y precio de venta son obligatorios. Con encabezados puedes usar cualquier orden.</p>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="paqAdminNombre">Nombre del paquete *</label>
+                        <input type="text" id="paqAdminNombre" maxlength="80" placeholder="Ej. Abarrotes básicos 500">
+                    </div>
+                    <div class="form-group">
+                        <label for="paqAdminDescripcion">Descripción</label>
+                        <input type="text" id="paqAdminDescripcion" maxlength="300" placeholder="Opcional">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="paqAdminLista">Lista de productos</label>
+                    <textarea id="paqAdminLista" rows="8" spellcheck="false" class="textarea-lista"
+                              placeholder="Clave&#9;Nombre producto&#9;Precio de compra&#9;Precio de venta&#9;Stock&#9;Granel"></textarea>
+                </div>
+                <div class="btn-row">
+                    <label class="btn btn-secondary btn-sm" for="paqAdminArchivo">📂 Subir CSV</label>
+                    <input type="file" id="paqAdminArchivo" accept=".csv,.txt,.tsv,text/csv,text/plain" class="hidden">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnPaqAdminPlantilla">📥 Plantilla CSV</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnPaqAdminValidar">Revisar lista</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btnPaqAdminCrear">Crear paquete</button>
+                </div>
+                <div id="paqAdminValidacion" class="field-hint"></div>
+            </div>
+            <div class="config-section">
+                <h4>Paquetes</h4>
+                <div id="paqAdminLista2" class="field-hint">Cargando…</div>
+            </div>
+            <div class="config-section hidden" id="paqAdminClavesNuevas">
+                <h4>Claves generadas</h4>
+                <p class="section-desc">Guárdalas ahora: por seguridad solo se muestran completas esta vez.</p>
+                <textarea id="paqAdminClavesTexto" rows="6" readonly class="textarea-lista"></textarea>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnPaqAdminCopiar">📋 Copiar</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnPaqAdminDescargarClaves">📥 Descargar .txt</button>
+                </div>
+            </div>
+            <div class="config-section hidden" id="paqAdminClaves">
+                <h4 id="paqAdminClavesTitulo">Claves</h4>
+                <div id="paqAdminClavesLista"></div>
+            </div>
+        </div>
+    </div>
+
     <div id="modalCodigos" class="modal-overlay hidden" style="display:none;">
         <div class="modal-content">
             <div class="modal-header">

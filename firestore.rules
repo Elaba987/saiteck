@@ -12,6 +12,13 @@ service cloud.firestore {
     match /mpOAuthEstados/{id}   { allow read, write: if false; }
     match /mpNotificaciones/{id} { allow read, write: if false; }
 
+    // ── Paquetes de productos con clave de un solo uso (V 1.1) ──
+    // Los paquetes, las claves (guardadas como huella) y el freno de intentos
+    // solo los manejan las Cloud Functions (paquetesProductos).
+    match /paquetesProductos/{id} { allow read, write: if false; }
+    match /clavesCanje/{id}       { allow read, write: if false; }
+    match /canjeIntentos/{id}     { allow read, write: if false; }
+
     // Órdenes de Point: el dueño sigue su estado en tiempo real; escribe el servidor
     match /mpOrdenes/{orderId} {
       allow get: if request.auth != null && resource.data.uid == request.auth.uid;
@@ -210,6 +217,17 @@ service cloud.firestore {
         allow delete: if perfilAdmin() && perfilId != 'principal';
       }
 
+      // ── Paquetes canjeados (V 1.1) ──
+      // Los crea el servidor al canjear la clave. La app solo marca si ya se
+      // cargó al inventario; la lista comprada no se altera ni se borra.
+      match /paquetesCanjeados/{id} {
+        allow read: if esDueno();
+        allow update: if esDueno()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'importadoEn', 'resumen'])
+          && request.resource.data.estado in ['pendiente', 'importado'];
+        allow create, delete: if false;
+      }
+
       // ── Hashes de NIP: ningún cliente los lee ni los escribe ──
       match /seguridad/{perfilId} {
         allow read, write: if false;
@@ -243,7 +261,8 @@ service cloud.firestore {
                              'productos', 'proveedores', 'perfiles', 'seguridad',
                              'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
                              'totalesDiarios', 'mercadoPago', 'mpRegistro',
-                             'devolucionesVenta', 'turnosCaja', 'contadores', 'clientes']);
+                             'devolucionesVenta', 'turnosCaja', 'contadores', 'clientes',
+                             'paquetesCanjeados']);
       }
     }
   }

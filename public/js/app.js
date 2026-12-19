@@ -24,7 +24,8 @@ import { TotalesDiariosManager } from './modules/totales.js';
 import { CierreManager }       from './modules/cierre.js';
 import { Reloj }               from './modules/reloj.js';
 import { descargarArchivoTexto } from './modules/descargas.js';
-import { escaparHTML as esc, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
+import { PaquetesManager, formatearClaveEscrita } from './modules/paquetes.js';
+import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
 
 // El simulador de pagos aprueba cobros SIN cobrar nada: solo existe cuando la
 // app se sirve desde la propia computadora (desarrollo).
@@ -66,6 +67,7 @@ class TiendaApp {
         this.mercadoPagoManager.setRegistro(this.registroMPManager);
         this._registroMPAbierto   = false;
         this.adminPanelManager    = null;
+        this.paquetesManager      = new PaquetesManager(this.productosManager, this.usuariosManager, this.auditoriaManager);
 
         // Regreso desde la autorización de Mercado Pago (?mp=...): se lee una
         // sola vez al abrir la app y se muestra cuando haya datos cargados
@@ -513,6 +515,8 @@ class TiendaApp {
         this.clientesManager.detenerEscucha();
         this.cajaManager.detenerEscucha();
         this.adminPanelManager?.desactivar();
+        this.paquetesManager.olvidarSesion();
+        document.getElementById('btnPaquetesAdmin')?.classList.add('hidden');
     }
 
     async onUserAuthenticated() {
@@ -658,6 +662,8 @@ class TiendaApp {
             this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
             // A-01: ¿quedó un cobro con tarjeta sin resolver antes de recargar?
             this._revisarCobroTarjetaPendiente();
+            // V 1.1: herramienta de paquetes solo para la administración de SaiTeck
+            this._actualizarBotonPaquetesAdmin();
             this._avisarVentasRechazadasGuardadas();
             this._mostrarNIPGenerado();
             this._mostrarRetornoOAuthMP();
@@ -1070,6 +1076,7 @@ class TiendaApp {
         this.inicializarAltaRapida();
         this.inicializarLlegada();
         this.inicializarCodigos();
+        this.inicializarPaquetes();
         this.inicializarProveedores();
         this.inicializarReportes();
         this.inicializarTerminales();
@@ -1726,6 +1733,358 @@ class TiendaApp {
         this._llegada = new Map();
         this.uiManager.exito(r.message);
         this.actualizarVistaProductos();
+    }
+
+    // ============================================================
+    // PAQUETES DE PRODUCTOS CON CLAVE (V 1.1)
+    // ============================================================
+    inicializarPaquetes() {
+        const $ = id => document.getElementById(id);
+        this._paquete = null;          // { canje, renglones }
+        const MAX_FILAS = 300;
+
+        $('btnCargarPaquete')?.addEventListener('click', () => {
+            if (!this.usuariosManager.tienePermiso('productos_crear')) {
+                this.uiManager.advertencia('Tu perfil no tiene permiso para agregar productos');
+                return;
+            }
+            if (!this.usuariosManager.esAdministrador()) {
+                this.uiManager.advertencia('Solo un administrador puede cargar paquetes de productos');
+                return;
+            }
+            this._mostrarCanjesPaquete();
+            this.abrirModal('modalPaquete');
+            setTimeout(() => $('paqueteClave')?.focus(), 50);
+        });
+        const cerrar = () => this.cerrarModal('modalPaquete');
+        $('cerrarModalPaquete')?.addEventListener('click', cerrar);
+
+        $('paqueteClave')?.addEventListener('input', (e) => {
+            e.target.value = formatearClaveEscrita(e.target.value);
+        });
+        $('paqueteClave')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnCanjearPaquete').click(); });
+        $('btnCanjearPaquete')?.addEventListener('click', async () => {
+            const clave = $('paqueteClave').value.trim();
+            if (clave.replace(/[^0-9A-Z]/gi, '').length !== 19) {
+                this.uiManager.advertencia('Escribe la clave completa: SAI-XXXX-XXXX-XXXX-XXXX');
+                return;
+            }
+            const boton = $('btnCanjearPaquete');
+            boton.disabled = true;
+            let r;
+            try { r = await this.paquetesManager.canjear(clave); } finally { boton.disabled = false; }
+            if (r.enProceso) return;
+            if (!r.success) { this.uiManager.error(r.message); return; }
+            $('paqueteClave').value = '';
+            this.uiManager.exito(r.repetido ? 'Esta clave ya era tuya: abrimos tu paquete' : 'Clave canjeada. Revisa la lista y cárgala.');
+            this._abrirRevisionPaquete(r.id);
+        });
+
+        $('paquetesCanjeados')?.addEventListener('click', (e) => {
+            const id = e.target.closest('[data-abrir-paquete]')?.dataset.abrirPaquete;
+            if (id) this._abrirRevisionPaquete(id);
+        });
+        $('btnVolverPaquetes')?.addEventListener('click', () => this._mostrarCanjesPaquete());
+
+        // ── Revisión editable ──
+        const tbody = document.querySelector('#tablaPaquete tbody');
+        const renglon = (el) => this._paquete?.renglones[Number(el.closest('tr')?.dataset.idx)];
+        tbody?.addEventListener('input', (e) => {
+            const r = renglon(e.target);
+            const campo = e.target.dataset.campo;
+            if (!r || !campo) return;
+            r[campo] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+        });
+        tbody?.addEventListener('change', (e) => {
+            const r = renglon(e.target);
+            if (!r) return;
+            if (e.target.dataset.accion !== undefined) {
+                r.accion = e.target.type === 'checkbox'
+                    ? (e.target.checked ? 'crear' : 'omitir')
+                    : e.target.value;
+                this._pintarRevisionPaquete();
+            } else if (e.target.dataset.campo === 'esGranel') {
+                r.esGranel = e.target.checked;
+            }
+        });
+        $('paqueteBuscar')?.addEventListener('input', () => this._pintarRevisionPaquete());
+        $('paqueteFiltro')?.addEventListener('change', () => this._pintarRevisionPaquete());
+        const todos = (fn) => { this._paquete?.renglones.forEach(fn); this._pintarRevisionPaquete(); };
+        $('btnPaqueteTodos')?.addEventListener('click', () => todos(r => { if (!r.existente) r.accion = 'crear'; }));
+        $('btnPaqueteNinguno')?.addEventListener('click', () => todos(r => { r.accion = 'omitir'; }));
+        $('btnPaqueteActualizarTodos')?.addEventListener('click', () => todos(r => { if (r.existente) r.accion = 'actualizar'; }));
+
+        $('btnImportarPaquete')?.addEventListener('click', async () => {
+            if (!this._paquete) return;
+            const boton = $('btnImportarPaquete');
+            const progreso = $('paqueteProgreso');
+            boton.disabled = true;
+            progreso.classList.remove('hidden');
+            progreso.textContent = 'Cargando…';
+            let r;
+            try {
+                r = await this.paquetesManager.importar(this._paquete.canje.id, this._paquete.renglones,
+                    (hechos, total) => { progreso.textContent = `Cargando… ${hechos} de ${total}`; });
+            } finally {
+                boton.disabled = false;
+            }
+            if (r.enProceso) return;
+            progreso.textContent = r.message;
+            if (!r.success) { this.uiManager.error(r.message); return; }
+            this.uiManager.exito(r.message);
+            this.actualizarVistaProductos();
+            cerrar();
+        });
+
+        this._maxFilasPaquete = MAX_FILAS;
+        this._inicializarPaquetesAdmin();
+    }
+
+    async _mostrarCanjesPaquete() {
+        const $ = id => document.getElementById(id);
+        this._paquete = null;
+        $('paqueteCanje').classList.remove('hidden');
+        $('paqueteRevision').classList.add('hidden');
+        const caja = $('paquetesCanjeados');
+        caja.textContent = 'Cargando…';
+        try {
+            const canjes = await this.paquetesManager.obtenerCanjes();
+            if (canjes.length === 0) { caja.textContent = 'Aún no has canjeado ningún paquete.'; return; }
+            caja.innerHTML = `<div class="paquete-tarjetas">${canjes.map(c => {
+                const fecha = c.canjeadoEn?.toDate ? c.canjeadoEn.toDate().toLocaleDateString('es-MX') : '';
+                const estado = c.estado === 'importado'
+                    ? `<span class="badge badge-success">Cargado${c.resumen ? `: ${c.resumen.creados} nuevos` : ''}</span>`
+                    : '<span class="badge badge-warning">Pendiente de cargar</span>';
+                return `<div class="paquete-tarjeta">
+                    <div><strong>${esc(c.nombre)}</strong> · ${c.total} productos<br>
+                    <small>Clave …${esc(c.sufijo || '')} · ${esc(fecha)}</small></div>
+                    <div class="acciones">${estado}
+                    <button type="button" class="btn btn-secondary btn-sm" data-abrir-paquete="${esc(c.id)}">${c.estado === 'importado' ? 'Ver o cargar de nuevo' : 'Revisar y cargar'}</button></div>
+                </div>`;
+            }).join('')}</div>`;
+        } catch (error) {
+            console.error('[Paquetes] No se pudieron leer los paquetes:', error);
+            caja.textContent = 'No se pudieron leer tus paquetes. Revisa tu conexión.';
+        }
+    }
+
+    async _abrirRevisionPaquete(id) {
+        const $ = id => document.getElementById(id);
+        let canje;
+        try { canje = await this.paquetesManager.obtenerCanje(id); } catch (_) { canje = null; }
+        if (!canje) { this.uiManager.error('No se pudo abrir el paquete. Revisa tu conexión.'); return; }
+        this._paquete = { canje, renglones: this.paquetesManager.revisar(canje) };
+        $('paqueteCanje').classList.add('hidden');
+        $('paqueteRevision').classList.remove('hidden');
+        $('paqueteNombre').textContent = canje.nombre;
+        $('paqueteBuscar').value = '';
+        $('paqueteFiltro').value = '';
+        $('paqueteProgreso').classList.add('hidden');
+        this._pintarRevisionPaquete();
+    }
+
+    _pintarRevisionPaquete() {
+        const $ = id => document.getElementById(id);
+        const p = this._paquete;
+        if (!p) return;
+        const termino = sinAcentosTexto($('paqueteBuscar').value);
+        const filtro = $('paqueteFiltro').value;
+        const visibles = p.renglones.filter(r =>
+            (!termino || sinAcentosTexto(r.nombre).includes(termino) || String(r.clave).includes(termino))
+            && (!filtro || (filtro === 'existe' ? !!r.existente : r.accion === filtro)));
+        const mostrar = visibles.slice(0, this._maxFilasPaquete);
+
+        const dinero = v => `$${(Number(v) || 0).toFixed(2)}`;
+        document.querySelector('#tablaPaquete tbody').innerHTML = mostrar.map(r => {
+            const e = r.existente;
+            const actualiza = r.accion === 'actualizar';
+            const control = e
+                ? `<select data-accion>
+                       <option value="omitir" ${r.accion === 'omitir' ? 'selected' : ''}>Omitir (ya lo tengo)</option>
+                       <option value="actualizar" ${actualiza ? 'selected' : ''}>Actualizar nombre y precios</option>
+                   </select>
+                   <span class="paq-existente">Tienes: ${esc(e.nombre)} · ${dinero(e.precioVenta)} · stock ${esc(e.stock ?? 0)}</span>`
+                : `<input type="checkbox" data-accion ${r.accion === 'crear' ? 'checked' : ''} aria-label="Cargar ${esc(r.nombre)}">`;
+            const bloqueaAlta = !!e;    // clave, stock y tipo de lo existente no se cambian aquí
+            return `<tr data-idx="${r.idx}" class="${r.accion === 'omitir' ? 'paq-omitir' : ''} ${e ? 'paq-existe' : ''}">
+                <td>${control}</td>
+                <td class="paq-clave"><input type="text" inputmode="numeric" data-campo="clave" value="${esc(e ? e.clave : r.clave)}" ${bloqueaAlta ? 'disabled' : ''} placeholder="Automática"></td>
+                <td class="paq-nombre"><input type="text" data-campo="nombre" value="${esc(r.nombre)}"></td>
+                <td><input type="number" step="0.01" min="0" data-campo="precioCompra" value="${esc(r.precioCompra)}"></td>
+                <td><input type="number" step="0.01" min="0" data-campo="precioVenta" value="${esc(r.precioVenta)}"></td>
+                <td><input type="number" step="${r.esGranel ? '0.001' : '1'}" min="0" data-campo="stock" value="${esc(e ? (e.stock ?? 0) : r.stock)}" ${bloqueaAlta ? 'disabled' : ''}></td>
+                <td><input type="checkbox" data-campo="esGranel" ${r.esGranel ? 'checked' : ''} ${bloqueaAlta ? 'disabled' : ''} aria-label="A granel"></td>
+            </tr>`;
+        }).join('');
+
+        const mas = $('paqueteMasFilas');
+        mas.classList.toggle('hidden', visibles.length <= mostrar.length);
+        mas.textContent = `Se muestran ${mostrar.length} de ${visibles.length}. Usa el buscador para ver y editar los demás (todos se cargan aunque no se vean).`;
+
+        const nuevos = p.renglones.filter(r => r.accion === 'crear').length;
+        const actualizar = p.renglones.filter(r => r.accion === 'actualizar').length;
+        const existentes = p.renglones.filter(r => r.existente).length;
+        $('paqueteResumen').textContent = `${p.renglones.length} productos · ${existentes} ya en tu inventario · `
+            + `se cargarán ${nuevos} nuevos${actualizar ? ` y se actualizarán ${actualizar}` : ''}`;
+        const boton = $('btnImportarPaquete');
+        boton.textContent = `Cargar ${nuevos + actualizar} producto(s) al inventario`;
+        boton.disabled = nuevos + actualizar === 0;
+    }
+
+    // ── Administración de paquetes (solo cuentas de SaiTeck) ──
+    _inicializarPaquetesAdmin() {
+        const $ = id => document.getElementById(id);
+        $('btnPaquetesAdmin')?.addEventListener('click', () => {
+            this.abrirModal('modalPaquetesAdmin');
+            this._listarPaquetesAdmin();
+        });
+        $('cerrarModalPaquetesAdmin')?.addEventListener('click', () => this.cerrarModal('modalPaquetesAdmin'));
+
+        $('paqAdminArchivo')?.addEventListener('change', async (e) => {
+            const archivo = e.target.files?.[0];
+            if (!archivo) return;
+            $('paqAdminLista').value = await archivo.text();
+            if (!$('paqAdminNombre').value) $('paqAdminNombre').value = archivo.name.replace(/\.[^.]+$/, '');
+            e.target.value = '';
+            $('btnPaqAdminValidar').click();
+        });
+        $('btnPaqAdminPlantilla')?.addEventListener('click', () =>
+            descargarArchivoTexto('\uFEFF' + PaquetesManager.plantillaCSV(), 'plantilla-paquete-saiteck.csv', 'text/csv;charset=utf-8'));
+
+        const mostrarValidacion = (r) => {
+            const caja = $('paqAdminValidacion');
+            if (!r.ok && !r.errores) { caja.innerHTML = `<span class="texto-falta">${esc(r.error)}</span>`; return; }
+            const errores = r.errores || [];
+            const avisos = r.avisos || [];
+            caja.innerHTML = `${r.total !== undefined ? `<p><strong>${r.total}</strong> producto(s) válidos.</p>` : ''}`
+                + (errores.length ? `<p class="texto-falta">${r.totalErrores || errores.length} error(es):</p><ul>${errores.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '')
+                + (avisos.length ? `<p>Avisos:</p><ul>${avisos.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '')
+                + (r.muestra?.length ? `<p>Primeros productos: ${r.muestra.slice(0, 5).map(m => esc(`${m.clave ?? '(auto)'} ${m.nombre} $${m.precioVenta}`)).join(' · ')}</p>` : '');
+        };
+        $('btnPaqAdminValidar')?.addEventListener('click', async () => {
+            const lista = $('paqAdminLista').value;
+            if (!lista.trim()) { this.uiManager.advertencia('Pega o sube la lista primero'); return; }
+            $('paqAdminValidacion').textContent = 'Revisando…';
+            mostrarValidacion(await this.paquetesManager.validarLista(lista));
+        });
+        $('btnPaqAdminCrear')?.addEventListener('click', async () => {
+            const boton = $('btnPaqAdminCrear');
+            boton.disabled = true;
+            try {
+                const r = await this.paquetesManager.crearPaquete($('paqAdminNombre').value, $('paqAdminDescripcion').value, $('paqAdminLista').value);
+                if (!r.ok) { mostrarValidacion(r); this.uiManager.error(r.error); return; }
+                this.uiManager.exito(`Paquete creado con ${r.total} productos`);
+                ['paqAdminNombre', 'paqAdminDescripcion', 'paqAdminLista'].forEach(id => { $(id).value = ''; });
+                $('paqAdminValidacion').textContent = '';
+                this._listarPaquetesAdmin();
+            } finally {
+                boton.disabled = false;
+            }
+        });
+
+        $('paqAdminLista2')?.addEventListener('click', async (e) => {
+            const b = e.target.closest('button[data-paq]');
+            if (!b) return;
+            const id = b.dataset.paq;
+            b.disabled = true;
+            try {
+                if (b.dataset.op === 'generar') {
+                    const cantidad = Number(document.querySelector(`input[data-cantidad="${id}"]`)?.value);
+                    const nota = document.querySelector(`input[data-nota="${id}"]`)?.value || '';
+                    const r = await this.paquetesManager.generarClaves(id, cantidad, nota);
+                    if (!r.ok) { this.uiManager.error(r.error); return; }
+                    this._clavesGeneradas = { texto: r.claves.join('\n'), nombre: `claves-${r.paquete}-${r.lote}.txt` };
+                    $('paqAdminClavesTexto').value = `${r.paquete}\n${'-'.repeat(30)}\n${r.claves.join('\n')}`;
+                    $('paqAdminClavesNuevas').classList.remove('hidden');
+                    $('paqAdminClavesNuevas').scrollIntoView({ behavior: 'smooth' });
+                    this.uiManager.exito(`${r.claves.length} clave(s) generadas`);
+                    this._listarPaquetesAdmin();
+                } else if (b.dataset.op === 'ver') {
+                    this._verClavesAdmin(id, b.dataset.nombre);
+                } else if (b.dataset.op === 'activar') {
+                    const r = await this.paquetesManager.activarPaquete(id, b.dataset.activo === 'true');
+                    if (!r.ok) { this.uiManager.error(r.error); return; }
+                    this._listarPaquetesAdmin();
+                }
+            } finally {
+                b.disabled = false;
+            }
+        });
+        $('paqAdminClavesLista')?.addEventListener('click', async (e) => {
+            const b = e.target.closest('button[data-anular]');
+            if (!b) return;
+            b.disabled = true;
+            const r = await this.paquetesManager.anularClave(b.dataset.anular);
+            if (!r.ok) { this.uiManager.error(r.error); b.disabled = false; return; }
+            this.uiManager.exito('Clave anulada');
+            this._verClavesAdmin(this._clavesAdminPaquete.id, this._clavesAdminPaquete.nombre);
+        });
+        $('btnPaqAdminCopiar')?.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText($('paqAdminClavesTexto').value);
+                this.uiManager.exito('Claves copiadas');
+            } catch (_) {
+                $('paqAdminClavesTexto').select();
+                this.uiManager.info('Selecciona y copia con Ctrl+C');
+            }
+        });
+        $('btnPaqAdminDescargarClaves')?.addEventListener('click', () => {
+            if (this._clavesGeneradas) descargarArchivoTexto($('paqAdminClavesTexto').value, this._clavesGeneradas.nombre);
+        });
+    }
+
+    async _actualizarBotonPaquetesAdmin() {
+        const boton = document.getElementById('btnPaquetesAdmin');
+        if (!boton) return;
+        boton.classList.add('hidden');
+        try {
+            if (await this.paquetesManager.soyAdmin()) boton.classList.remove('hidden');
+        } catch (_) { /* sin red: el botón sigue oculto */ }
+    }
+
+    async _listarPaquetesAdmin() {
+        const caja = document.getElementById('paqAdminLista2');
+        caja.textContent = 'Cargando…';
+        const r = await this.paquetesManager.listarPaquetes();
+        if (!r.ok) { caja.textContent = r.error; return; }
+        if (r.paquetes.length === 0) { caja.textContent = 'Aún no hay paquetes.'; return; }
+        caja.innerHTML = `<div class="paquete-tarjetas">${r.paquetes.map(p => `
+            <div class="paquete-tarjeta">
+                <div><strong>${esc(p.nombre)}</strong> ${p.activo ? '' : '<span class="badge badge-danger">Desactivado</span>'}<br>
+                <small>${p.total} productos · claves: ${p.claves.disponible} sin usar, ${p.claves.canjeada} canjeadas${p.claves.anulada ? `, ${p.claves.anulada} anuladas` : ''}</small>
+                ${p.descripcion ? `<br><small>${esc(p.descripcion)}</small>` : ''}</div>
+                <div class="acciones">
+                    ${p.activo ? `<input type="number" min="1" max="200" value="1" data-cantidad="${esc(p.id)}" aria-label="Cantidad de claves">
+                    <input type="text" placeholder="Nota (cliente)" data-nota="${esc(p.id)}" maxlength="120" style="width:140px">
+                    <button type="button" class="btn btn-primary btn-sm" data-paq="${esc(p.id)}" data-op="generar">Generar claves</button>` : ''}
+                    <button type="button" class="btn btn-secondary btn-sm" data-paq="${esc(p.id)}" data-op="ver" data-nombre="${esc(p.nombre)}">Ver claves</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-paq="${esc(p.id)}" data-op="activar" data-activo="${!p.activo}">${p.activo ? 'Desactivar' : 'Activar'}</button>
+                </div>
+            </div>`).join('')}</div>`;
+    }
+
+    async _verClavesAdmin(paqueteId, nombre) {
+        this._clavesAdminPaquete = { id: paqueteId, nombre };
+        const seccion = document.getElementById('paqAdminClaves');
+        const caja = document.getElementById('paqAdminClavesLista');
+        document.getElementById('paqAdminClavesTitulo').textContent = `Claves de «${nombre}»`;
+        seccion.classList.remove('hidden');
+        caja.textContent = 'Cargando…';
+        const r = await this.paquetesManager.listarClaves(paqueteId);
+        if (!r.ok) { caja.textContent = r.error; return; }
+        if (r.claves.length === 0) { caja.textContent = 'Este paquete aún no tiene claves.'; return; }
+        const fecha = ms => ms ? new Date(ms).toLocaleString('es-MX') : '';
+        const etiqueta = { disponible: 'badge-success', canjeada: 'badge-warning', anulada: 'badge-danger' };
+        caja.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Clave</th><th>Estado</th><th>Nota</th><th>Creada</th><th>Canjeada</th><th></th></tr></thead><tbody>${
+            r.claves.map(k => `<tr>
+                <td>SAI-…-${esc(k.sufijo)}</td>
+                <td><span class="badge ${etiqueta[k.estado] || ''}">${esc(k.estado)}</span></td>
+                <td>${esc(k.nota)}</td>
+                <td>${esc(fecha(k.creadaEn))}</td>
+                <td>${esc(fecha(k.canjeadaEn))}</td>
+                <td>${k.estado === 'disponible' ? `<button type="button" class="btn-link" data-anular="${esc(k.id)}">Anular</button>` : ''}</td>
+            </tr>`).join('')}</tbody></table></div>`;
+        seccion.scrollIntoView({ behavior: 'smooth' });
     }
 
     // ============================================================
