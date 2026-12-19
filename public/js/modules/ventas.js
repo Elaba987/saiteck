@@ -20,6 +20,12 @@
 //         efectivo ni tarjeta: no entra a la caja, y sube el saldo del cliente.
 //   K-06  La auditoría se escribe DENTRO de la misma transacción (o lote) que
 //         la venta, la devolución y el ajuste de stock.
+//   A-01  (auditoría) Un cobro con tarjeta en curso se guarda junto con el
+//         carrito: si el navegador se cierra o se recarga, al volver se
+//         consulta a Mercado Pago y se registra la venta o se libera el carrito.
+//   A-02  (auditoría) Una venta hecha sin conexión que el servidor rechaza ya
+//         no se pierde: su detalle queda en el dispositivo y puede volver al
+//         carrito para registrarla de nuevo.
 
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
@@ -48,6 +54,10 @@ const CLAVE_PENDIENTES   = uid => `saiteck.ventasPendientes.${uid}`;
 const CLAVE_CONTADOR_TKT = uid => `saiteck.ticketProvisional.${uid}`;
 const CLAVE_DISPOSITIVO  = 'saiteck.dispositivo';
 const CLAVE_ESPERA       = uid => `saiteck.ventasEspera.${uid}`;
+const CLAVE_RECHAZADAS   = uid => `saiteck.ventasRechazadas.${uid}`;
+
+/** Ventas rechazadas que se conservan en el dispositivo (las más recientes) */
+const MAXIMO_RECHAZADAS = 20;
 
 /** Ventas que pueden quedar en espera a la vez (UX-05) */
 export const MAXIMO_EN_ESPERA = 3;
@@ -141,6 +151,7 @@ export class VentasManager {
         this._cobroEnTerminal  = false; // hay una orden de tarjeta en curso
         this._ventaPendienteId = null;  // id reservado para el carrito actual
         this._carritoRehecho   = false; // se vació con un id aún sin confirmar
+        this._cobroTarjeta     = null;  // A-01: { orderId, terminal, total, iniciadoEn }
 
         // Estado de sincronización de la escucha en tiempo real
         this.estadoSync = { pendientes: 0, desdeCache: false };
@@ -233,6 +244,39 @@ export class VentasManager {
         this._ventaPendienteId = null;
         this._carritoRehecho   = false;
         this._cobroEnTerminal  = false;
+        this._cobroTarjeta     = null;
+        this._persistirCarrito();
+    }
+
+    // ── Cobro con tarjeta en curso (A-01) ──
+
+    /**
+     * Anota la order que la terminal puede estar cobrando. Se guarda con el
+     * carrito: sobrevive a una recarga o a que se cierre el navegador.
+     */
+    registrarCobroTarjeta({ orderId, terminal, total }) {
+        if (!orderId) return;
+        this._cobroTarjeta = {
+            orderId: String(orderId),
+            terminal: {
+                id:         terminal?.id ?? null,
+                terminalId: terminal?.terminalId ?? null,
+                nombre:     terminal?.nombre ?? ''
+            },
+            total:      redondearMoneda(Number(total) || 0),
+            iniciadoEn: new Date().toISOString()
+        };
+        this._cobroEnTerminal = true;
+        this._persistirCarrito();
+    }
+
+    /** Cobro con tarjeta que quedó sin resolver (o null) */
+    cobroTarjetaPendiente() { return this._cobroTarjeta; }
+
+    /** La order ya no puede cobrar (cancelada, expirada…) o la venta se guardó */
+    olvidarCobroTarjeta() {
+        if (!this._cobroTarjeta) return;
+        this._cobroTarjeta = null;
         this._persistirCarrito();
     }
 
@@ -241,7 +285,7 @@ export class VentasManager {
     _persistirCarrito() {
         const uid = window.currentUser?.uid;
         if (!uid) return;
-        if (this.ventaActual.length === 0 && !this._ventaPendienteId) {
+        if (this.ventaActual.length === 0 && !this._ventaPendienteId && !this._cobroTarjeta) {
             escribirLocal(CLAVE_CARRITO(uid), null);
             return;
         }
@@ -250,6 +294,7 @@ export class VentasManager {
             items:            this.ventaActual,
             ventaPendienteId: this._ventaPendienteId,
             carritoRehecho:   this._carritoRehecho,
+            cobroTarjeta:     this._cobroTarjeta,
             guardadoEn:       new Date().toISOString()
         });
     }
@@ -268,7 +313,10 @@ export class VentasManager {
         if (!guardado || guardado.version !== 1 || !Array.isArray(guardado.items)) return 0;
 
         const items = guardado.items.filter(renglonValido);
-        if (items.length === 0 && !guardado.ventaPendienteId) {
+        const cobro = guardado.cobroTarjeta;
+        const cobroValido = cobro && typeof cobro === 'object' && typeof cobro.orderId === 'string' && cobro.orderId
+            ? cobro : null;
+        if (items.length === 0 && !guardado.ventaPendienteId && !cobroValido) {
             escribirLocal(CLAVE_CARRITO(uid), null);
             return 0;
         }
@@ -276,6 +324,10 @@ export class VentasManager {
         this.ventaActual       = items;
         this._ventaPendienteId = typeof guardado.ventaPendienteId === 'string' ? guardado.ventaPendienteId : null;
         this._carritoRehecho   = guardado.carritoRehecho === true;
+        // A-01: la terminal pudo haber cobrado este carrito; no se modifica
+        // hasta saber qué pasó con la order (app.js la consulta al abrir)
+        this._cobroTarjeta     = cobroValido;
+        this._cobroEnTerminal  = !!cobroValido;
         return items.length;
     }
 
@@ -991,7 +1043,15 @@ export class VentasManager {
 
         // Quedó en el dispositivo; la promesa solo se resuelve cuando el servidor
         // la confirma, así que NO se espera: se vigila en segundo plano.
-        this._registrarPendiente({ id: ctx.ventaRef.id, ticket: ticketProvisional, total, guardadaEn: Date.now() });
+        // A-02: el detalle se guarda para no perder la venta si el servidor la rechaza
+        this._registrarPendiente({
+            id: ctx.ventaRef.id, ticket: ticketProvisional, total, guardadaEn: Date.now(),
+            venta: {
+                fecha: venta.fecha, metodoPago, items,
+                ...(venta.cliente && { cliente: venta.cliente }),
+                pago: venta.pago, cambio: venta.cambio, usuario
+            }
+        });
         lote.commit().catch(error => this._alFallarSincronizacion(ctx.ventaRef, firma, ticketProvisional, error));
 
         return documento;
@@ -1013,6 +1073,63 @@ export class VentasManager {
         escribirLocal(CLAVE_PENDIENTES(uid), lista.filter(p => !ids.includes(p.id)));
     }
 
+    // ── Ventas rechazadas al sincronizar (A-02) ──
+
+    /** Guarda una venta que el servidor rechazó, para que no se pierda su detalle */
+    _guardarRechazada(pendiente, motivo) {
+        const uid = window.currentUser?.uid;
+        if (!uid || !pendiente) return;
+        const lista = leerLocal(CLAVE_RECHAZADAS(uid), []);
+        const registro = { ...pendiente, rechazadaEn: Date.now(), motivo: String(motivo || '').slice(0, 200) };
+        escribirLocal(CLAVE_RECHAZADAS(uid),
+            [...lista.filter(r => r.id !== pendiente.id), registro].slice(-MAXIMO_RECHAZADAS));
+    }
+
+    /** Ventas sin conexión que el servidor no aceptó y aún no se vuelven a capturar */
+    obtenerVentasRechazadas() {
+        const uid = window.currentUser?.uid;
+        return uid ? leerLocal(CLAVE_RECHAZADAS(uid), []) : [];
+    }
+
+    descartarVentaRechazada(id) {
+        const uid = window.currentUser?.uid;
+        if (!uid) return;
+        escribirLocal(CLAVE_RECHAZADAS(uid), this.obtenerVentasRechazadas().filter(r => r.id !== id));
+    }
+
+    /**
+     * Vuelve a poner en el carrito los productos de una venta rechazada, para
+     * cobrarla de nuevo (el cliente ya pagó: se registra con «pago exacto»).
+     * Si hay una venta en curso, la rechazada entra a las ventas en espera.
+     * @returns {{success: boolean, destino?: 'carrito'|'espera', message?: string}}
+     */
+    restaurarVentaRechazada(id) {
+        const registro = this.obtenerVentasRechazadas().find(r => r.id === id);
+        const items = (registro?.venta?.items || []).filter(renglonValido);
+        if (!registro || items.length === 0) {
+            return { success: false, message: 'No se encontró el detalle de esa venta en este dispositivo' };
+        }
+        if (this.ventas.some(v => v.id === id)) {
+            this.descartarVentaRechazada(id);
+            return { success: false, message: 'Esa venta sí llegó al servidor: no hace falta capturarla de nuevo' };
+        }
+        let destino;
+        if (this.ventaActual.length === 0 && !this.carritoBloqueado() && !this._ventaPendienteId) {
+            this.ventaActual = items.map(i => ({ ...i, producto: { ...i.producto } }));
+            this._persistirCarrito();
+            destino = 'carrito';
+        } else if (this.ventasEnEspera.length < MAXIMO_EN_ESPERA) {
+            const idEspera = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+            this.ventasEnEspera.push({ id: idEspera, creadaEn: new Date().toISOString(), items });
+            this._persistirEspera();
+            destino = 'espera';
+        } else {
+            return { success: false, message: `Hay una venta en curso y ${MAXIMO_EN_ESPERA} en espera. Cobra o descarta una primero.` };
+        }
+        this.descartarVentaRechazada(id);
+        return { success: true, destino };
+    }
+
     /** Ventas guardadas en este dispositivo que el servidor aún no confirma */
     obtenerPendientesLocales() {
         const uid = window.currentUser?.uid;
@@ -1027,6 +1144,12 @@ export class VentasManager {
      * Una venta rechazada se avisa UNA vez y se retira del seguimiento.
      */
     conciliarPendientes(ventas, estado) {
+        // Una venta dada por rechazada que al final sí llegó deja de ofrecerse
+        // para recapturar: recapturarla la duplicaría
+        if (estado && !estado.desdeCache) {
+            const llegaron = this.obtenerVentasRechazadas().filter(r => ventas.some(v => v.id === r.id));
+            llegaron.forEach(r => this.descartarVentaRechazada(r.id));
+        }
         const registro = this.obtenerPendientesLocales();
         if (registro.length === 0 || !estado) return { sincronizadas: [], rechazadas: [] };
 
@@ -1042,6 +1165,7 @@ export class VentasManager {
             }
         }
         this._quitarPendientes([...sincronizadas, ...rechazadas].map(p => p.id));
+        rechazadas.forEach(p => this._guardarRechazada(p, 'No llegó al servidor'));
         return { sincronizadas, rechazadas };
     }
 
@@ -1059,8 +1183,13 @@ export class VentasManager {
             }
         } catch (_) { /* sin red de nuevo: se avisa igual */ }
         console.error('[Ventas] Una venta sin conexión no se pudo sincronizar', ticket, error);
+        const registrada = this.obtenerPendientesLocales().find(p => p.id === ventaRef.id);
+        // La conciliación ya la dio por rechazada y la avisó: no se repite
+        if (!registrada && this.obtenerVentasRechazadas().some(r => r.id === ventaRef.id)) return;
+        const pendiente = registrada || { id: ventaRef.id, ticket, guardadaEn: Date.now() };
+        this._guardarRechazada(pendiente, error?.code || error?.message);
         this._quitarPendientes([ventaRef.id]);
-        window.appInstance?.notificarVentaNoSincronizada?.({ id: ventaRef.id, ticket }, error);
+        window.appInstance?.notificarVentaNoSincronizada?.({ ...pendiente, id: ventaRef.id, ticket }, error);
     }
 
     // ─── DEVOLUCIONES (K-03) ─────────────────────────────────────────────

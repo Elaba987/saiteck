@@ -1,0 +1,23 @@
+# Pruebas de integración de SaiTeck
+
+Prueban `firestore.rules` y los módulos reales del navegador (`public/js/modules`)
+contra el **emulador de Firestore**, sin tocar la base de producción.
+
+| Archivo | Qué prueba |
+| --- | --- |
+| `reglas.test.mjs` | Aislamiento entre cuentas, historial de solo agregar, permisos por NIP (claims), cortes de caja, contadores, devoluciones y clientes |
+| `modulos.test.mjs` | Venta, reintento sin duplicar, existencias, devoluciones, corte de caja, fiado y abonos, códigos internos, venta sin conexión rechazada (A-02), cobro con tarjeta tras recargar (A-01), productos a granel antiguos (A-09) |
+| `entorno.mjs` | Prepara Node para cargar los módulos del navegador y los conecta al emulador |
+
+## Cómo correrlas
+
+Requisitos: Node 22 y Java 11–21 (el emulador de Firestore es Java; firebase-tools 13 lo descarga solo).
+
+```bash
+cd pruebas
+npm install
+npm test
+```
+
+`npm test` levanta el emulador, corre las dos suites y lo apaga. Las pruebas de
+las Cloud Functions siguen en `functions/` (`cd functions && npm test`).

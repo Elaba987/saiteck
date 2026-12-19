@@ -375,7 +375,8 @@ export class ProductosManager {
         }
 
         // Cambiar un precio exige la autorización del servidor (también lo exigen las reglas)
-        if (CAMPOS_PRECIO.some(c => cambiosPedidos[c] !== undefined)) {
+        // Pasar a granel también escribe precioKilo: cuenta como cambio de precio
+        if (CAMPOS_PRECIO.some(c => cambiosPedidos[c] !== undefined) || cambiosPedidos.esGranel === true) {
             const denegado = await exigirAutorizacion('editarProductos', 'cambiar precios');
             if (denegado) return denegado;
         }
@@ -409,7 +410,13 @@ export class ProductosManager {
 
                     const escritura = { ...cambiosPedidos, updatedAt: StorageManager.marcaServidor() };
                     if (cambiosPedidos.stock !== undefined) escritura.stock = redondearCantidad(cambiosPedidos.stock);
-                    if (resultado.esGranel) escritura.precioKilo = resultado.precioVenta;
+                    // precioKilo solo acompaña a un cambio de precio o de tipo: escribirlo
+                    // en cualquier edición (nombre, stock) lo vuelve un "cambio de precio"
+                    // para firestore.rules y un perfil sin ese permiso no podría guardar
+                    // productos antiguos cuyo precioKilo no coincida (auditoría A-09)
+                    if (resultado.esGranel && (cambiosPedidos.precioVenta !== undefined || cambiosPedidos.esGranel !== undefined)) {
+                        escritura.precioKilo = resultado.precioVenta;
+                    }
 
                     let indiceNuevo = null, indiceViejo = null, borrarIndiceViejo = false;
                     let referencias = [];
