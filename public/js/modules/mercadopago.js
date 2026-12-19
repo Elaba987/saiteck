@@ -440,6 +440,20 @@ export class MercadoPagoManager {
 
     obtenerOrderActual()    { return this._orderActual; }
 
+    /**
+     * Vuelve a tomar una order que quedó en curso antes de recargar la página
+     * (auditoría A-01). `status` es el que Mercado Pago acaba de reportar.
+     */
+    restaurarOrderActual({ id, terminalId = null, monto = 0, status = 'created' }) {
+        if (!id) return;
+        this.detenerPolling();
+        this._orderActual = {
+            id, paymentId: null, terminalId, monto, externalRef: null, status,
+            createdAt: new Date().toISOString(), recuperada: true,
+            ...(status === 'processed' && { verificadoPorServidor: true })
+        };
+    }
+
     limpiarOrderActual() {
         this._orderActual = null;
         this.detenerPolling();

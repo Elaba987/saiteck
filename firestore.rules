@@ -60,7 +60,79 @@ service cloud.firestore {
       // Las devoluciones (K-03) son ventas nuevas de tipo 'devolucion': el
       // ticket original no se toca.
       match /ventas/{id} {
+        allow read: if esDueno();
+        allow create: if esDueno()
+          && (request.resource.data.get('tipo', 'venta') != 'devolucion' ? ventaValida() : devolucionValida());
+      }
+
+      // Auditoría A-08: una venta no puede restar dinero. Sin esto, una "venta"
+      // con total o pago negativo, o con más cambio del que corresponde, bajaba
+      // el efectivo que espera el corte de caja (y esquivaba la regla A-05).
+      function ventaValida() {
+        let d = request.resource.data;
+        return d.total is number && d.total >= 0
+          && d.get('pago', 0) is number && d.get('pago', 0) >= 0
+          && d.get('cambio', 0) is number && d.get('cambio', 0) >= 0
+          && (d.get('metodoPago', '') == 'efectivo'
+                ? d.get('cambio', 0) <= d.get('pago', 0) - d.total + 0.01
+                : d.get('cambio', 0) == 0);
+      }
+
+      // Auditoría A-05: una devolución debe ligarse a una venta real, sumar su
+      // importe al registro de control (devolucionesVenta/{ventaOriginalId}) en
+      // la MISMA escritura, y el total devuelto no puede pasar de lo vendido.
+      // Sin esto, cualquier perfil podía registrar una "devolución en
+      // efectivo" inventada y bajar lo que el corte de caja espera encontrar.
+      function devolucionValida() {
+        let d = request.resource.data;
+        let original = /databases/$(database)/documents/users/$(uid)/ventas/$(d.ventaOriginalId);
+        let control  = /databases/$(database)/documents/users/$(uid)/devolucionesVenta/$(d.ventaOriginalId);
+        let antes = exists(control) ? get(control).data.get('totalDevuelto', 0) : 0;
+        return d.ventaOriginalId is string
+          && d.total is number && d.total < 0
+          && exists(original)
+          && get(original).data.get('tipo', 'venta') != 'devolucion'
+          && existsAfter(control)
+          && getAfter(control).data.totalDevuelto is number
+          && getAfter(control).data.totalDevuelto <= get(original).data.total + 0.01
+          && getAfter(control).data.totalDevuelto + 0.01 >= antes - d.total;
+      }
+
+      // Control de lo devuelto de cada venta: lo escribe la transacción de la
+      // devolución. Nunca baja ni se borra (si no, se podría devolver dos veces).
+      match /devolucionesVenta/{ventaId} {
+        allow read: if esDueno();
+        allow create: if esDueno() && request.resource.data.ventaOriginalId == ventaId;
+        allow update: if esDueno()
+          && request.resource.data.ventaOriginalId == ventaId
+          && request.resource.data.get('totalDevuelto', 0) >= resource.data.get('totalDevuelto', 0);
+        allow delete: if false;
+      }
+
+      // ── Turnos de caja (A-03) ──
+      // Un turno nace abierto y se cierra una sola vez. El corte cerrado (lo
+      // esperado, lo contado y la diferencia) ya no se modifica ni se borra.
+      match /turnosCaja/{id} {
+        allow read: if esDueno();
+        allow create: if esDueno() && request.resource.data.estado == 'abierto';
+        allow update: if esDueno() && resource.data.get('estado', '') == 'abierto';
+        allow delete: if false;
+      }
+
+      // ── Contadores (A-04): ticket consecutivo y series de códigos internos ──
+      // Solo avanzan. Regresarlos repetiría números de ticket o códigos.
+      match /contadores/{id} {
         allow read, create: if esDueno();
+        allow update: if esDueno()
+          && request.resource.data.get('ultimoTicket', 0) >= resource.data.get('ultimoTicket', 0)
+          && request.resource.data.get('siguiente', 0) >= resource.data.get('siguiente', 0);
+        allow delete: if false;
+      }
+
+      // ── Clientes (A-06): eliminar pide el mismo permiso que anular un abono ──
+      match /clientes/{id} {
+        allow read, create, update: if esDueno();
+        allow delete: if perfilPuede('pEliminar');
       }
       match /auditoria/{id} {
         allow read, create: if esDueno();
@@ -162,7 +234,7 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // ── Resto de colecciones (configuración, terminales, devolucionesVenta…) ──
+      // ── Resto de colecciones (configuración, terminales, clavesProducto…) ──
       // Las reglas se SUMAN (basta que una permita), por eso este comodín
       // excluye expresamente las colecciones que tienen reglas propias.
       match /{coleccion}/{documento=**} {
@@ -170,7 +242,8 @@ service cloud.firestore {
           && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos',
                              'productos', 'proveedores', 'perfiles', 'seguridad',
                              'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
-                             'totalesDiarios', 'mercadoPago', 'mpRegistro']);
+                             'totalesDiarios', 'mercadoPago', 'mpRegistro',
+                             'devolucionesVenta', 'turnosCaja', 'contadores', 'clientes']);
       }
     }
   }

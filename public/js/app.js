@@ -344,12 +344,60 @@ class TiendaApp {
     }
 
     /** Lo llama VentasManager cuando una venta hecha sin conexión fue rechazada al llegar */
-    notificarVentaNoSincronizada({ ticket }, error) {
+    /**
+     * Una venta hecha sin conexión que el servidor no aceptó (auditoría A-02).
+     * Su detalle se conserva en el dispositivo: se muestra y se ofrece volver a
+     * ponerla en el carrito para registrarla de nuevo.
+     */
+    async notificarVentaNoSincronizada(pendiente, error) {
+        const { id, ticket } = pendiente || {};
         console.error('[Ventas] Venta sin sincronizar', ticket, error);
-        this.uiManager.error(
-            `La venta con ticket ${ticket} se hizo sin conexión, pero el servidor no la aceptó. ` +
-            'Revisa tu inventario y, si el cliente ya pagó, vuelve a capturarla.',
-            { titulo: 'Venta sin sincronizar', persistente: true });
+        const venta = pendiente?.venta;
+        if (!venta?.items?.length) {
+            this.uiManager.error(
+                `La venta con ticket ${ticket} se hizo sin conexión, pero el servidor no la aceptó. ` +
+                'Revisa tu inventario y, si el cliente ya pagó, vuelve a capturarla.',
+                { titulo: 'Venta sin sincronizar', persistente: true });
+            return;
+        }
+        const productos = venta.items.map(i => i.esGranel
+            ? `${i.producto.nombre} ${i.gramos} g`
+            : `${i.producto.nombre} ×${i.cantidad}`).join(', ');
+        const metodo = venta.metodoPago === 'fiado' ? `Fiado (${venta.cliente?.nombre || 'cliente'})`
+                     : venta.metodoPago === 'tarjeta' ? 'Tarjeta' : 'Efectivo';
+        const eleccion = await this.uiManager.dialogo({
+            tipo: 'error',
+            titulo: 'Venta sin sincronizar',
+            mensaje: `La venta con ticket ${ticket} se hizo sin conexión, pero el servidor no la aceptó ` +
+                '(por ejemplo, un producto se borró mientras tanto). Su detalle se conservó en este dispositivo.',
+            detalles: [
+                { etiqueta: 'Fecha', valor: new Date(venta.fecha).toLocaleString('es-MX') },
+                { etiqueta: 'Total', valor: `$${Number(pendiente.total || 0).toFixed(2)}`, destacado: true },
+                { etiqueta: 'Pago', valor: metodo },
+                { etiqueta: 'Productos', valor: productos }
+            ],
+            nota: 'Si el cliente ya pagó, vuelve a capturarla: los productos regresan al carrito y la cobras con «pago exacto».',
+            botones: [
+                { id: 'despues', texto: 'Más tarde', variante: 'secondary' },
+                { id: 'recapturar', texto: 'Volver a capturar', variante: 'primary', predeterminado: true }
+            ]
+        });
+        if (eleccion !== 'recapturar') return;
+        const r = this.ventasManager.restaurarVentaRechazada(id);
+        if (!r.success) { this.uiManager.advertencia(r.message); return; }
+        this.actualizarVistaVentaActual();
+        this.uiManager.info(r.destino === 'carrito'
+            ? 'Los productos están en el carrito. Revísalos y cobra con «pago exacto».'
+            : 'La venta quedó en espera: recupérala cuando termines la venta actual.');
+    }
+
+    /** Ventas rechazadas que siguen guardadas en este dispositivo (p. ej. tras recargar) */
+    _avisarVentasRechazadasGuardadas() {
+        const guardadas = this.ventasManager.obtenerVentasRechazadas();
+        if (guardadas.length === 0) return;
+        // Se avisa de la más reciente; las demás se ofrecen al cerrar ese aviso
+        const [ultima] = guardadas.slice(-1);
+        this.notificarVentaNoSincronizada(ultima, new Error(ultima.motivo || 'Rechazada al sincronizar'));
     }
 
     /** Lo llama AuditoriaManager cuando un registro de auditoría no se pudo guardar */
@@ -370,7 +418,7 @@ class TiendaApp {
             this.uiManager.exito(`${sincronizadas.length} venta(s) hecha(s) sin conexión ya se sincronizaron.`);
         }
         for (const p of rechazadas) {
-            this.notificarVentaNoSincronizada({ id: p.id, ticket: p.ticket }, new Error('Rechazada al sincronizar'));
+            this.notificarVentaNoSincronizada(p, new Error('Rechazada al sincronizar'));
         }
     }
 
@@ -608,6 +656,9 @@ class TiendaApp {
             }
             // Cada perfil entra en la primera sección que SÍ puede usar
             this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
+            // A-01: ¿quedó un cobro con tarjeta sin resolver antes de recargar?
+            this._revisarCobroTarjetaPendiente();
+            this._avisarVentasRechazadasGuardadas();
             this._mostrarNIPGenerado();
             this._mostrarRetornoOAuthMP();
             this._tareasEnSegundoPlano();
@@ -2063,9 +2114,65 @@ class TiendaApp {
     // COBRO CON TARJETA — MERCADO PAGO (Orders API v1)
     // ============================================================
 
-    abrirModalCobrarTarjeta() {
+    /**
+     * A-01: al abrir la app, un cobro con tarjeta que quedó sin resolver (se
+     * recargó la página o se cerró el navegador con la order en la terminal)
+     * se consulta a Mercado Pago:
+     *   · terminó sin pago → se libera el carrito;
+     *   · sigue activo o ya se pagó → se reabre la ventana de cobro para
+     *     registrar la venta o cancelarlo, como si nunca se hubiera cerrado.
+     * Sin respuesta de Mercado Pago el carrito sigue bloqueado y se reintenta
+     * al volver la conexión: así no se cobra dos veces ni se pierde un pago.
+     */
+    async _revisarCobroTarjetaPendiente() {
+        const pendiente = this.ventasManager.cobroTarjetaPendiente();
+        if (!pendiente || this._cobro || this._revisandoCobro) return;
+        this._revisandoCobro = true;
+        try {
+            const order  = await this.mercadoPagoManager.obtenerEstadoOrder(pendiente.orderId);
+            const estado = order?.status || null;
+            if (this._cobro || !this.ventasManager.cobroTarjetaPendiente()) return;
+
+            if (!estado) {
+                this.uiManager.advertencia(
+                    `Hay un cobro con tarjeta de $${pendiente.total.toFixed(2)} sin confirmar (order ${pendiente.orderId}). ` +
+                    'No se pudo consultar a Mercado Pago: el carrito queda bloqueado y se revisará al volver la conexión. ' +
+                    'No lo cobres de otra forma todavía.',
+                    { titulo: 'Cobro con tarjeta pendiente', persistente: true });
+                window.addEventListener('online', () => this._revisarCobroTarjetaPendiente(), { once: true });
+                return;
+            }
+
+            if (['canceled', 'expired', 'failed', 'refunded'].includes(estado)) {
+                this.ventasManager.olvidarCobroTarjeta();
+                this.ventasManager.bloquearPorCobro(false);
+                this.auditoriaManager.registrar('PAGO_TARJETA_CANCELADO', {
+                    terminal: pendiente.terminal?.nombre || '-',
+                    orderId:  pendiente.orderId,
+                    monto:    `$${pendiente.total.toFixed(2)}`,
+                    motivo:   `Recuperado al abrir la app: ${estado}`
+                });
+                this.actualizarVistaVentaActual();
+                this.uiManager.info(
+                    `El cobro con tarjeta que quedó pendiente terminó sin pago (${this.mercadoPagoManager.describirEstado(estado).texto}). ` +
+                    'El carrito está libre: cóbralo de nuevo.',
+                    { titulo: 'Cobro con tarjeta', duracion: 12000 });
+                return;
+            }
+
+            this.abrirModalCobrarTarjeta({ recuperado: { ...pendiente, estado } });
+        } catch (error) {
+            console.error('[MP] No se pudo revisar el cobro pendiente:', error);
+        } finally {
+            this._revisandoCobro = false;
+        }
+    }
+
+    abrirModalCobrarTarjeta({ recuperado = null } = {}) {
         // Cobro en curso: volver a mostrarlo, sin olvidar su order
         if (this._cobro) { this.abrirModal('modalCobrarTarjeta'); return; }
+        // A-01: un cobro que quedó en curso antes de recargar la página
+        if (recuperado) { this._reabrirCobroRecuperado(recuperado); return; }
 
         if (navigator.onLine === false) {
             this.uiManager.advertencia('El cobro con tarjeta necesita internet. Sin conexión solo se puede cobrar en efectivo.');
@@ -2084,9 +2191,13 @@ class TiendaApp {
             return;
         }
 
-        const total      = this.ventasManager.calcularTotal();
+        this._pintarVentanaCobro(this.ventasManager.calcularTotal(), terminales);
+    }
+
+    /** Ventana de cobro con tarjeta (paso 1: elegir terminal; paso 2: estado de la order) */
+    _pintarVentanaCobro(total, terminales) {
         const contenedor = document.getElementById('cobrarTarjetaContenido');
-        if (!contenedor) return;
+        if (!contenedor) return false;
 
         this.mercadoPagoManager.limpiarOrderActual();
 
@@ -2184,11 +2295,82 @@ class TiendaApp {
         }
 
         this.abrirModal('modalCobrarTarjeta');
+        return true;
+    }
+
+    /**
+     * Reconstruye la ventana de cobro de una order que siguió viva tras una
+     * recarga (A-01): la terminal puede estar cobrando, o ya cobró.
+     */
+    _reabrirCobroRecuperado(pendiente) {
+        const terminal = pendiente.terminal || {};
+        const contenedor = document.getElementById('cobrarTarjetaContenido');
+        if (!contenedor) return;
+
+        if (this.ventasManager.obtenerVentaActual().length === 0) {
+            // El carrito se perdió (datos del navegador borrados a medias): sin
+            // productos no hay venta que registrar; se avisa para conciliarlo a mano.
+            this.ventasManager.olvidarCobroTarjeta();
+            this.ventasManager.bloquearPorCobro(false);
+            this.uiManager.error(
+                `La order ${pendiente.orderId} por $${pendiente.total.toFixed(2)} sigue ${pendiente.estado === 'processed' ? 'PAGADA' : 'activa'} ` +
+                'pero ya no está el carrito que se cobraba. Revisa la terminal y el registro de Mercado Pago, y captura la venta a mano.',
+                { titulo: 'Cobro con tarjeta pendiente', persistente: true });
+            return;
+        }
+
+        // La ventana de siempre, con la única terminal que importa
+        const pintada = this._pintarVentanaCobro(pendiente.total, [{
+            id: terminal.id || '', terminalId: terminal.terminalId || '', nombre: terminal.nombre || 'Terminal'
+        }]);
+        if (!pintada) return;
+
+        const cobro = {
+            terminal: { id: terminal.id, terminalId: terminal.terminalId, nombre: terminal.nombre },
+            total:    pendiente.total,
+            orderId:  pendiente.orderId,
+            creando:  false,
+            cancelarSolicitado: false,
+            cancelando: false,
+            pagado:     pendiente.estado === 'processed',
+            simulado:   false,
+            registrando: false,
+            recuperado: true
+        };
+        this._cobro = cobro;
+        this.ventasManager.bloquearPorCobro(true);
+        this.mercadoPagoManager.restaurarOrderActual({
+            id: pendiente.orderId, terminalId: terminal.terminalId, monto: pendiente.total, status: pendiente.estado
+        });
+
+        document.getElementById('mpPaso1')?.classList.add('hidden');
+        document.getElementById('mpPaso2')?.classList.remove('hidden');
+        const orderBadge = document.getElementById('mpOrderIdBadge');
+        if (orderBadge) {
+            orderBadge.textContent = `Order ID: ${pendiente.orderId} (recuperada)`;
+            orderBadge.classList.remove('hidden');
+        }
+        this._actualizarEstadoMP(pendiente.estado);
+        this.registroMPManager.registrar('cobro', 'aviso', 'Cobro recuperado al abrir la app', { orderId: pendiente.orderId, estado: pendiente.estado });
+
+        if (!ESTADOS_FINALES_MP.includes(pendiente.estado)) {
+            this.mercadoPagoManager.setOnEstadoCambia((estado, order) => {
+                this._actualizarEstadoMP(estado, order?.transactions?.payments?.[0]?.status_detail);
+                this._auditarCierreTarjeta(estado);
+            });
+            this.mercadoPagoManager.iniciarPolling(pendiente.orderId);
+        }
+        this.uiManager.advertencia(
+            pendiente.estado === 'processed'
+                ? `El cobro con tarjeta de $${pendiente.total.toFixed(2)} SÍ se aprobó, pero la venta no se registró. Pulsa «Confirmar pago recibido».`
+                : 'Hay un cobro con tarjeta en curso desde antes de recargar. Termínalo en la terminal o cancélalo.',
+            { titulo: 'Cobro con tarjeta recuperado', duracion: 15000 });
     }
 
     /** Olvida el cobro. Llamar SOLO cuando ya no puede cobrar o la venta se guardó */
     _finalizarCobro() {
         this.mercadoPagoManager.limpiarOrderActual();
+        this.ventasManager.olvidarCobroTarjeta();
         this.ventasManager.bloquearPorCobro(false);
         clearTimeout(this._avisoTerminal);
         this._cobro = null;
@@ -2275,6 +2457,8 @@ class TiendaApp {
 
         cobro.orderId = resultado.orderId;
         cobro.creando = false;
+        // A-01: la order queda anotada con el carrito, por si se cierra el navegador
+        this.ventasManager.registrarCobroTarjeta({ orderId: resultado.orderId, terminal: cobro.terminal, total: cobro.total });
 
         const orderBadge = document.getElementById('mpOrderIdBadge');
         if (orderBadge) {
