@@ -116,3 +116,53 @@ test('si el caché perdió el documento testigo se vuelve a leer todo', async ()
     s2.detener();
     void uid;
 });
+
+test('un borrado hecho en otro dispositivo llega por su marca y sale del caché', async () => {
+    const uid = uidNuevo('sync');
+    await sembrar(entorno, async db => {
+        await db.doc(`users/${uid}`).set({ accesoTotal: true });
+        for (const id of ['c0', 'c1', 'c2']) {
+            await db.doc(`users/${uid}/clientes/${id}`).set({ nombre: `Cliente ${id}`, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+        }
+    });
+    const db = usarCuenta(entorno, uid, claimsDe());
+
+    const s1 = StorageManager.escuchar('clientes', () => {}, { incremental: 'clientes', borrables: true });
+    assert.equal((await s1.primera).length, 3);
+    assert.ok(await hasta(() => [...localStorage._m.keys()].some(k => k.endsWith(':clientes'))));
+    const fijar = ['c0', 'c1', 'c2'].map(id => db.doc(`users/${uid}/clientes/${id}`).onSnapshot(() => {}));
+    await espera(200);
+    s1.detener();
+
+    // Otro dispositivo borra c1 (con su marca) y agrega c3
+    await sembrar(entorno, async otro => {
+        const lote = otro.batch();
+        lote.delete(otro.doc(`users/${uid}/clientes/c1`));
+        lote.set(otro.doc(`users/${uid}/eliminados/clientes__c1`), { coleccion: 'clientes', docId: 'c1', updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+        lote.set(otro.doc(`users/${uid}/clientes/c3`), { nombre: 'Cliente c3', updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+        await lote.commit();
+    });
+
+    let lista = [];
+    const s2 = StorageManager.escuchar('clientes', docs => { lista = docs; }, { incremental: 'clientes', borrables: true });
+    await s2.primera;
+    assert.equal(StorageManager.modoSync.clientes, 'incremental');
+    assert.ok(await hasta(() => lista.length === 3 && !lista.some(c => c.id === 'c1') && lista.some(c => c.id === 'c3')),
+        `debe quitar c1 y agregar c3 (vio ${lista.map(c => c.id).join(',')})`);
+    s2.detener();
+    fijar.forEach(f => f());
+});
+
+test('StorageManager.delete deja la marca de borrado y las reglas la aceptan', async () => {
+    const uid = uidNuevo('sync');
+    await sembrar(entorno, db => db.doc(`users/${uid}/terminales/t1`).set({ nombre: 'Caja 1' }));
+    const db = usarCuenta(entorno, uid, claimsDe());
+    const r = await StorageManager.delete('terminales', 't1');
+    assert.equal(r.success, true, r.error);
+    const marca = (await db.doc(`users/${uid}/eliminados/terminales__t1`).get()).data();
+    assert.equal(marca.coleccion, 'terminales');
+    assert.equal(marca.docId, 't1');
+    // Una marca no se puede borrar ni falsear
+    await assert.rejects(db.doc(`users/${uid}/eliminados/terminales__t1`).delete());
+    await assert.rejects(db.doc(`users/${uid}/eliminados/productos__otro`).set({ coleccion: 'productos', docId: 'x', updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
+});

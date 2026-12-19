@@ -144,6 +144,20 @@ service cloud.firestore {
       match /auditoria/{id} {
         allow read, create: if esDueno();
       }
+
+      // ── Marcas de borrado (sincronización incremental) ──
+      // Al borrar un producto, cliente, proveedor o pedido se deja aquí su
+      // marca con la hora del servidor, para que los otros dispositivos lo
+      // quiten de su caché. Las marcas no se borran.
+      match /eliminados/{id} {
+        allow read: if esDueno();
+        allow create, update: if esDueno()
+          && request.resource.data.keys().hasOnly(['coleccion', 'docId', 'updatedAt'])
+          && request.resource.data.coleccion in ['productos', 'clientes', 'proveedores', 'pedidos', 'terminales']
+          && request.resource.data.docId is string
+          && id == request.resource.data.coleccion + '__' + request.resource.data.docId
+          && request.resource.data.updatedAt == request.time;
+      }
       match /visitasProveedor/{id} {
         allow read: if esDueno();
         allow create: if esDueno() && planPro();
@@ -262,7 +276,7 @@ service cloud.firestore {
                              'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
                              'totalesDiarios', 'mercadoPago', 'mpRegistro',
                              'devolucionesVenta', 'turnosCaja', 'contadores', 'clientes',
-                             'paquetesCanjeados']);
+                             'paquetesCanjeados', 'eliminados']);
       }
     }
   }

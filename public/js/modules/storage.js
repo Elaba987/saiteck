@@ -38,6 +38,26 @@ function masReciente(docs, campo = 'updatedAt') {
     return mejor;
 }
 
+/**
+ * Marcas de borrado: en las colecciones donde sí se borran documentos
+ * (productos, clientes, proveedores, pedidos), cada borrado deja además
+ * `eliminados/{coleccion}__{id}` con la hora del servidor. Así otro dispositivo
+ * que sincroniza de forma incremental se entera del borrado y lo quita de su caché.
+ */
+export const COLECCION_ELIMINADOS = 'eliminados';
+const idEliminado = (coleccion, docId) => `${coleccion}__${docId}`;
+const clavePorQuitar = (clave) => `saiteck:sync:v${SYNC_VERSION}:${window.currentUser?.uid || ''}:${clave}:porQuitar`;
+
+function leerPorQuitar(clave) {
+    try { return JSON.parse(localStorage.getItem(clavePorQuitar(clave)) || '[]'); } catch (_) { return []; }
+}
+function guardarPorQuitar(clave, ids) {
+    try {
+        if (ids.length) localStorage.setItem(clavePorQuitar(clave), JSON.stringify(ids));
+        else localStorage.removeItem(clavePorQuitar(clave));
+    } catch (_) { /* sin almacenamiento local */ }
+}
+
 /** Decide cómo arrancar: 'completa' (leer todo) o 'incremental' (caché + cambios) */
 export function decidirSincronizacion(registro, { persistencia = true, ahora = Date.now() } = {}) {
     if (!persistencia || !registro || !registro.testigo || typeof registro.s !== 'number') return 'completa';
@@ -186,11 +206,22 @@ export const StorageManager = {
         }
     },
 
+    /**
+     * Deja la marca de borrado de `coleccion/docId` en la misma transacción o
+     * lote que borra el documento (ver COLECCION_ELIMINADOS).
+     */
+    marcarEliminado(escritor, coleccion, docId) {
+        const ref = this.getUserCollection(COLECCION_ELIMINADOS).doc(idEliminado(coleccion, docId));
+        escritor.set(ref, { coleccion, docId: String(docId), updatedAt: this.marcaServidor() });
+    },
+
     // Eliminar un documento
     async delete(collectionName, docId) {
         try {
-            const collection = this.getUserCollection(collectionName);
-            await collection.doc(docId).delete();
+            const lote = window.db.batch();
+            lote.delete(this.getUserCollection(collectionName).doc(docId));
+            this.marcarEliminado(lote, collectionName, docId);
+            await lote.commit();
 
             return { success: true };
         } catch (error) {
@@ -259,9 +290,9 @@ export const StorageManager = {
      * por colección en lugar de leer y luego volver a escuchar.
      * @returns {{detener: Function, primera: Promise<object[]>}}
      */
-    escuchar(collectionName, callback, { metadata = false, donde = [], orden, limite = null, esperaMs = 25000, incremental = null, campoMarca = 'updatedAt' } = {}) {
+    escuchar(collectionName, callback, { metadata = false, donde = [], orden, limite = null, esperaMs = 25000, incremental = null, campoMarca = 'updatedAt', borrables = false } = {}) {
         if (incremental) {
-            return this._escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave: incremental, campoMarca });
+            return this._escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave: incremental, campoMarca, borrables });
         }
         let resolverPrimera, rechazarPrimera, primeraListo = false;
         const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
@@ -326,8 +357,10 @@ export const StorageManager = {
     },
 
     /**
-     * escuchar() con sincronización incremental. SOLO para colecciones donde
-     * no se borran documentos (ventas, gastos, abonos, retiros, bajas, turnos)
+     * escuchar() con sincronización incremental. Para colecciones donde no se
+     * borran documentos (ventas, gastos, abonos, retiros, bajas, turnos) o, con
+     * `borrables: true`, donde cada borrado deja su marca en COLECCION_ELIMINADOS
+     * (productos, clientes, proveedores, pedidos),
      * y toda escritura pone `campoMarca` (por omisión `updatedAt`) con la hora
      * del servidor. La auditoría usa `createdAt` porque nunca se modifica.
      *
@@ -344,7 +377,7 @@ export const StorageManager = {
      * «testigo» (el de la marca): si el navegador borró los datos, se lee todo.
      * @returns {{detener: Function, primera: Promise<object[]>}}
      */
-    _escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave, campoMarca = 'updatedAt' }) {
+    _escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave, campoMarca = 'updatedAt', borrables = false }) {
         let resolverPrimera, rechazarPrimera, primeraListo = false, detenido = false;
         const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
         primera.catch(() => { /* quien no espera la primera carga no necesita el error */ });
@@ -358,11 +391,13 @@ export const StorageManager = {
         let cancelar = [];
         const detener = () => { detenido = true; clearTimeout(temporizador); cancelar.forEach(c => { try { c(); } catch (_) { /* ya detenido */ } }); cancelar = []; };
 
+        const quitados = new Set();   // borrados avisados que aún siguen en el caché
         const entregar = (snapshot, desdeCache) => {
-            const docs = snapshot.docs.map(aObjeto);
+            const vivos = quitados.size ? snapshot.docs.filter(d => !quitados.has(d.id)) : snapshot.docs;
+            const docs = vivos.map(aObjeto);
             terminarPrimera(resolverPrimera, docs);
             if (!metadata) { callback(docs); return; }
-            const idsPendientes = snapshot.docs.filter(d => d.metadata.hasPendingWrites).map(d => d.id);
+            const idsPendientes = vivos.filter(d => d.metadata.hasPendingWrites).map(d => d.id);
             callback(docs, { pendientes: idsPendientes.length, idsPendientes, desdeCache });
         };
         const alFallar = (error) => {
@@ -420,6 +455,28 @@ export const StorageManager = {
                 cambiosListos = true;
                 if (cambio) emitir();
             }, alFallar));
+            // 3) Borrados hechos en otros dispositivos desde la marca
+            if (borrables) {
+                const quitar = async (docId) => {
+                    if (quitados.has(docId)) return;
+                    quitados.add(docId);
+                    emitir();
+                    // Leer del servidor un documento que ya no existe lo borra del caché
+                    const ref = coleccion.doc(docId);
+                    try {
+                        const enCache = await ref.get({ source: 'cache' }).then(s => s.exists, () => false);
+                        if (enCache) await ref.get({ source: 'server' });
+                        guardarPorQuitar(clave, leerPorQuitar(clave).filter(id => id !== docId));
+                    } catch (_) {
+                        // Sin conexión: se reintenta en la próxima apertura
+                        guardarPorQuitar(clave, [...new Set([...leerPorQuitar(clave), docId])]);
+                    }
+                };
+                leerPorQuitar(clave).forEach(quitar);
+                cancelar.push(this.getUserCollection(COLECCION_ELIMINADOS).where('updatedAt', '>', desde).onSnapshot((snapshot) => {
+                    snapshot.docs.forEach(d => { if (d.get('coleccion') === collectionName && d.get('docId')) quitar(String(d.get('docId'))); });
+                }, alFallar));
+            }
         };
 
         (async () => {

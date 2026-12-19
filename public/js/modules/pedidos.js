@@ -39,10 +39,10 @@ export class PedidosManager {
             if (callback) callback(this.pedidos);
         };
         const alPend = StorageManager.escuchar(STORAGE_KEYS.PEDIDOS, (lista) => { pendientes = lista; combinar(); },
-            { donde: [['completado', '==', false]], orden: null });
+            { donde: [['completado', '==', false]], orden: null, incremental: 'pedidos:pendientes', borrables: true });
         const alRecib = StorageManager.escuchar(STORAGE_KEYS.PEDIDOS, (lista) => { recibidos = lista; combinar(); },
             { donde: [['fechaCompletado', '>=', inicioDeVentanaISO(new Date(), VENTANA_COMPRAS_DIAS)]],
-              orden: ['fechaCompletado', 'desc'] });
+              orden: ['fechaCompletado', 'desc'], incremental: `pedidos:recibidos${VENTANA_COMPRAS_DIAS}`, borrables: true });
         this.unsubscribe = () => { alPend.detener(); alRecib.detener(); };
         return Promise.all([alPend.primera, alRecib.primera]).then(() => this.pedidos);
     }
@@ -274,6 +274,7 @@ export class PedidosManager {
                         throw errorNegocio('No se pueden eliminar pedidos completados. Están guardados en reportes.');
                     }
                     tx.delete(ref);
+                    StorageManager.marcarEliminado(tx, STORAGE_KEYS.PEDIDOS, pedidoId);
                     this._auditoria?.registrarEn(tx, 'PEDIDO_ELIMINAR', {
                         proveedor: pedido.proveedorNombre,
                         productos: pedido.items.length

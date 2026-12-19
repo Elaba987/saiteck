@@ -247,3 +247,17 @@ Menor consumo de Firebase (sincronización incremental)
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.3 - 19 de Diciembre de 2026
+Sincronización incremental, segunda fase
+- Productos, clientes, proveedores, pedidos y visitas a proveedores también usan lo guardado en el
+  dispositivo y solo piden al servidor lo que cambió.
+- Borrar un producto, cliente, proveedor, pedido o terminal deja una marca en la colección nueva
+  'eliminados' (en la misma operación). Los otros dispositivos la reciben y quitan el documento de
+  su caché. Reglas nuevas: las marcas solo se crean con la hora del servidor y no se borran.
+- Despliegue: reglas y hosting (firebase deploy --only firestore:rules,hosting).
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
