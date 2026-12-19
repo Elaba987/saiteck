@@ -133,7 +133,7 @@ export class ProductosManager {
         const bajas = StorageManager.escuchar(STORAGE_KEYS.BAJAS, (lista) => {
             this.bajas = lista;
             if (callback) callback(this.productos);
-        });
+        }, { incremental: STORAGE_KEYS.BAJAS });   // las bajas nunca se modifican ni se borran
         this.unsubscribe = prod.detener;
         this.unsubscribeBajas = bajas.detener;
         return Promise.all([prod.primera, bajas.primera]).then(() => this.productos);

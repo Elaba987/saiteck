@@ -229,3 +229,21 @@ Paquetes de productos con clave de un solo uso
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.2 - 19 de Diciembre de 2026
+Menor consumo de Firebase (sincronización incremental)
+- Ventas de los últimos 45 días, ventas a fiado, gastos, turnos y retiros de caja, bajas de
+  inventario, abonos y auditoría: la app usa lo que ya tiene guardado en el dispositivo y pide al
+  servidor solo lo que cambió desde la última vez. Antes cada apertura (o regreso tras 30 min sin
+  conexión) volvía a leer todo. Cada 7 días se hace una lectura completa de control.
+- Panel de administración: ya no lee la auditoría dos veces al abrirse.
+- Cobros con terminal: la consulta de respaldo pasa de 15 s a 30 s (el webhook avisa en tiempo real).
+- Firebase SDK 10.7.1 → 10.14.1 (necesario para escuchar solo el caché local). Service worker v14.
+- Hosting ya no publica el archivo de diseño logo_saiteck(1).xcf.
+- Productos, clientes, proveedores y pedidos siguen con lectura completa (se pueden borrar
+  documentos; requieren otro mecanismo).
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

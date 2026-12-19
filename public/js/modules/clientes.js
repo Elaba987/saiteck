@@ -48,10 +48,11 @@ export class ClientesManager {
             this.clientes = clientes;
             if (callback) callback();
         });
+        // Los abonos solo se agregan o anulan (nunca se borran): sincronización incremental
         this._unsubAbonos = StorageManager.onSnapshot(STORAGE_KEYS.ABONOS, (abonos) => {
             this.abonos = abonos;
             if (callback) callback();
-        });
+        }, { incremental: STORAGE_KEYS.ABONOS });
     }
 
     detenerEscucha() {

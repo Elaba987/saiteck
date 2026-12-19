@@ -47,14 +47,15 @@ export class CajaManager {
     setAuditoriaManager(m) { this._auditoria = m; }
 
     iniciarEscucha(callback) {
+        // Sincronización incremental: turnos y retiros nunca se borran (firestore.rules)
         this._unsubTurnos = StorageManager.onSnapshot(STORAGE_KEYS.TURNOS, (turnos) => {
             this.turnos = turnos;
             if (callback) callback();
-        });
+        }, { incremental: STORAGE_KEYS.TURNOS });
         this._unsubRetiros = StorageManager.onSnapshot(STORAGE_KEYS.RETIROS, (retiros) => {
             this.retiros = retiros;
             if (callback) callback();
-        });
+        }, { incremental: STORAGE_KEYS.RETIROS });
     }
 
     detenerEscucha() {

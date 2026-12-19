@@ -2,7 +2,53 @@
 
 const aObjeto = doc => ({ ...doc.data(), id: doc.id }); // el id real siempre prevalece
 
+// ── Sincronización incremental (costos) ──
+// Un listener normal vuelve a cobrar TODOS sus documentos cada vez que la app
+// abre o regresa tras más de 30 minutos sin conexión. Para las colecciones
+// que solo crecen (no se borran documentos; ver firestore.rules), la app puede
+// leer lo que ya tiene en el caché del dispositivo y pedir al servidor solo lo
+// que cambió desde la última vez (`updatedAt` mayor a la marca guardada).
+const SYNC_VERSION = 1;
+/** Cada cuántos días se vuelve a leer todo, por si el caché del dispositivo perdió algo */
+export const DIAS_SINCRONIZACION_COMPLETA = 7;
+const MS_DIA = 24 * 60 * 60 * 1000;
+const claveSync = (clave) => `saiteck:sync:v${SYNC_VERSION}:${window.currentUser?.uid || ''}:${clave}`;
+
+function leerSync(clave) {
+    try {
+        const r = JSON.parse(localStorage.getItem(claveSync(clave)) || 'null');
+        return r && r.v === SYNC_VERSION ? r : null;
+    } catch (_) { return null; }
+}
+
+function guardarSync(clave, datos) {
+    try { localStorage.setItem(claveSync(clave), JSON.stringify({ v: SYNC_VERSION, ...datos })); } catch (_) { /* sin almacenamiento local: la próxima vez se lee completo */ }
+}
+
+/** El documento con `updatedAt` más reciente (ya confirmado por el servidor), o null */
+function masReciente(docs, campo = 'updatedAt') {
+    let mejor = null;
+    for (const d of docs) {
+        const t = d.get(campo);
+        if (!t || typeof t.toMillis !== 'function') continue; // pendiente de llegar al servidor
+        if (!mejor || t.seconds > mejor.t.seconds || (t.seconds === mejor.t.seconds && t.nanoseconds > mejor.t.nanoseconds)) {
+            mejor = { t, id: d.id };
+        }
+    }
+    return mejor;
+}
+
+/** Decide cómo arrancar: 'completa' (leer todo) o 'incremental' (caché + cambios) */
+export function decidirSincronizacion(registro, { persistencia = true, ahora = Date.now() } = {}) {
+    if (!persistencia || !registro || !registro.testigo || typeof registro.s !== 'number') return 'completa';
+    if (!(ahora - (registro.completa || 0) < DIAS_SINCRONIZACION_COMPLETA * MS_DIA)) return 'completa';
+    return 'incremental';
+}
+
 export const StorageManager = {
+    /** Cómo arrancó cada sincronización incremental: 'completa' o 'incremental' (diagnóstico y pruebas) */
+    modoSync: {},
+
     // Obtener la colección del usuario actual
     getUserCollection(collectionName) {
         if (!window.currentUser) {
@@ -161,6 +207,8 @@ export const StorageManager = {
     //   donde: [[campo, operador, valor], ...]   filtros de Firestore
     //   orden: [campo, 'asc'|'desc'] | null      por omisión updatedAt desc; null = sin orden
     //   limite: número máximo de documentos
+    //   incremental: clave de sincronización incremental (ver _escucharIncremental)
+    //   campoMarca: campo con la hora del servidor de la última escritura
     // Cuidado: filtrar por un campo y ordenar por OTRO exige un índice compuesto;
     // filtrar y ordenar por el mismo campo (o filtrar solo por igualdad sin
     // orden) no.
@@ -211,7 +259,10 @@ export const StorageManager = {
      * por colección en lugar de leer y luego volver a escuchar.
      * @returns {{detener: Function, primera: Promise<object[]>}}
      */
-    escuchar(collectionName, callback, { metadata = false, donde = [], orden, limite = null, esperaMs = 25000 } = {}) {
+    escuchar(collectionName, callback, { metadata = false, donde = [], orden, limite = null, esperaMs = 25000, incremental = null, campoMarca = 'updatedAt' } = {}) {
+        if (incremental) {
+            return this._escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave: incremental, campoMarca });
+        }
         let resolverPrimera, rechazarPrimera, primeraListo = false;
         const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
         primera.catch(() => { /* quien no espera la primera carga no necesita el error */ });
@@ -262,6 +313,130 @@ export const StorageManager = {
             terminarPrimera(rechazarPrimera, error);
         }
         return { detener: () => detener(), primera };
+    },
+
+    /** Arma la consulta de escuchar() (filtros, orden y límite) */
+    _consulta(collectionName, { donde = [], orden, limite = null } = {}) {
+        let consulta = this.getUserCollection(collectionName);
+        for (const [campo, operador, valor] of donde) consulta = consulta.where(campo, operador, valor);
+        const [campoOrden, direccion] = orden === undefined ? ['updatedAt', 'desc'] : (orden || [null]);
+        if (campoOrden) consulta = consulta.orderBy(campoOrden, direccion || 'asc');
+        if (limite) consulta = consulta.limit(limite);
+        return consulta;
+    },
+
+    /**
+     * escuchar() con sincronización incremental. SOLO para colecciones donde
+     * no se borran documentos (ventas, gastos, abonos, retiros, bajas, turnos)
+     * y toda escritura pone `campoMarca` (por omisión `updatedAt`) con la hora
+     * del servidor. La auditoría usa `createdAt` porque nunca se modifica.
+     *
+     *  · Arranque completo (primera vez, sin persistencia, o cada
+     *    DIAS_SINCRONIZACION_COMPLETA días): igual que un listener normal; al
+     *    recibir datos del servidor guarda la marca `updatedAt` más reciente.
+     *  · Arranque incremental: la consulta se escucha SOLO del caché local
+     *    (gratis, incluye lo guardado sin conexión) y un segundo listener pide
+     *    al servidor únicamente los documentos con `updatedAt` posterior a la
+     *    marca. Lo que trae ese listener entra al caché y la consulta local se
+     *    actualiza sola.
+     *
+     * Antes de confiar en el caché se comprueba que siga ahí el documento
+     * «testigo» (el de la marca): si el navegador borró los datos, se lee todo.
+     * @returns {{detener: Function, primera: Promise<object[]>}}
+     */
+    _escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave, campoMarca = 'updatedAt' }) {
+        let resolverPrimera, rechazarPrimera, primeraListo = false, detenido = false;
+        const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
+        primera.catch(() => { /* quien no espera la primera carga no necesita el error */ });
+        const terminarPrimera = (fn, valor) => {
+            if (primeraListo) return;
+            primeraListo = true;
+            clearTimeout(temporizador);
+            fn(valor);
+        };
+        const temporizador = setTimeout(() => terminarPrimera(rechazarPrimera, new Error(`Tiempo de espera al leer ${collectionName}`)), esperaMs);
+        let cancelar = [];
+        const detener = () => { detenido = true; clearTimeout(temporizador); cancelar.forEach(c => { try { c(); } catch (_) { /* ya detenido */ } }); cancelar = []; };
+
+        const entregar = (snapshot, desdeCache) => {
+            const docs = snapshot.docs.map(aObjeto);
+            terminarPrimera(resolverPrimera, docs);
+            if (!metadata) { callback(docs); return; }
+            const idsPendientes = snapshot.docs.filter(d => d.metadata.hasPendingWrites).map(d => d.id);
+            callback(docs, { pendientes: idsPendientes.length, idsPendientes, desdeCache });
+        };
+        const alFallar = (error) => {
+            console.error(`Error en snapshot de ${collectionName}:`, error);
+            terminarPrimera(rechazarPrimera, error);
+            window.appInstance?.notificarErrorSincronizacion?.(collectionName, error);
+        };
+        // Guarda la marca más reciente que confirmó el servidor (nunca retrocede)
+        const anotar = (docs, completa) => {
+            const nuevo = masReciente(docs, campoMarca);
+            const previo = leerSync(clave);
+            const base = completa ? { completa: Date.now() } : { completa: previo?.completa || 0 };
+            if (!nuevo) { if (completa && previo) guardarSync(clave, { ...previo, ...base }); return; }
+            const masNuevo = !previo || nuevo.t.seconds > previo.s || (nuevo.t.seconds === previo.s && nuevo.t.nanoseconds > previo.n);
+            if (masNuevo) guardarSync(clave, { s: nuevo.t.seconds, n: nuevo.t.nanoseconds, testigo: nuevo.id, ...base });
+            else if (completa) guardarSync(clave, { ...previo, ...base });
+        };
+
+        let consulta, coleccion;
+        try {
+            consulta = this._consulta(collectionName, { donde, orden, limite });
+            coleccion = this.getUserCollection(collectionName);
+        } catch (error) {
+            alFallar(error);
+            return { detener, primera };
+        }
+
+        const arranqueCompleto = () => {
+            if (detenido) return;
+            this.modoSync[clave] = 'completa';
+            const opciones = { includeMetadataChanges: !!metadata };
+            cancelar.push(consulta.onSnapshot(opciones, (snapshot) => {
+                if (!snapshot.metadata.fromCache) anotar(snapshot.docs, true);
+                entregar(snapshot, snapshot.metadata.fromCache);
+            }, alFallar));
+        };
+
+        const arranqueIncremental = (registro) => {
+            if (detenido) return;
+            this.modoSync[clave] = 'incremental';
+            let ultimoLocal = null, enLinea = false, cambiosListos = false;
+            const emitir = () => { if (ultimoLocal && (cambiosListos || primeraListo)) entregar(ultimoLocal, !enLinea); };
+            // 1) La consulta, solo desde el caché del dispositivo (no se cobra)
+            cancelar.push(consulta.onSnapshot({ includeMetadataChanges: true, source: 'cache' }, (snapshot) => {
+                ultimoLocal = snapshot;
+                emitir();
+            }, alFallar));
+            // 2) Solo lo que cambió en el servidor desde la marca
+            const desde = new firebase.firestore.Timestamp(registro.s, registro.n);
+            cancelar.push(coleccion.where(campoMarca, '>', desde).onSnapshot({ includeMetadataChanges: true }, (snapshot) => {
+                const ahoraEnLinea = !snapshot.metadata.fromCache;
+                if (ahoraEnLinea) anotar(snapshot.docs, false);
+                const cambio = ahoraEnLinea !== enLinea || !cambiosListos;
+                enLinea = ahoraEnLinea;
+                cambiosListos = true;
+                if (cambio) emitir();
+            }, alFallar));
+        };
+
+        (async () => {
+            const persistencia = await this.persistenciaActiva();
+            const registro = leerSync(clave);
+            if (decidirSincronizacion(registro, { persistencia }) === 'completa') { arranqueCompleto(); return; }
+            try {
+                const testigo = await coleccion.doc(String(registro.testigo)).get({ source: 'cache' });
+                if (!testigo.exists) throw new Error('sin testigo');
+            } catch (_) {
+                arranqueCompleto();   // el caché no tiene lo que creíamos: se lee todo
+                return;
+            }
+            arranqueIncremental(registro);
+        })().catch(alFallar);
+
+        return { detener, primera };
     },
 
     /**
