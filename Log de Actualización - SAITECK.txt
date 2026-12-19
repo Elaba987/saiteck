@@ -212,3 +212,20 @@ Mejoras en la interfaz
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.1 - 19 de Diciembre de 2026
+Paquetes de productos con clave de un solo uso
+- Formato de lista: Clave | Nombre producto | Precio de compra | Precio de venta | Stock | Granel
+  (solo nombre y precio de venta obligatorios; se acepta pegado de Excel, CSV o tabla con |).
+- Productos → "Cargar paquete con clave": el administrador canjea la clave (SAI-XXXX-XXXX-XXXX-XXXX),
+  revisa y corrige la lista (clave, nombre, precios, stock, granel) y la carga al inventario.
+  Lo que ya existe (misma clave o mismo nombre) se puede omitir o actualizar nombre y precios.
+- Productos → "Paquetes SaiTeck" (solo cuentas en SAITECK_ADMIN_UIDS): crear paquetes,
+  generar claves, ver su estado y anular claves sin usar.
+- Cloud Function paquetesProductos; claves guardadas solo como huella SHA-256; freno de 10
+  claves incorrectas por hora; reglas nuevas para paquetesCanjeados.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

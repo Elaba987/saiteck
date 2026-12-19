@@ -1423,3 +1423,20 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 /* ── Fase 5: cierre del día y listas con «Mostrar más» ── */
 .cierre-texto { padding: 14px 16px; margin: 10px 0 14px; border-radius: 14px; background: var(--glass-bg-strong); border: 1px solid rgba(var(--color-primario-rgb), 0.3); line-height: 1.6; font-size: 0.95rem; max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
 .fila-ver-mas td { text-align: center; padding: 14px 8px; }
+
+/* ── V 1.1: paquetes de productos con clave ── */
+.modal-content.modal-xl { max-width: 1100px; width: 96vw; }
+.input-clave-paquete { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; font-size: 1.05rem; }
+.textarea-lista { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85rem; white-space: pre; overflow-x: auto; }
+.paquete-encabezado { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.paquete-tabla { max-height: 55vh; overflow-y: auto; }
+.paquete-tabla input[type="text"], .paquete-tabla input[type="number"] { width: 100%; min-width: 70px; padding: 6px 8px; font-size: 0.88rem; }
+.paquete-tabla td.paq-nombre { min-width: 220px; }
+.paquete-tabla td.paq-clave input { min-width: 130px; font-variant-numeric: tabular-nums; }
+.paquete-tabla tr.paq-omitir td:not(:first-child) { opacity: 0.5; }
+.paquete-tabla tr.paq-existe td:first-child select { min-width: 150px; }
+.paquete-tabla .paq-existente { display: block; font-size: 0.75rem; color: var(--color-advertencia-ink); margin-top: 2px; }
+.paquete-tarjetas { display: flex; flex-direction: column; gap: 8px; }
+.paquete-tarjeta { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(var(--color-primario-rgb), 0.3); background: var(--glass-bg-strong); }
+.paquete-tarjeta .acciones { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.paquete-tarjeta .acciones input { width: 80px; padding: 6px 8px; }
