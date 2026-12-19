@@ -35,6 +35,7 @@ const { validarRetorno } = require('./oauth');
 const cuentas = require('./cuentasMP');
 const ordenes = require('./ordenesMP');
 const nip = require('./nip');
+const planes = require('./planes');
 const { registrar } = require('./registroMP');
 
 admin.initializeApp();
@@ -465,6 +466,19 @@ async function evaluarNip(seguridad, perfil, intento, ahora) {
     };
 }
 
+/**
+ * ¿El plan de la cuenta deja usar este perfil? Básico: principal + 1 usuario
+ * adicional; Pro: principal + 3. Cuenta los perfiles reales, así que también
+ * frena altas que se salten la pantalla. Lee dentro de la transacción.
+ */
+async function perfilFueraDePlan(tx, base, perfilId, perfil) {
+    if (perfilId === nip.ID_PRINCIPAL || perfil.esPrincipal === true) return false;
+    const [raiz, perfilesSnap] = await Promise.all([tx.get(base), tx.get(base.collection('perfiles'))]);
+    const plan = planes.planDeCuenta(raiz.exists && raiz.data().accesoTotal === true);
+    const perfiles = perfilesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    return !planes.perfilesHabilitados(perfiles, plan).has(perfilId);
+}
+
 exports.nipPerfil = onRequest(
     { cors: true, region: 'us-central1' },
     async (req, res) => {
@@ -522,6 +536,11 @@ exports.nipPerfil = onRequest(
                 if (!perfilSnap.exists) return { ok: false, codigo: 'perfil-inexistente' };
                 const perfil = perfilSnap.data();
                 const seg    = segSnap.exists ? segSnap.data() : {};
+
+                if (await perfilFueraDePlan(tx, base, perfilId, perfil)) {
+                    return { ok: false, codigo: 'fuera-de-plan',
+                        error: 'Tu plan no incluye más usuarios. Actualiza a Pro o elimina otro usuario.' };
+                }
 
                 if (accion === 'verificar') {
                     const r = await evaluarNip(seg, perfil, solicitud.nip, ahora);
@@ -585,7 +604,7 @@ exports.nipPerfil = onRequest(
             });
 
             if (!resultado.ok) {
-                const estado = resultado.codigo === 'sin-permiso' ? 403
+                const estado = ['sin-permiso', 'fuera-de-plan'].includes(resultado.codigo) ? 403
                              : resultado.codigo === 'perfil-inexistente' ? 404 : 200;
                 res.status(estado).json(resultado);
                 return;

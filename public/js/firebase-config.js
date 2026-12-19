@@ -53,32 +53,27 @@ async function cargarSuscripcionCuenta(uid) {
 
     if (docSnap.exists) {
       const data = docSnap.data();
-      // Plan Basic = false | Plan Pro = true
+      // Plan Básico = false | Plan Pro = true. Lo que incluye cada plan
+      // (módulos y usuarios adicionales) está en js/modules/planes.js.
       window.cuentaAccesoTotal = data.accesoTotal === true;
-      // Límite de usuarios secundarios controlado desde Firestore Console
-      window.cuentaMaxUsuarios = typeof data.maxUsuarios === 'number'
-        ? data.maxUsuarios
-        : 5;
     } else {
-      // Documento aún no creado en el nuevo proyecto → Crearlo con plan Basic por defecto
+      // Documento aún no creado → se crea con el plan Básico
       await window.db.collection('users').doc(uid).set({
         accesoTotal: false,
-        maxUsuarios: 5,
         creadoEn:    firebase.firestore.FieldValue.serverTimestamp()
       });
       window.cuentaAccesoTotal = false;
-      window.cuentaMaxUsuarios = 5;
     }
 
-    // Copia local: sin conexión y sin lectura previa, una cuenta Pro bajaría a Basic
+    // Copia local: sin conexión y sin lectura previa, una cuenta Pro bajaría a Básico
     try {
       localStorage.setItem(CLAVE_PLAN(uid), JSON.stringify({
-        accesoTotal: window.cuentaAccesoTotal, maxUsuarios: window.cuentaMaxUsuarios
+        accesoTotal: window.cuentaAccesoTotal
       }));
     } catch (_) { /* almacenamiento lleno o bloqueado: no es crítico */ }
 
     console.log(
-      `[Suscripción] ${uid} → plan: ${window.cuentaAccesoTotal ? 'Pro' : 'Basic'} | maxUsuarios: ${window.cuentaMaxUsuarios}`
+      `[Suscripción] ${uid} → plan: ${window.cuentaAccesoTotal ? 'Pro' : 'Básico'}`
     );
   } catch (error) {
     console.error('Error al leer suscripción de cuenta:', error);
@@ -86,8 +81,7 @@ async function cargarSuscripcionCuenta(uid) {
     let guardado = null;
     try { guardado = JSON.parse(localStorage.getItem(CLAVE_PLAN(uid)) || 'null'); } catch (_) { /* dato dañado */ }
     window.cuentaAccesoTotal = guardado?.accesoTotal === true;
-    window.cuentaMaxUsuarios = typeof guardado?.maxUsuarios === 'number' ? guardado.maxUsuarios : 5;
-    console.warn(`[Suscripción] Sin lectura del servidor: se usa el último plan conocido (${window.cuentaAccesoTotal ? 'Pro' : 'Basic'}).`);
+    console.warn(`[Suscripción] Sin lectura del servidor: se usa el último plan conocido (${window.cuentaAccesoTotal ? 'Pro' : 'Básico'}).`);
   }
 }
 

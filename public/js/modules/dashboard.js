@@ -68,6 +68,8 @@ export class DashboardManager {
     renderizar(contenedor) {
         const stats = this.obtenerEstadisticas();
         const meta  = window.configuracionManager?.obtenerMetaVentasDiaria() || 0;
+        // Proveedores y pedidos son del plan Pro
+        const veProveedores = window.appInstance?.usuariosManager?.tienePermiso('proveedores') ?? true;
 
         contenedor.innerHTML = `
             <div class="stat-card is-clickable" data-section="reportes">
@@ -75,10 +77,11 @@ export class DashboardManager {
                 <div class="stat-value">$${stats.ventasHoy.toFixed(2)}</div>
             </div>
             ${this._tarjetaUtilidad(stats)}
+            ${veProveedores ? `
             <div class="stat-card is-clickable" data-section="proveedores">
                 <h4>Proveedores Hoy</h4>
                 <div class="stat-value">${stats.proveedoresHoy}</div>
-            </div>
+            </div>` : ''}
             <div class="stat-card is-clickable" data-section="productos">
                 <h4>Por pedir</h4>
                 <div class="stat-value">${stats.productosPorPedir}</div>
@@ -343,6 +346,9 @@ export class DashboardManager {
     renderizarProximasVisitas() {
         const contenedor = document.getElementById('proximasVisitas');
         if (!contenedor) return;
+        const veProveedores = window.appInstance?.usuariosManager?.tienePermiso('proveedores') ?? true;
+        contenedor.closest('.card')?.classList.toggle('hidden', !veProveedores);
+        if (!veProveedores) { contenedor.innerHTML = ''; return; }
 
         const hoy = new Date();
         hoy.setHours(0, 0, 0, 0);
