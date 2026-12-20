@@ -126,7 +126,7 @@ export class GastosManager {
                 message: pendiente ? 'Gasto guardado; se sincroniza al volver el internet' : 'Gasto registrado'
             };
         } catch (error) {
-            return resultadoError(error, 'No se pudo registrar el gasto');
+            return resultadoError(error, 'No se pudo registrar el gasto', 'GAS-001');
         }
     }
 
@@ -152,7 +152,7 @@ export class GastosManager {
             await StorageManager.confirmarLote(lote);
             return { success: true, message: 'Gasto anulado' };
         } catch (error) {
-            return resultadoError(error, 'No se pudo anular el gasto');
+            return resultadoError(error, 'No se pudo anular el gasto', 'GAS-002');
         }
     }
 }

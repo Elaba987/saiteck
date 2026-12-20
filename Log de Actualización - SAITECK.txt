@@ -261,3 +261,30 @@ Sincronización incremental, segunda fase
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.4 - 20 de Diciembre de 2026
+Listo para el usuario final
+- Fiado: al anotar una venta a un cliente (también uno recién registrado) el aviso muestra lo que
+  debe ahora (saldo anterior + nueva venta). Antes podía decir "debe $0.00" porque la venta aún
+  no llegaba a la lista.
+- Venta a granel: cada producto a granel del carrito tiene botón "Editar" para corregir gramos o
+  precio sin quitarlo y volverlo a agregar. Respeta las existencias como al agregar.
+- Configuración → "Exigir caja abierta para cobrar" (apagado por defecto). Activo, ningún perfil
+  (tampoco administradores) puede cobrar en efectivo, tarjeta o fiado sin su caja abierta; al
+  intentar se abre la ventana de caja. El resto del sistema se usa con normalidad.
+- Mercado Pago: se quitó el "Registro de Mercado Pago (diagnóstico)" de Configuración → Terminales.
+  Las Cloud Functions ya no lo guardan en Firestore; queda solo en los logs de Functions
+  ([mpRegistro]) para soporte. Textos de cobro sin tecnicismos ("cobro" y "folio MP" en lugar de
+  "order"). Se quitó el paso "Panel de desarrolladores" de la ayuda del Terminal ID.
+- Sin mensajes de depuración en la consola (ni el correo del usuario al iniciar sesión).
+- Códigos de error para soporte: cada falla muestra "(Código XXX-000-L)": operación + causa
+  (R red, P permiso, C cuota, D datos, X conflicto, S servidor, N navegador, E otro). Diccionario
+  en public/js/modules/errores.js y en DICCIONARIO-ERRORES.md. Aviso con GEN-001 para errores
+  que ninguna pantalla atrapó.
+- Service worker v15.
+- Despliegue: hosting y functions (firebase deploy --only hosting,functions). Reglas sin cambios.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

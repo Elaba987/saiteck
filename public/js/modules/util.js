@@ -1,5 +1,7 @@
 // util.js - Validaciones y conversiones compartidas por todos los módulos
 
+import { codigoCompleto, conCodigo } from './errores.js';
+
 const ENTIDADES_HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /**
@@ -81,11 +83,17 @@ export function errorNegocio(mensaje, extra = {}) {
     return Object.assign(new Error(mensaje), { esNegocio: true }, extra);
 }
 
-/** Traduce cualquier error de una operación a un resultado { success:false } */
-export function resultadoError(error, mensajeGenerico) {
+/**
+ * Traduce cualquier error de una operación a un resultado { success:false }.
+ * `codigo` es la operación de errores.js (p. ej. 'CAJ-001'): el mensaje sale
+ * con el código completo para que el usuario lo comunique a soporte.
+ */
+export function resultadoError(error, mensajeGenerico, codigo = 'GEN-002') {
     if (error?.esNegocio) return { success: false, message: error.message };
-    console.error(mensajeGenerico, error);
-    return { success: false, message: `${mensajeGenerico}. Verifica tu conexión e intenta de nuevo.` };
+    const completo = codigoCompleto(codigo, error);
+    console.error(`[${completo}]`, mensajeGenerico, error);
+    return { success: false, codigo: completo,
+        message: conCodigo(`${mensajeGenerico}. Verifica tu conexión e intenta de nuevo.`, completo) };
 }
 
 /**

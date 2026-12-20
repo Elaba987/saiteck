@@ -1,6 +1,7 @@
 // configuracion.js - Modulo para gestion de configuracion y colores
 import { COLORES_DEFAULT, aplicarTema, normalizarTema } from './tema.js';
 import { dialogos } from './dialogos.js';
+import { mensajeDeError, codigoCompleto, conCodigo } from './errores.js';
 
 // Cada color configurable y el id de su selector (el texto hex usa id + "Text")
 const SELECTORES_COLOR = Object.freeze({
@@ -30,6 +31,10 @@ export class ConfiguracionManager {
 
         // Vender a fiado (N-01). Apagado hasta que el administrador lo active.
         this.fiadoActivo = false;
+
+        // Exigir caja abierta para cobrar. Apagado por defecto: el dueño lo
+        // activa si quiere que ninguna venta quede fuera de un corte de caja.
+        this.exigirCaja = false;
 
         // Referencia al manager de auditoría (se inyecta desde app.js)
         this._auditoria = null;
@@ -108,9 +113,8 @@ export class ConfiguracionManager {
             });
             return true;
         } catch (error) {
-            console.error('Error al guardar el modo oscuro:', error);
             this.aplicarColores(anterior);
-            dialogos.error('No se pudo guardar el modo oscuro');
+            dialogos.error(mensajeDeError('CFG-003', 'No se pudo guardar el modo oscuro. Revisa tu conexión', error));
             return false;
         }
     }
@@ -157,8 +161,7 @@ export class ConfiguracionManager {
 
             return true;
         } catch (error) {
-            console.error('Error al guardar colores:', error);
-            dialogos.error('Error al guardar los colores');
+            dialogos.error(mensajeDeError('CFG-003', 'No se pudieron guardar los colores. Revisa tu conexión', error));
             return false;
         }
     }
@@ -236,7 +239,8 @@ export class ConfiguracionManager {
 
             return true;
         } catch (error) {
-            console.error('Error al guardar meta de ventas:', error);
+            this._codigoUltimoError = codigoCompleto('CFG-002', error);
+            console.error(`[${this._codigoUltimoError}] No se pudo guardar la meta de ventas`, error);
             return false;
         }
     }
@@ -261,6 +265,11 @@ export class ConfiguracionManager {
         return this.fiadoActivo;
     }
 
+    /** ¿Se exige que el perfil tenga su caja abierta para cobrar? */
+    exigirCajaAbierta() {
+        return this.exigirCaja;
+    }
+
     _claveAjustes() { return `saiteck.ajustesVenta.${window.currentUser?.uid}`; }
 
     _esAdministrador() {
@@ -271,7 +280,8 @@ export class ConfiguracionManager {
     _guardarAjustesLocal() {
         try {
             localStorage.setItem(this._claveAjustes(), JSON.stringify({
-                permitirSinExistencias: this.ventaSinExistencias, fiadoActivo: this.fiadoActivo
+                permitirSinExistencias: this.ventaSinExistencias, fiadoActivo: this.fiadoActivo,
+                exigirCajaAbierta: this.exigirCaja
             }));
         } catch (_) { /* no crítico */ }
     }
@@ -289,6 +299,7 @@ export class ConfiguracionManager {
             const datos = doc.exists ? doc.data() : {};
             this.ventaSinExistencias = datos.permitirSinExistencias !== false;
             this.fiadoActivo         = datos.fiadoActivo === true;
+            this.exigirCaja          = datos.exigirCajaAbierta === true;
             this._guardarAjustesLocal();
         } catch (error) {
             console.error('Error al cargar ajustes de venta:', error);
@@ -299,7 +310,8 @@ export class ConfiguracionManager {
                 const datos = (guardado && typeof guardado === 'object') ? guardado : { permitirSinExistencias: guardado };
                 this.ventaSinExistencias = datos.permitirSinExistencias !== false;
                 this.fiadoActivo         = datos.fiadoActivo === true;
-            } catch (_) { this.ventaSinExistencias = true; this.fiadoActivo = false; }
+                this.exigirCaja          = datos.exigirCajaAbierta === true;
+            } catch (_) { this.ventaSinExistencias = true; this.fiadoActivo = false; this.exigirCaja = false; }
         }
         this.actualizarInputsAjustesVenta();
         return this.ventaSinExistencias;
@@ -318,7 +330,8 @@ export class ConfiguracionManager {
                 .set({ [campo]: valor, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
             return true;
         } catch (error) {
-            console.error(`Error al guardar el ajuste ${campo}:`, error);
+            this._codigoUltimoError = codigoCompleto('CFG-001', error);
+            console.error(`[${this._codigoUltimoError}] No se pudo guardar el ajuste ${campo}`, error);
             return false;
         }
     }
@@ -346,6 +359,17 @@ export class ConfiguracionManager {
         return true;
     }
 
+    async guardarExigirCajaAbierta(exigir) {
+        const valor = exigir === true;
+        if (!await this._guardarAjusteVenta('exigirCajaAbierta', valor)) return false;
+        this.exigirCaja = valor;
+        this._guardarAjustesLocal();
+        this._auditoria?.registrar('CONFIG_EXIGIR_CAJA', {
+            accion: valor ? 'Se exige caja abierta para cobrar' : 'Se permite cobrar sin caja abierta'
+        });
+        return true;
+    }
+
     /** Pinta las casillas; solo el administrador puede cambiarlas */
     actualizarInputsAjustesVenta() {
         const esAdmin = this._esAdministrador();
@@ -357,6 +381,7 @@ export class ConfiguracionManager {
         };
         poner('chkPermitirSinExistencias', this.ventaSinExistencias);
         poner('chkActivarFiado', this.fiadoActivo);
+        poner('chkExigirCajaAbierta', this.exigirCaja);
     }
 
     // =============================================
@@ -452,8 +477,7 @@ export class ConfiguracionManager {
                     try {
                         await window.auth.signOut();
                     } catch (error) {
-                        console.error('Error al cerrar sesión:', error);
-                        dialogos.error('Error al cerrar sesión');
+                        dialogos.error(mensajeDeError('SES-002', 'No se pudo cerrar la sesión. Revisa tu conexión e intenta de nuevo', error));
                     }
                 }
             });
@@ -478,7 +502,7 @@ export class ConfiguracionManager {
                     dialogos.exito(`Meta diaria de $${valor.toFixed(2)} guardada correctamente.`);
                     if (window.appInstance) window.appInstance.actualizarDashboard();
                 } else {
-                    dialogos.error('Error al guardar la meta.');
+                    dialogos.error(conCodigo('No se pudo guardar la meta. Revisa tu conexión e intenta de nuevo', this._codigoUltimoError || 'CFG-002-E'));
                 }
             });
         }
@@ -489,10 +513,12 @@ export class ConfiguracionManager {
             if (!casilla) return;
             casilla.addEventListener('change', async () => {
                 const deseado = casilla.checked;
+                this._codigoUltimoError = null;
                 const ok = await guardar(deseado);
                 if (!ok) {
                     casilla.checked = valorActual();      // se deshace en pantalla
-                    dialogos.error('No se pudo guardar el ajuste. Solo un administrador con conexión puede cambiarlo.');
+                    const texto = 'No se pudo guardar el ajuste. Solo un administrador con conexión puede cambiarlo.';
+                    dialogos.error(this._codigoUltimoError ? conCodigo(texto, this._codigoUltimoError) : texto);
                     return;
                 }
                 dialogos.exito(deseado ? mensajeSi : mensajeNo);
@@ -506,6 +532,10 @@ export class ConfiguracionManager {
             v => this.guardarFiadoActivo(v), () => this.fiadoActivo,
             'Fiado activado: ya se puede cobrar a fiado y llevar clientes.',
             'Fiado desactivado. Los saldos que ya existen se conservan.');
+        enlazarAjuste('chkExigirCajaAbierta',
+            v => this.guardarExigirCajaAbierta(v), () => this.exigirCaja,
+            'Listo: para cobrar, cada perfil (también los administradores) debe tener su caja abierta.',
+            'Ya se puede cobrar sin caja abierta.');
 
         // Actualizar email del usuario en configuración
         if (window.currentUser) {

@@ -14,7 +14,7 @@ import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
 import { MercadoPagoManager, ESTADOS_FINALES_MP } from './modules/mercadopago.js';
 import { ConexionMPManager }   from './modules/mpConexion.js';
-import { RegistroMPManager }   from './modules/mpRegistro.js';
+import { codigoCompleto, conCodigo, mensajeDeError } from './modules/errores.js';
 import { PedidosManager }      from './modules/pedidos.js';
 import { GastosManager }       from './modules/gastos.js';
 import { ClientesManager }     from './modules/clientes.js';
@@ -63,9 +63,6 @@ class TiendaApp {
         this.terminalesManager    = new TerminalesManager();
         this.mercadoPagoManager   = new MercadoPagoManager();
         this.conexionMPManager    = new ConexionMPManager(this.mercadoPagoManager);
-        this.registroMPManager    = new RegistroMPManager();
-        this.mercadoPagoManager.setRegistro(this.registroMPManager);
-        this._registroMPAbierto   = false;
         this.adminPanelManager    = null;
         this.paquetesManager      = new PaquetesManager(this.productosManager, this.usuariosManager, this.auditoriaManager);
 
@@ -120,6 +117,7 @@ class TiendaApp {
         this.inicializarModalDevolucion();
         this.inicializarIndicadorConexion();
         this.registrarServiceWorker();
+        this.capturarErroresInesperados();
 
         // Acciones sensibles: si la sesión de seguridad caducó, se vuelve a pedir el NIP
         this.usuariosManager.pedirNIP = (usuario, accion) =>
@@ -300,6 +298,31 @@ class TiendaApp {
     // ============================================================
     // SIN CONEXIÓN (K-01) — service worker, indicador y avisos
     // ============================================================
+    /**
+     * Último recurso: un error que ninguna pantalla atrapó se muestra con el
+     * código GEN-001 para que el usuario lo reporte. Solo errores del propio
+     * SaiTeck (no de extensiones del navegador) y como máximo un aviso cada 30 s.
+     */
+    capturarErroresInesperados() {
+        let ultimoAviso = 0;
+        const avisar = (error) => {
+            const mensaje = mensajeDeError('GEN-001',
+                'Ocurrió un error inesperado. Si se repite, recarga la página y comunícalo a soporte', error);
+            if (Date.now() - ultimoAviso < 30000) return;
+            ultimoAviso = Date.now();
+            this.uiManager?.error?.(mensaje);
+        };
+        window.addEventListener('error', (e) => {
+            if (e.filename && !e.filename.startsWith(window.location.origin)) return;
+            avisar(e.error || { message: e.message });
+        });
+        window.addEventListener('unhandledrejection', (e) => {
+            // Una consulta cancelada a propósito (tiempo agotado) no es un fallo
+            if (e.reason?.name === 'AbortError') return;
+            avisar(e.reason);
+        });
+    }
+
     registrarServiceWorker() {
         if (!('serviceWorker' in navigator)) return;
         // localhost sirve archivos que cambian a cada rato: ahí no se guarda nada
@@ -353,12 +376,13 @@ class TiendaApp {
      */
     async notificarVentaNoSincronizada(pendiente, error) {
         const { id, ticket } = pendiente || {};
-        console.error('[Ventas] Venta sin sincronizar', ticket, error);
+        const codigo = codigoCompleto('VEN-004', error);
+        console.error(`[${codigo}] Venta sin sincronizar`, ticket, error);
         const venta = pendiente?.venta;
         if (!venta?.items?.length) {
-            this.uiManager.error(
+            this.uiManager.error(conCodigo(
                 `La venta con ticket ${ticket} se hizo sin conexión, pero el servidor no la aceptó. ` +
-                'Revisa tu inventario y, si el cliente ya pagó, vuelve a capturarla.',
+                'Revisa tu inventario y, si el cliente ya pagó, vuelve a capturarla.', codigo),
                 { titulo: 'Venta sin sincronizar', persistente: true });
             return;
         }
@@ -376,7 +400,8 @@ class TiendaApp {
                 { etiqueta: 'Fecha', valor: new Date(venta.fecha).toLocaleString('es-MX') },
                 { etiqueta: 'Total', valor: `$${Number(pendiente.total || 0).toFixed(2)}`, destacado: true },
                 { etiqueta: 'Pago', valor: metodo },
-                { etiqueta: 'Productos', valor: productos }
+                { etiqueta: 'Productos', valor: productos },
+                { etiqueta: 'Código de error', valor: codigo }
             ],
             nota: 'Si el cliente ya pagó, vuelve a capturarla: los productos regresan al carrito y la cobras con «pago exacto».',
             botones: [
@@ -439,13 +464,14 @@ class TiendaApp {
     }
 
     /** Lo llama StorageManager cuando una escucha en tiempo real falla */
-    notificarErrorSincronizacion(coleccion) {
+    notificarErrorSincronizacion(coleccion, error) {
         if (!window.currentUser || this._coleccionesSinSync.has(coleccion)) return;
         this._coleccionesSinSync.add(coleccion);
         // Persistente: lo que se ve puede estar desactualizado mientras no se recargue
-        this.uiManager.advertencia(
+        this.uiManager.advertencia(conCodigo(
             `Se perdió la sincronización de "${NOMBRES_COLECCION[coleccion] || coleccion}". ` +
             'Lo que ves puede estar desactualizado. Revisa tu conexión y recarga la página.',
+            codigoCompleto('SYN-002', error)),
             { titulo: 'Sin sincronización', persistente: true });
     }
 
@@ -509,7 +535,6 @@ class TiendaApp {
         this.proveedoresManager.detenerEscuchaVisitas();
         this.terminalesManager.detenerEscucha();
         this.conexionMPManager.detenerEscucha();
-        this.registroMPManager.detenerEscucha();
         this.pedidosManager.detenerEscucha();
         this.gastosManager.detenerEscucha();
         this.clientesManager.detenerEscucha();
@@ -637,7 +662,6 @@ class TiendaApp {
             this.clientesManager.iniciarEscucha(alCambiarDinero);
             this.cajaManager.iniciarEscucha(alCambiarDinero);
             this.conexionMPManager.iniciarEscucha((actual, anterior) => this._alCambiarConexionMP(actual, anterior));
-            this.registroMPManager.iniciarEscucha(() => this._pintarRegistroMP());
 
             this.actualizarDashboard();
             this.actualizarVistaProductos();
@@ -670,10 +694,10 @@ class TiendaApp {
             this._tareasEnSegundoPlano();
         } catch (error) {
             // No se opera con datos a medias: se vuelve a la pantalla de perfiles
-            console.error('Error al inicializar datos:', error);
+            const mensaje = mensajeDeError('GEN-003', 'No se pudieron cargar los datos. Revisa tu conexión y vuelve a elegir tu perfil.', error);
             this._detenerEscuchas();
             this.usuariosManager.cerrarSesionPerfil();
-            this.uiManager.error('No se pudieron cargar los datos. Revisa tu conexión y vuelve a elegir tu perfil.');
+            this.uiManager.error(mensaje);
             window.mostrarSeleccionPerfil();
         } finally {
             this._cargandoDatos = false;
@@ -832,7 +856,7 @@ class TiendaApp {
                     try {
                         detalle = await this.usuariosManager.verificarNIPDetallado(perfilId, nipActual);
                     } catch (error) {
-                        console.error('Error al verificar el NIP:', error);
+                        console.error(`[${codigoCompleto('PER-008', error)}] No se pudo verificar el NIP`, error);
                         detalle = { ok: false, codigo: 'error' };
                     } finally {
                         verificando = false;
@@ -917,10 +941,10 @@ class TiendaApp {
             // Si se acaba de crear el NIP, se muestra una sola vez antes de entrar
             await this._mostrarNIPGenerado();
         } catch (error) {
-            console.error('Error al cargar perfiles:', error);
+            const mensaje = mensajeDeError('PER-007', 'No se pudieron cargar los perfiles. Revisa tu conexión.', error);
             contenedor.innerHTML = `
                 <div class="empty-state grid-full">
-                    <p>No se pudieron cargar los perfiles. Revisa tu conexión.</p>
+                    <p>${esc(mensaje)}</p>
                     <button type="button" class="btn btn-primary" id="btnReintentarPerfiles">Reintentar</button>
                 </div>`;
             document.getElementById('btnReintentarPerfiles')
@@ -1519,20 +1543,40 @@ class TiendaApp {
     }
 
     // ── Granel ──
-    _pedirGranel(producto) {
+    _pedirGranel(producto, edicion = null) {
         this.productoSeleccionado = producto;
+        // edicion = { item, gramos, precio } cuando se corrige un renglón ya agregado
+        this._granelEditando = edicion ? edicion.item : null;
         const grupo = document.getElementById('granelVentaGroup');
         document.getElementById('granelVentaTitulo').textContent =
             `${producto.nombre} — $${producto.precioVenta.toFixed(2)}/kg`;
-        document.getElementById('granelPrecio').value = '';
+        document.getElementById('granelPrecio').value = edicion ? Number(edicion.precio).toFixed(2) : '';
         const gramos = document.getElementById('granelGramos');
-        gramos.value = '';
+        gramos.value = edicion ? String(edicion.gramos) : '';
+        const boton = document.getElementById('btnAgregarGranel');
+        if (boton) boton.textContent = edicion ? 'Guardar cambio (Enter)' : 'Agregar (Enter)';
         grupo.style.display = 'block';
         gramos.focus();
+        if (edicion) gramos.select();
+    }
+
+    /** Corrige gramos o precio de un producto a granel que ya está en la venta */
+    editarGranelCarrito(index) {
+        const item = this.ventasManager.obtenerVentaActual()[index];
+        if (!item?.esGranel) return;
+        if (this.ventasManager.carritoBloqueado()) {
+            this.uiManager.advertencia('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cambiar la venta.');
+            return;
+        }
+        const vigente = (item.producto.id && this.productosManager.obtenerPorId(item.producto.id)) || item.producto;
+        this._pedirGranel(vigente, { item, gramos: item.gramos, precio: item.subtotal });
+        document.getElementById('granelVentaTitulo').textContent =
+            `Editar ${vigente.nombre} — $${Number(vigente.precioVenta).toFixed(2)}/kg`;
     }
 
     _cerrarGranel() {
         this.productoSeleccionado = null;
+        this._granelEditando = null;
         const grupo = document.getElementById('granelVentaGroup');
         if (grupo) grupo.style.display = 'none';
         document.getElementById('buscarVenta')?.focus();
@@ -1541,6 +1585,18 @@ class TiendaApp {
     _confirmarGranel() {
         const producto = this.productoSeleccionado;
         if (!producto) return;
+        if (this._granelEditando != null) {
+            // Se busca por el renglón mismo: si la venta cambió mientras tanto, el índice ya no sirve
+            const indice = this.ventasManager.obtenerVentaActual().indexOf(this._granelEditando);
+            const r = this.ventasManager.editarItemGranel(indice, {
+                gramos: document.getElementById('granelGramos').value,
+                precio: document.getElementById('granelPrecio').value
+            });
+            if (!r.success) { this.uiManager.advertencia(r.message); return; }
+            this.actualizarVistaVentaActual();
+            this._cerrarGranel();
+            return;
+        }
         const vigente = (producto.id && this.productosManager.obtenerPorId(producto.id)) || producto;
         const ok = this._agregarProductoEnVenta(vigente, {
             gramos: document.getElementById('granelGramos').value,
@@ -1863,8 +1919,7 @@ class TiendaApp {
                 </div>`;
             }).join('')}</div>`;
         } catch (error) {
-            console.error('[Paquetes] No se pudieron leer los paquetes:', error);
-            caja.textContent = 'No se pudieron leer tus paquetes. Revisa tu conexión.';
+            caja.textContent = mensajeDeError('PAQ-003', 'No se pudieron leer tus paquetes. Revisa tu conexión.', error);
         }
     }
 
@@ -2371,7 +2426,24 @@ class TiendaApp {
         this.actualizarDashboard();
     }
 
+    /**
+     * Con el ajuste «Exigir caja abierta para cobrar», ningún perfil cobra sin
+     * su turno abierto. Devuelve true si se puede cobrar.
+     */
+    _cajaPermiteCobrar() {
+        if (window.configuracionManager?.exigirCajaAbierta?.() !== true) return true;
+        if (this.cajaManager.turnoAbiertoActual()) return true;
+        if (this.usuariosManager.tienePermiso('caja')) {
+            this.uiManager.advertencia('Abre tu caja antes de cobrar (botón Caja en el Inicio).');
+            this.cajaUI?.abrirCaja?.();
+        } else {
+            this.uiManager.advertencia('Para cobrar necesitas una caja abierta y tu perfil no puede abrirla. Pide a un administrador el permiso «Caja».');
+        }
+        return false;
+    }
+
     cobrarAFiado() {
+        if (!this._cajaPermiteCobrar()) return;
         if (!this.clientesManager.fiadoActivo()) {
             this.uiManager.advertencia('El fiado está desactivado. Un administrador puede activarlo en Configuración.');
             return;
@@ -2402,6 +2474,7 @@ class TiendaApp {
         const metodoPago = opcionesPago.metodoPago || 'efectivo';
 
         if (metodoPago === 'efectivo') {
+            if (!this._cajaPermiteCobrar()) return { success: false };
             if (this._cobro) {
                 this.uiManager.advertencia('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cobrar en efectivo.');
                 return { success: false };
@@ -2454,7 +2527,7 @@ class TiendaApp {
                 `Venta ${ticket} guardada · Total $${venta.total.toFixed(2)}` +
                 (metodoPago === 'tarjeta' ? ' · Tarjeta' : metodoPago === 'fiado' ? ' · Fiado' : '');
             const saldoCliente = metodoPago === 'fiado' && venta.cliente
-                ? this.clientesManager.saldoDe(venta.cliente.id) : null;
+                ? this.clientesManager.saldoTrasVenta(venta.cliente.id, venta) : null;
             document.getElementById('resultadoCobroCambio').textContent = metodoPago === 'efectivo'
                 ? `CAMBIO $${venta.cambio.toFixed(2)}`
                 : metodoPago === 'fiado'
@@ -2494,7 +2567,7 @@ class TiendaApp {
 
             if (!estado) {
                 this.uiManager.advertencia(
-                    `Hay un cobro con tarjeta de $${pendiente.total.toFixed(2)} sin confirmar (order ${pendiente.orderId}). ` +
+                    `Hay un cobro con tarjeta de $${pendiente.total.toFixed(2)} sin confirmar (folio MP ${pendiente.orderId}). ` +
                     'No se pudo consultar a Mercado Pago: el carrito queda bloqueado y se revisará al volver la conexión. ' +
                     'No lo cobres de otra forma todavía.',
                     { titulo: 'Cobro con tarjeta pendiente', persistente: true });
@@ -2532,6 +2605,7 @@ class TiendaApp {
         if (this._cobro) { this.abrirModal('modalCobrarTarjeta'); return; }
         // A-01: un cobro que quedó en curso antes de recargar la página
         if (recuperado) { this._reabrirCobroRecuperado(recuperado); return; }
+        if (!this._cajaPermiteCobrar()) return;
 
         if (navigator.onLine === false) {
             this.uiManager.advertencia('El cobro con tarjeta necesita internet. Sin conexión solo se puede cobrar en efectivo.');
@@ -2672,8 +2746,8 @@ class TiendaApp {
             this.ventasManager.olvidarCobroTarjeta();
             this.ventasManager.bloquearPorCobro(false);
             this.uiManager.error(
-                `La order ${pendiente.orderId} por $${pendiente.total.toFixed(2)} sigue ${pendiente.estado === 'processed' ? 'PAGADA' : 'activa'} ` +
-                'pero ya no está el carrito que se cobraba. Revisa la terminal y el registro de Mercado Pago, y captura la venta a mano.',
+                `El cobro con folio MP ${pendiente.orderId} por $${pendiente.total.toFixed(2)} sigue ${pendiente.estado === 'processed' ? 'PAGADA' : 'activa'} ` +
+                'pero ya no está el carrito que se cobraba. Revisa la terminal y tu cuenta de Mercado Pago, y captura la venta a mano.',
                 { titulo: 'Cobro con tarjeta pendiente', persistente: true });
             return;
         }
@@ -2706,11 +2780,10 @@ class TiendaApp {
         document.getElementById('mpPaso2')?.classList.remove('hidden');
         const orderBadge = document.getElementById('mpOrderIdBadge');
         if (orderBadge) {
-            orderBadge.textContent = `Order ID: ${pendiente.orderId} (recuperada)`;
+            orderBadge.textContent = `Folio MP: ${pendiente.orderId} (recuperado)`;
             orderBadge.classList.remove('hidden');
         }
         this._actualizarEstadoMP(pendiente.estado);
-        this.registroMPManager.registrar('cobro', 'aviso', 'Cobro recuperado al abrir la app', { orderId: pendiente.orderId, estado: pendiente.estado });
 
         if (!ESTADOS_FINALES_MP.includes(pendiente.estado)) {
             this.mercadoPagoManager.setOnEstadoCambia((estado, order) => {
@@ -2797,7 +2870,6 @@ class TiendaApp {
         // Fuera de modo PDV la order no llega a la terminal
         const lista = await this.terminalesManager.comprobarListaParaCobrar(terminalId, this.mercadoPagoManager);
         if (!lista.ok) {
-            this.registroMPManager.registrar('cobro', 'aviso', 'Cobro detenido antes de enviarlo a la terminal', { terminalId, motivo: lista.mensaje });
             this._volverAPaso1(`❌ ${lista.mensaje}\nNo se envió ningún cobro.`);
             return;
         }
@@ -2810,7 +2882,7 @@ class TiendaApp {
         const resultado = await this.mercadoPagoManager.crearOrder(terminalId, cobro.total, descripcion);
 
         if (!resultado.success) {
-            this._volverAPaso1(`❌ No se pudo crear la order:\n${resultado.mensaje}\n\nAntes de reintentar, confirma que la terminal no muestre un cobro pendiente.`);
+            this._volverAPaso1(`❌ No se pudo enviar el cobro a la terminal:\n${resultado.mensaje}\n\nAntes de reintentar, confirma que la terminal no muestre un cobro pendiente.`);
             return;
         }
 
@@ -2821,7 +2893,7 @@ class TiendaApp {
 
         const orderBadge = document.getElementById('mpOrderIdBadge');
         if (orderBadge) {
-            orderBadge.textContent = `Order ID: ${resultado.orderId}`;
+            orderBadge.textContent = `Folio MP: ${resultado.orderId}`;
             orderBadge.classList.remove('hidden');
         }
 
@@ -2891,11 +2963,11 @@ class TiendaApp {
         if (textoEl) { textoEl.textContent = info.texto; textoEl.style.color = info.color; }
 
         const subs = {
-            'created':         'La order fue enviada. La terminal debería mostrar la pantalla de pago en breve.',
+            'created':         'El cobro fue enviado. La terminal debería mostrar la pantalla de pago en breve.',
             'at_terminal':     'La terminal recibió la solicitud. Pide al cliente que acerque o inserte su tarjeta.',
             'processed':       '¡El pago fue aprobado! Confirma para registrar la venta en el sistema.',
             'canceled':        'El pago fue cancelado. Puedes intentar de nuevo o cobrar en efectivo.',
-            'expired':         'La order expiró sin ser procesada (15 min). Intenta de nuevo.',
+            'expired':         'El cobro expiró sin pagarse (15 min). Intenta de nuevo.',
             'failed':          'El pago fue rechazado. Intenta de nuevo o cobra en efectivo.',
             'refunded':        'El pago fue reembolsado al cliente. La venta no se registró como cobrada.',
             'action_required': 'La terminal requiere una acción del cliente o del cajero. Revisa la pantalla de la terminal.'
@@ -2969,7 +3041,7 @@ class TiendaApp {
         if (cobro.creando) {
             cobro.cancelarSolicitado = true;
             const sub = document.getElementById('mpEstadoSub');
-            if (sub) sub.textContent = 'Se cancelará en cuanto la order termine de crearse…';
+            if (sub) sub.textContent = 'Se cancelará en cuanto el cobro termine de enviarse…';
             return;
         }
 
@@ -4275,19 +4347,6 @@ class TiendaApp {
                 </div>
             </div>`;
 
-        const panelRegistro = `
-            <details id="mpRegistroPanel" class="info-panel mt-sm" ${this._registroMPAbierto ? 'open' : ''}>
-                <summary class="text-bold">🧾 Registro de Mercado Pago (diagnóstico)</summary>
-                <p class="text-muted text-sm mt-sm">
-                    Conexión, llamadas a Mercado Pago, avisos (webhooks) y cada paso de los cobros.
-                    Si algo falla, pulsa "Copiar registro" y envíalo a soporte.
-                </p>
-                <div class="btn-row mt-sm">
-                    <button id="btnCopiarRegistroMP" class="btn btn-secondary btn-sm">📋 Copiar registro</button>
-                </div>
-                <div id="mpRegistroLista" class="mp-registro-lista mt-sm"></div>
-            </details>`;
-
         contenedor.innerHTML = `
             ${panelConexion}
             <div class="btn-row terminales-toolbar">
@@ -4334,13 +4393,6 @@ class TiendaApp {
                 </div>
             `).join('')}
         `;
-
-        contenedor.insertAdjacentHTML('beforeend', panelRegistro);
-        document.getElementById('mpRegistroPanel')?.addEventListener('toggle', (e) => {
-            this._registroMPAbierto = e.currentTarget.open;
-        });
-        document.getElementById('btnCopiarRegistroMP')?.addEventListener('click', () => this._copiarRegistroMP());
-        this._pintarRegistroMP();
 
         document.getElementById('btnConectarMP')?.addEventListener('click', (e) => this._conectarCuentaMP(e.currentTarget));
         document.getElementById('btnDesconectarMP')?.addEventListener('click', (e) => this._desconectarCuentaMP(e.currentTarget));
@@ -4425,11 +4477,11 @@ class TiendaApp {
 
             listDiv.classList.remove('hidden');
         } catch (err) {
-            console.error('[TerminalesMP]', err);
+            const mensaje = mensajeDeError('MP-010', 'No se pudieron consultar las terminales de tu cuenta de Mercado Pago. Revisa tu conexión e intenta de nuevo.', err);
             if (listDiv) {
                 listDiv.innerHTML = `
                     <div class="info-panel is-danger">
-                        <p class="text-danger">❌ Error al consultar la API de MP: ${esc(err.message)}</p>
+                        <p class="text-danger">❌ ${esc(mensaje)}</p>
                     </div>`;
                 listDiv.classList.remove('hidden');
             }
@@ -4447,7 +4499,7 @@ class TiendaApp {
             await this._cargarTerminalesDeMP();
         } else {
             boton.disabled = false;
-            this.uiManager.error(`No se pudo activar el modo PDV${resultado.error ? `: ${resultado.error}` : ''}`);
+            this.uiManager.error(resultado.error || 'No se pudo activar el modo PDV.');
         }
     }
 
@@ -4521,47 +4573,10 @@ class TiendaApp {
         }
     }
 
-    /** Pinta solo la lista del registro (llega en tiempo real) */
-    _pintarRegistroMP() {
-        const lista = document.getElementById('mpRegistroLista');
-        if (!lista) return;
-        const reg = this.registroMPManager;
-        const entradas = reg.obtenerEntradas();
-        if (entradas.length === 0) {
-            lista.innerHTML = '<p class="text-muted text-sm">Aún no hay eventos registrados.</p>';
-            return;
-        }
-        lista.innerHTML = entradas.map(e => {
-            const detalle = reg.detalleTexto(e);
-            return `
-                <div class="mp-registro-item nivel-${esc(e.nivel || 'info')}">
-                    <span class="mp-registro-icono">${reg.icono(e.nivel)}</span>
-                    <div class="mp-registro-texto">
-                        <div><strong>${esc(reg.fecha(e))}</strong> · ${esc(e.etapa || '')} · <em>${esc(e.origen === 'app' ? 'app' : 'servidor')}</em></div>
-                        <div>${esc(e.mensaje || '')}</div>
-                        ${detalle ? `<div class="text-muted text-sm">${esc(detalle)}</div>` : ''}
-                    </div>
-                </div>`;
-        }).join('');
-    }
-
-    async _copiarRegistroMP() {
-        const texto = this.registroMPManager.aTexto();
-        if (!texto) { this.uiManager.advertencia('El registro está vacío'); return; }
-        try {
-            await navigator.clipboard.writeText(texto);
-            this.uiManager.exito('Registro copiado. Pégalo en el mensaje a soporte.');
-        } catch (_) {
-            descargarArchivoTexto(texto, `registro-mercadopago-${aFechaISOLocal(new Date())}.txt`);
-        }
-    }
-
     _mostrarRetornoOAuthMP() {
         const retorno = this._retornoOAuthMP;
         if (!retorno) return;
         this._retornoOAuthMP = null;
-        this.registroMPManager.registrar('oauth', retorno.exito ? 'ok' : 'error',
-            `Regreso de Mercado Pago: ${retorno.mensaje}`);
         if (retorno.exito) {
             this.auditoriaManager.registrar('MP_CUENTA_CONECTADA', {});
             this.uiManager.exito(retorno.mensaje, { titulo: 'Mercado Pago', duracion: 9000 });

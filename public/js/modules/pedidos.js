@@ -190,7 +190,7 @@ export class PedidosManager {
 
                 return { success: true, pedido: { ...nuevoPedido, id: ref.id } };
             } catch (error) {
-                return resultadoError(error, 'Error al crear pedido');
+                return resultadoError(error, 'Error al crear pedido', 'PED-001');
             }
         });
     }
@@ -240,7 +240,7 @@ export class PedidosManager {
                 });
                 return { success: true, items, total };
             } catch (error) {
-                return resultadoError(error, 'Error al actualizar el pedido');
+                return resultadoError(error, 'Error al actualizar el pedido', 'PED-002');
             }
         });
     }
@@ -282,7 +282,7 @@ export class PedidosManager {
                 });
                 return { success: true, message: 'Pedido eliminado' };
             } catch (error) {
-                return resultadoError(error, 'Error al eliminar pedido');
+                return resultadoError(error, 'Error al eliminar pedido', 'PED-003');
             }
         });
     }
@@ -429,7 +429,7 @@ export class PedidosManager {
                     costosActualizados
                 };
             } catch (error) {
-                return resultadoError(error, 'Error al completar pedido. No se modificó el pedido ni el stock');
+                return resultadoError(error, 'Error al completar pedido. No se modificó el pedido ni el stock', 'PED-004');
             }
         });
     }

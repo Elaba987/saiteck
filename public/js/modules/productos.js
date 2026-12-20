@@ -235,7 +235,7 @@ export class ProductosManager {
                 });
                 return { success: true, codigos };
             } catch (error) {
-                return resultadoError(error, 'Error al crear los códigos');
+                return resultadoError(error, 'Error al crear los códigos', 'PRD-001');
             }
         });
     }
@@ -285,7 +285,7 @@ export class ProductosManager {
             });
             validarProducto(nuevoProducto, ['nombre', 'precioCompra', 'precioVenta', 'stock', 'stockMinimo', 'esGranel']);
         } catch (error) {
-            return resultadoError(error, 'Error al registrar producto');
+            return resultadoError(error, 'Error al registrar producto', 'PRD-002');
         }
 
         const claveAutomatica = nuevoProducto.clave === undefined;
@@ -337,7 +337,7 @@ export class ProductosManager {
                     id: ref.id, clave: claveFinal, claveAutomatica
                 };
             } catch (error) {
-                return resultadoError(error, 'Error al registrar producto');
+                return resultadoError(error, 'Error al registrar producto', 'PRD-002');
             }
         });
     }
@@ -364,7 +364,7 @@ export class ProductosManager {
                 v !== valorDe(base, k)
             ));
         } catch (error) {
-            return resultadoError(error, 'Error al actualizar producto');
+            return resultadoError(error, 'Error al actualizar producto', 'PRD-003');
         }
 
         if (Object.keys(cambiosPedidos).length === 0) {
@@ -446,7 +446,7 @@ export class ProductosManager {
 
                 return { success: true, message: 'Producto actualizado' };
             } catch (error) {
-                return resultadoError(error, 'Error al actualizar producto');
+                return resultadoError(error, 'Error al actualizar producto', 'PRD-003');
             }
         });
     }
@@ -563,7 +563,7 @@ export class ProductosManager {
                 }
             }
         } catch (error) {
-            return resultadoError(error, 'Error al registrar la mercancía');
+            return resultadoError(error, 'Error al registrar la mercancía', 'PRD-004');
         }
         const entradas = [...porProducto.values()];
 
@@ -639,7 +639,7 @@ export class ProductosManager {
                     items: resumen
                 };
             } catch (error) {
-                return resultadoError(error, 'Error al registrar la mercancía');
+                return resultadoError(error, 'Error al registrar la mercancía', 'PRD-004');
             }
         });
     }
@@ -728,7 +728,7 @@ export class ProductosManager {
                     message: `Listo: ${creados} producto(s) nuevos${actualizados ? ` y ${actualizados} actualizado(s)` : ''}`
                 };
             } catch (error) {
-                const r = resultadoError(error, 'Error al cargar los productos');
+                const r = resultadoError(error, 'Error al cargar los productos', 'PRD-005');
                 if (creados + actualizados > 0) {
                     r.message = `Se cargaron ${creados + actualizados} de ${total}. ${r.message} Vuelve a abrir el paquete para cargar el resto.`;
                 }
@@ -855,7 +855,7 @@ export class ProductosManager {
                 });
                 return { success: true, message: 'Producto eliminado' };
             } catch (error) {
-                return resultadoError(error, 'Error al eliminar producto');
+                return resultadoError(error, 'Error al eliminar producto', 'PRD-006');
             }
         });
     }
@@ -992,7 +992,7 @@ export class ProductosManager {
                     message: `Baja registrada: ${baja.cantidad} ${baja.esGranel ? 'kg' : 'u.'} de "${baja.nombre}" ($${baja.costoPerdido.toFixed(2)} de costo)`
                 };
             } catch (error) {
-                return resultadoError(error, 'No se pudo registrar la baja');
+                return resultadoError(error, 'No se pudo registrar la baja', 'PRD-007');
             }
         });
     }

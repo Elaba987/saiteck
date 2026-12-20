@@ -196,7 +196,7 @@ export class CajaManager {
             const { pendiente } = await StorageManager.confirmarLote(lote);
             return { success: true, pendiente, id: ref.id, message: 'Caja abierta' };
         } catch (error) {
-            return resultadoError(error, 'No se pudo abrir la caja');
+            return resultadoError(error, 'No se pudo abrir la caja', 'CAJ-001');
         } finally {
             this._enCurso.delete(llave);
         }
@@ -233,7 +233,7 @@ export class CajaManager {
             const { pendiente } = await StorageManager.confirmarLote(lote);
             return { success: true, pendiente, message: 'Retiro registrado' };
         } catch (error) {
-            return resultadoError(error, 'No se pudo registrar el retiro');
+            return resultadoError(error, 'No se pudo registrar el retiro', 'CAJ-002');
         } finally {
             this._enCurso.delete(llave);
         }
@@ -262,7 +262,7 @@ export class CajaManager {
             await StorageManager.confirmarLote(lote);
             return { success: true, message: 'Retiro anulado' };
         } catch (error) {
-            return resultadoError(error, 'No se pudo anular el retiro');
+            return resultadoError(error, 'No se pudo anular el retiro', 'CAJ-003');
         }
     }
 
@@ -312,7 +312,7 @@ export class CajaManager {
                 message: 'Caja cerrada'
             };
         } catch (error) {
-            return resultadoError(error, 'No se pudo cerrar la caja');
+            return resultadoError(error, 'No se pudo cerrar la caja', 'CAJ-004');
         } finally {
             this._enCurso.delete(llave);
         }

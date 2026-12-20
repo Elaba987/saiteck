@@ -16,6 +16,7 @@
 
 import { StorageManager } from './storage.js';
 import { sinAcentos, sinDuplicar } from './util.js';
+import { mensajeDeError, codigoCompleto } from './errores.js';
 
 const URL_PAQUETES = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net/paquetesProductos';
 const COLECCION_CANJES = 'paquetesCanjeados';
@@ -99,10 +100,12 @@ export class PaquetesManager {
             let datos = {};
             try { datos = await r.json(); } catch (_) { /* sin cuerpo */ }
             if (!r.ok && datos.ok === undefined) datos.ok = false;
-            if (!datos.ok && !datos.error) datos.error = `El servidor respondió ${r.status}`;
+            if (!datos.ok && !datos.error) {
+                datos.error = mensajeDeError('PAQ-001', 'El servidor de paquetes no respondió bien. Intenta de nuevo en unos minutos.', { status: r.status });
+            }
             return datos;
-        } catch (_) {
-            return { ok: false, error: 'No se pudo contactar al servidor. Revisa tu conexión.' };
+        } catch (error) {
+            return { ok: false, error: mensajeDeError('PAQ-001', 'No se pudo contactar al servidor. Revisa tu conexión.', error?.name === 'AbortError' ? { sinConexion: true } : error) };
         } finally {
             clearTimeout(temporizador);
         }
@@ -154,7 +157,7 @@ export class PaquetesManager {
                     resumen: { creados: r.creados, actualizados: r.actualizados, omitidos }
                 });
             } catch (error) {
-                console.warn('[Paquetes] No se pudo marcar el paquete como cargado:', error);
+                console.warn(`[${codigoCompleto('PAQ-002', error)}] No se pudo marcar el paquete como cargado`, error);
             }
         }
         return r;

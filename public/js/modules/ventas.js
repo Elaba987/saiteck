@@ -30,6 +30,7 @@
 import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { descargarArchivoTexto } from './descargas.js';
 import { Reloj } from './reloj.js';
+import { mensajeDeError, codigoCompleto } from './errores.js';
 import { VENTANA_VENTAS_DIAS, primerDiaDeVentana, inicioDeVentanaISO } from './historial.js';
 import {
     leerNumero, redondearMoneda, redondearCantidad, cantidadValida, errorNegocio,
@@ -507,7 +508,7 @@ export class VentasManager {
     agregarItemVenta(producto, cantidad) {
         if (this.carritoBloqueado()) return { success: false, message: MENSAJE_BLOQUEADO };
         if (producto.esGranel) {
-            return { success: false, message: 'Usar agregarItemGranel para productos a granel' };
+            return { success: false, message: 'Este producto se vende a granel: indica los gramos o el precio' };
         }
 
         const unidades = leerNumero(cantidad);
@@ -573,10 +574,50 @@ export class VentasManager {
         return { success: true, item, agrupado: false };
     }
 
+    /**
+     * Cambia los gramos o el precio de un renglón a granel que ya está en la
+     * venta, sin quitarlo y volverlo a agregar. Igual que al agregar: si solo
+     * llega uno de los dos, el otro se calcula con el precio por kilo.
+     */
+    editarItemGranel(index, { gramos = 0, precio = 0 } = {}) {
+        if (this.carritoBloqueado()) return { success: false, message: MENSAJE_BLOQUEADO };
+        const item = this.ventaActual[index];
+        if (!item || !item.esGranel) return { success: false, message: 'Ese producto ya no está en la venta' };
+
+        const g = leerNumero(gramos) || 0;
+        const p = leerNumero(precio) || 0;
+        if (g < 0 || p < 0 || (g === 0 && p === 0)) {
+            return { success: false, message: 'Ingrese los gramos o el precio a cobrar (mayores a 0)' };
+        }
+        const vigente     = (item.producto.id && this._productosManager?.obtenerPorId?.(item.producto.id)) || item.producto;
+        const precioKilo  = Number(vigente.precioVenta) || Number(item.producto.precioVenta) || 0;
+        const gramosFinal = g > 0 ? g : (precioKilo > 0 ? (p / precioKilo) * 1000 : 0);
+        const precioFinal = redondearMoneda(p > 0 ? p : (gramosFinal / 1000) * precioKilo);
+        if (!(gramosFinal > 0) || !(precioFinal > 0)) {
+            return { success: false, message: 'Los gramos y el precio deben ser mayores a 0' };
+        }
+
+        // Existencias: lo demás del carrito más los gramos nuevos de este renglón
+        if (!this.permiteSinExistencias()) {
+            const otrosKg      = (this.obtenerStockEnCarrito(item.producto.clave) - item.gramos) / 1000;
+            const kgDisponible = stockVisible(vigente) - otrosKg;
+            if (gramosFinal / 1000 > kgDisponible + 1e-9) {
+                return { success: false, message: `Stock insuficiente. Solo quedan ${(Math.max(0, kgDisponible) * 1000).toFixed(0)} g disponibles.` };
+            }
+        }
+
+        const costoKilo  = Number(item.producto.precioCompra) || 0;
+        item.gramos      = redondearCantidad(gramosFinal);
+        item.subtotal    = precioFinal;
+        item.costoGranel = parseFloat((costoKilo * (gramosFinal / 1000)).toFixed(4));
+        this._persistirCarrito();
+        return { success: true, item };
+    }
+
     modificarCantidadItem(index, cambio) {
         if (this.carritoBloqueado()) return { success: false, message: MENSAJE_BLOQUEADO };
         if (index < 0 || index >= this.ventaActual.length) {
-            return { success: false, message: 'Índice inválido' };
+            return { success: false, message: 'Ese producto ya no está en la venta' };
         }
 
         const item = this.ventaActual[index];
@@ -597,7 +638,7 @@ export class VentasManager {
     quitarItemVenta(index) {
         if (this.carritoBloqueado()) return { success: false, message: MENSAJE_BLOQUEADO };
         if (index < 0 || index >= this.ventaActual.length) {
-            return { success: false, message: 'Índice inválido' };
+            return { success: false, message: 'Ese producto ya no está en la venta' };
         }
         this.ventaActual.splice(index, 1);
         // Un carrito rehecho puede ser de otro cliente: ya no se asume que es
@@ -687,7 +728,8 @@ export class VentasManager {
         } catch (error) {
             return {
                 success: false,
-                message: error.esNegocio ? error.message : 'No se pudo comprobar el inventario. Verifica tu conexión.'
+                message: error.esNegocio ? error.message
+                    : mensajeDeError('VEN-001', 'No se pudo comprobar el inventario. Verifica tu conexión.', error)
             };
         }
     }
@@ -876,10 +918,9 @@ export class VentasManager {
                 }
                 return { success: false, message: error.message, ventaYaGuardada: !!error.ventaYaGuardada };
             }
-            console.error('Error al finalizar venta', error);
             return {
                 success: false,
-                message: 'No se pudo confirmar la venta. El carrito se conserva: revisa tu conexión y vuelve a cobrar (no se duplicará).'
+                message: mensajeDeError('VEN-002', 'No se pudo confirmar la venta. El carrito se conserva: revisa tu conexión y vuelve a cobrar (no se duplicará).', error)
             };
         } finally {
             this._procesando = false;
@@ -1183,7 +1224,7 @@ export class VentasManager {
                 return;
             }
         } catch (_) { /* sin red de nuevo: se avisa igual */ }
-        console.error('[Ventas] Una venta sin conexión no se pudo sincronizar', ticket, error);
+        console.error(`[${codigoCompleto('VEN-004', error)}] Una venta sin conexión no se pudo sincronizar`, ticket, error);
         const registrada = this.obtenerPendientesLocales().find(p => p.id === ventaRef.id);
         // La conciliación ya la dio por rechazada y la avisó: no se repite
         if (!registrada && this.obtenerVentasRechazadas().some(r => r.id === ventaRef.id)) return;
@@ -1416,12 +1457,11 @@ export class VentasManager {
             };
         } catch (error) {
             if (error.esNegocio) return { success: false, message: error.message };
-            console.error('Error al registrar devolución', error);
             return {
                 success: false,
-                message: esErrorDeRed(error)
+                message: mensajeDeError('VEN-003', esErrorDeRed(error)
                     ? 'Se perdió la conexión. Revisa en Reportes si la devolución quedó registrada antes de repetirla.'
-                    : 'No se pudo registrar la devolución. Verifica tu conexión e intenta de nuevo.'
+                    : 'No se pudo registrar la devolución. Verifica tu conexión e intenta de nuevo.', error)
             };
         } finally {
             this._devolviendo = false;

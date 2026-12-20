@@ -3,6 +3,7 @@
 import { filtrarPorPeriodo, tituloPeriodo, rangoDePeriodo } from './fechasUtil.js';
 import { descargarCSV } from './descargas.js';
 import { Reloj } from './reloj.js';
+import { codigoCompleto } from './errores.js';
 import {
     fechaLocalDesdeISO, aFechaISOLocal, sumarDiasISO, redondearMoneda, redondearCantidad,
     esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta
@@ -66,8 +67,9 @@ export class ReportesManager {
         try {
             h = await this.totalesManager.obtener(inicio, hasta);
         } catch (error) {
-            console.warn('No se pudieron leer los totales diarios:', error?.message || error);
-            reporte.historico = { desde: inicio, hasta, error: true, dias: 0 };
+            const codigo = codigoCompleto('REP-001', error);
+            console.warn(`[${codigo}] No se pudieron leer los totales diarios`, error);
+            reporte.historico = { desde: inicio, hasta, error: true, codigo, dias: 0 };
             return reporte;
         }
         const t = h.suma;

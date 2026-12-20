@@ -1,6 +1,8 @@
 // escaner.js - Módulo de escaneo de códigos de barras via cámara
 // Incluye controles avanzados: zoom, enfoque y linterna (flash)
 
+import { mensajeDeError } from './errores.js';
+
 export class EscanerManager {
     constructor() {
         this.codeReader   = null;
@@ -119,13 +121,13 @@ export class EscanerManager {
 
         } catch (err) {
             if (!vigente()) return;
-            console.error('[Escáner] Error al abrir cámara:', err);
             const mensajes = {
-                'NotAllowedError' : '❌ Permiso de cámara denegado. Habilítalo en tu navegador.',
-                'NotFoundError'   : '❌ No se encontró ninguna cámara en este dispositivo.',
-                'NotReadableError': '❌ La cámara está siendo usada por otra aplicación.',
+                'NotAllowedError' : ['ESC-001', '❌ Permiso de cámara denegado. Habilítalo en tu navegador.'],
+                'NotFoundError'   : ['ESC-002', '❌ No se encontró ninguna cámara en este dispositivo.'],
+                'NotReadableError': ['ESC-003', '❌ La cámara está siendo usada por otra aplicación.'],
             };
-            this._setStatus(mensajes[err.name] ?? '❌ Error al acceder a la cámara.', true);
+            const [codigo, texto] = mensajes[err?.name] ?? ['ESC-004', '❌ No se pudo abrir la cámara.'];
+            this._setStatus(mensajeDeError(codigo, texto, err), true);
         }
     }
 

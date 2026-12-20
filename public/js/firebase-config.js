@@ -33,7 +33,7 @@ window.persistenciaLista = window.db.enablePersistence({ synchronizeTabs: true }
   .then(() => { window.persistenciaOffline = 'activa'; })
   .catch((error) => {
     window.persistenciaOffline = error.code === 'failed-precondition' ? 'multiples-pestanas' : 'no-soportada';
-    console.warn('[Persistencia] No se pudo activar el modo sin conexión:', error.code || error);
+    console.warn('[SYN-001] No se pudo activar el modo sin conexión:', error.code || error);
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -72,16 +72,12 @@ async function cargarSuscripcionCuenta(uid) {
       }));
     } catch (_) { /* almacenamiento lleno o bloqueado: no es crítico */ }
 
-    console.log(
-      `[Suscripción] ${uid} → plan: ${window.cuentaAccesoTotal ? 'Pro' : 'Básico'}`
-    );
   } catch (error) {
-    console.error('Error al leer suscripción de cuenta:', error);
+    console.error(`[${codigoSesion('SES-003', error)}] No se pudo leer el plan de la cuenta`, error);
     // Último plan conocido en ESTE dispositivo; si no hay, el más restringido
     let guardado = null;
     try { guardado = JSON.parse(localStorage.getItem(CLAVE_PLAN(uid)) || 'null'); } catch (_) { /* dato dañado */ }
     window.cuentaAccesoTotal = guardado?.accesoTotal === true;
-    console.warn(`[Suscripción] Sin lectura del servidor: se usa el último plan conocido (${window.cuentaAccesoTotal ? 'Pro' : 'Básico'}).`);
   }
 }
 
@@ -103,15 +99,12 @@ window.auth.onAuthStateChanged(async (user) => {
   window.currentUser = user;
 
   if (user) {
-    console.log('Usuario autenticado:', user.email);
-
     // 1. Leer plan de suscripción ANTES de mostrar cualquier pantalla
     await cargarSuscripcionCuenta(user.uid);
 
     // 2. Mostrar selección de perfil
     mostrarSeleccionPerfil();
   } else {
-    console.log('Usuario no autenticado');
     window.cuentaAccesoTotal = false;
     mostrarAuth();
   }
@@ -176,8 +169,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await window.auth.signInWithEmailAndPassword(email, password);
         errorDiv.textContent = '';
       } catch (error) {
-        console.error('Error en login:', error);
-        errorDiv.textContent = obtenerMensajeError(error.code);
+        errorDiv.textContent = obtenerMensajeError(error);
       }
     });
   }
@@ -194,8 +186,9 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           await window.auth.signOut();
         } catch (error) {
-          console.error('Error al cerrar sesión:', error);
-          window.dialogos.error('Error al cerrar sesión');
+          const codigo = codigoSesion('SES-002', error);
+          console.error(`[${codigo}] No se pudo cerrar la sesión`, error);
+          window.dialogos.error(`No se pudo cerrar la sesión. Revisa tu conexión e intenta de nuevo. (Código ${codigo})`);
         }
       }
     });
@@ -205,7 +198,20 @@ document.addEventListener('DOMContentLoaded', () => {
 // ─────────────────────────────────────────────────────────────
 // Mensajes de error de autenticación
 // ─────────────────────────────────────────────────────────────
-function obtenerMensajeError(code) {
+// Códigos de soporte (ver js/modules/errores.js). Este archivo no es un módulo,
+// así que repite aquí la parte mínima: operación + letra de causa.
+function codigoSesion(operacion, error) {
+  const code = String(error?.code || '');
+  const causa = /network|unavailable|deadline/.test(code) ? 'R'
+    : /permission|unauthenticated|user-disabled|token/.test(code) ? 'P'
+    : /too-many-requests|quota|resource-exhausted/.test(code) ? 'C'
+    : /internal|unknown/.test(code) ? 'S'
+    : 'E';
+  return `${operacion}-${causa}`;
+}
+
+function obtenerMensajeError(error) {
+  const code = error?.code;
   const mensajes = {
     'auth/email-already-in-use':   'Este email ya está registrado',
     'auth/invalid-email':          'Email inválido',
@@ -216,5 +222,9 @@ function obtenerMensajeError(code) {
     'auth/network-request-failed': 'Error de conexión. Verifica tu internet',
     'auth/invalid-credential':     'Credenciales inválidas. Verifica tu email y contraseña'
   };
-  return mensajes[code] || 'Error de autenticación. Intenta nuevamente';
+  if (mensajes[code] && code !== 'auth/network-request-failed') return mensajes[code];
+  // Fallas que el usuario no puede corregir: se muestran con código para soporte
+  const codigo = codigoSesion('SES-001', error);
+  console.error(`[${codigo}] No se pudo iniciar sesión`, error);
+  return `${mensajes[code] || 'No se pudo iniciar sesión. Intenta nuevamente'} (Código ${codigo})`;
 }
