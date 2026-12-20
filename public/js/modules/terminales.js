@@ -4,6 +4,7 @@
 
 import { StorageManager } from './storage.js';
 import { sinDuplicar } from './util.js';
+import { conCodigo, codigoCompleto } from './errores.js';
 
 export class TerminalesManager {
     constructor() {
@@ -77,7 +78,7 @@ export class TerminalesManager {
                 return { success: true, message: 'Terminal registrada correctamente', id: resultado.id };
             }
 
-            return { success: false, message: 'Error al registrar la terminal' };
+            return { success: false, message: conCodigo('No se pudo registrar la terminal. Revisa tu conexión', codigoCompleto('MP-011', resultado.original)) };
         });
     }
 
@@ -116,7 +117,7 @@ export class TerminalesManager {
             return { success: true, message: 'Terminal actualizada correctamente' };
         }
 
-        return { success: false, message: 'Error al actualizar la terminal' };
+        return { success: false, message: conCodigo('No se pudo actualizar la terminal. Revisa tu conexión', codigoCompleto('MP-012', resultado.original)) };
     }
 
     async eliminar(id) {
@@ -133,7 +134,7 @@ export class TerminalesManager {
             return { success: true, message: 'Terminal eliminada' };
         }
 
-        return { success: false, message: 'Error al eliminar la terminal' };
+        return { success: false, message: conCodigo('No se pudo eliminar la terminal. Revisa tu conexión', codigoCompleto('MP-013', resultado.original)) };
     }
 
     async toggleActiva(id) {
@@ -170,7 +171,7 @@ export class TerminalesManager {
         } catch (err) {
             // Sin cuenta conectada la order tampoco se podría crear: se avisa ya
             if (err.codigo === 'cuenta-no-conectada') {
-                return { ok: false, mensaje: mpManager._mensajeAmigable(err) };
+                return { ok: false, mensaje: mpManager._mensajeAmigable(err, 'MP-010') };
             }
             console.warn('[Terminales] No se pudo comprobar la terminal:', err);
             return { ok: true };
@@ -209,8 +210,7 @@ export class TerminalesManager {
             }
             return resultado;
         } catch (err) {
-            console.error('[Terminales] Error al activar PDV:', err);
-            return { success: false, error: err.message };
+            return { success: false, error: mpManager._mensajeAmigable(err, 'MP-007') };
         }
     }
 }

@@ -6,6 +6,7 @@
 // conocimientos técnicos. La frontera real de seguridad son firestore.rules.
 
 import { PERMISOS_BASICO, PERMISOS_PRO, planDeCuenta, perfilesHabilitados } from './planes.js';
+import { mensajeDeError, conCodigo, codigoCompleto } from './errores.js';
 
 // ─────────────────────────────────────────────────────────────
 // PLANES (ver planes.js)
@@ -478,10 +479,9 @@ export class UsuariosManager {
         } catch (error) {
             if (error?.sinConexion) {
                 return { ok: false, sinConexion: true,
-                    message: `No se pudo contactar al servidor para ${accion}. Revisa tu conexión.` };
+                    message: conCodigo(`No se pudo contactar al servidor para ${accion}. Revisa tu conexión.`, codigoCompleto('PER-001', error)) };
             }
-            console.error('Error al validar la autorización:', error);
-            return { ok: false, message: `No se pudo validar la autorización para ${accion}.` };
+            return { ok: false, message: mensajeDeError('PER-001', `No se pudo validar la autorización para ${accion}.`, error) };
         }
     }
 
@@ -552,9 +552,8 @@ export class UsuariosManager {
             if (r.ok) return { success: true };
             return { success: false, message: r.error || this.mensajeResultadoNIP(r) };
         } catch (error) {
-            if (error?.sinConexion) return { success: false, message: 'No se pudo contactar al servidor. Revisa tu conexión.' };
-            console.error('Error al actualizar NIP:', error);
-            return { success: false, message: 'Error al actualizar NIP' };
+            return { success: false, message: mensajeDeError('PER-002', error?.sinConexion
+                ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'No se pudo actualizar el NIP', error) };
         }
     }
 
@@ -658,8 +657,7 @@ export class UsuariosManager {
             if (!existente) await this._completarPrincipalSinNIP();
             return { success: true, usuario };
         } catch (error) {
-            console.error('Error al crear administrador:', error);
-            return { success: false, message: 'Error al crear administrador principal' };
+            return { success: false, message: mensajeDeError('PER-003', 'No se pudo crear el administrador principal', error) };
         }
     }
 
@@ -771,8 +769,7 @@ export class UsuariosManager {
             return { success: true, usuario, nipGenerado: nipElegido ? null : nip };
         } catch (error) {
             if (docRef) await this._coleccionPerfiles().doc(docRef.id).delete().catch(() => {});
-            console.error('Error al crear usuario:', error);
-            return { success: false, message: error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'Error al crear usuario' };
+            return { success: false, message: mensajeDeError('PER-004', error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'No se pudo crear el perfil', error) };
         } finally {
             this._guardando = false;
         }
@@ -844,8 +841,7 @@ export class UsuariosManager {
 
             return { success: true };
         } catch (error) {
-            console.error('Error al actualizar usuario:', error);
-            return { success: false, message: error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'Error al actualizar usuario' };
+            return { success: false, message: mensajeDeError('PER-005', error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'No se pudo actualizar el perfil', error) };
         }
     }
 
@@ -871,8 +867,7 @@ export class UsuariosManager {
             this.usuarios = this.usuarios.filter(u => u.id !== id);
             return { success: true };
         } catch (error) {
-            console.error('Error al eliminar usuario:', error);
-            return { success: false, message: error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'Error al eliminar usuario' };
+            return { success: false, message: mensajeDeError('PER-006', error?.sinConexion ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'No se pudo eliminar el perfil', error) };
         }
     }
 

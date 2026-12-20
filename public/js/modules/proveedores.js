@@ -95,7 +95,7 @@ export class ProveedoresManager {
                 }
 
                 const resultado = await StorageManager.add(STORAGE_KEYS.PROVEEDORES, nuevoProveedor);
-                if (!resultado.success) return { success: false, message: 'Error al registrar proveedor' };
+                if (!resultado.success) return resultadoError(resultado.original, 'Error al registrar proveedor', 'PRV-001');
 
                 this._auditoria?.registrar('PROVEEDOR_CREAR', {
                     nombre:    nuevoProveedor.nombre,
@@ -105,7 +105,7 @@ export class ProveedoresManager {
                 });
                 return { success: true, message: 'Proveedor registrado exitosamente', id: resultado.id };
             } catch (error) {
-                return resultadoError(error, 'Error al registrar proveedor');
+                return resultadoError(error, 'Error al registrar proveedor', 'PRV-001');
             }
         });
     }
@@ -193,7 +193,7 @@ export class ProveedoresManager {
                 });
                 return { success: true, message: 'Proveedor actualizado' };
             } catch (error) {
-                return resultadoError(error, 'Error al actualizar proveedor');
+                return resultadoError(error, 'Error al actualizar proveedor', 'PRV-002');
             }
         });
     }
@@ -257,7 +257,7 @@ export class ProveedoresManager {
                 });
                 return { success: true, message: 'Proveedor eliminado' };
             } catch (error) {
-                return resultadoError(error, 'Error al eliminar proveedor');
+                return resultadoError(error, 'Error al eliminar proveedor', 'PRV-003');
             }
         });
     }
@@ -346,7 +346,7 @@ export class ProveedoresManager {
                     proximaFecha
                 };
             } catch (error) {
-                return resultadoError(error, 'Error al marcar visita');
+                return resultadoError(error, 'Error al marcar visita', 'PRV-004');
             }
         });
     }
@@ -366,7 +366,7 @@ export class ProveedoresManager {
             try {
                 this._validarFechaNueva(nuevaFecha);
             } catch (error) {
-                return resultadoError(error, 'Error al programar visita');
+                return resultadoError(error, 'Error al programar visita', 'PRV-005');
             }
             fechaVisita = nuevaFecha;
         } else {
@@ -386,7 +386,7 @@ export class ProveedoresManager {
             return { success: true, message: 'Próxima visita programada' };
         }
 
-        return { success: false, message: 'Error al programar visita' };
+        return resultadoError(resultado.original, 'Error al programar visita', 'PRV-005');
     }
 
     /**
@@ -494,7 +494,7 @@ export class ProveedoresManager {
                 this._auditoria?.registrar('PROVEEDOR_PRODUCTO_ASOCIAR', { proveedor: final.nombre, clave: claveNum });
                 return { success: true, productosAsociados: final.productosAsociados };
             } catch (error) {
-                return resultadoError(error, 'Error al vincular producto');
+                return resultadoError(error, 'Error al vincular producto', 'PRV-006');
             }
         });
     }
@@ -512,7 +512,7 @@ export class ProveedoresManager {
                 this._auditoria?.registrar('PROVEEDOR_PRODUCTO_QUITAR', { proveedor: final.nombre, clave: claveNum });
                 return { success: true, productosAsociados: final.productosAsociados };
             } catch (error) {
-                return resultadoError(error, 'Error al desvincular producto');
+                return resultadoError(error, 'Error al desvincular producto', 'PRV-007');
             }
         });
     }
@@ -600,7 +600,7 @@ export class ProveedoresManager {
                 });
                 return { success: true, listasFrecuentes: final.listasFrecuentes, lista: nuevaLista };
             } catch (error) {
-                return resultadoError(error, 'Error al crear la lista frecuente');
+                return resultadoError(error, 'Error al crear la lista frecuente', 'PRV-008');
             }
         });
     }
@@ -625,7 +625,7 @@ export class ProveedoresManager {
                 });
                 return { success: true, listasFrecuentes: final.listasFrecuentes };
             } catch (error) {
-                return resultadoError(error, 'Error al actualizar la lista frecuente');
+                return resultadoError(error, 'Error al actualizar la lista frecuente', 'PRV-009');
             }
         });
     }
@@ -645,7 +645,7 @@ export class ProveedoresManager {
                 });
                 return { success: true, listasFrecuentes: final.listasFrecuentes };
             } catch (error) {
-                return resultadoError(error, 'Error al eliminar la lista frecuente');
+                return resultadoError(error, 'Error al eliminar la lista frecuente', 'PRV-010');
             }
         });
     }

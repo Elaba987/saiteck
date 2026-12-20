@@ -186,7 +186,7 @@ export const StorageManager = {
             return { success: true, id: docRef.id };
         } catch (error) {
             console.error('Error al agregar documento:', error);
-            return { success: false, error: error.message };
+            return { success: false, error: error.message, original: error };
         }
     },
 
@@ -202,7 +202,7 @@ export const StorageManager = {
             return { success: true };
         } catch (error) {
             console.error('Error al actualizar documento:', error);
-            return { success: false, error: error.message };
+            return { success: false, error: error.message, original: error };
         }
     },
 
@@ -226,7 +226,7 @@ export const StorageManager = {
             return { success: true };
         } catch (error) {
             console.error('Error al eliminar documento:', error);
-            return { success: false, error: error.message };
+            return { success: false, error: error.message, original: error };
         }
     },
 

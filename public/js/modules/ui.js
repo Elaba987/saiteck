@@ -144,7 +144,7 @@ export class UIManager {
         if (!h) return '';
         const dia = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
         if (h.error) {
-            return `<div class="alert alert-warning">⚠️ No se pudieron leer los totales de días anteriores al ${esc(dia(h.hasta))}. Las cifras de abajo cubren solo los últimos días.</div>`;
+            return `<div class="alert alert-warning">⚠️ No se pudieron leer los totales de días anteriores al ${esc(dia(h.hasta))}. Las cifras de abajo cubren solo los últimos días.${h.codigo ? ` (Código ${esc(h.codigo)})` : ''}</div>`;
         }
         const faltan = h.faltan
             ? `<br>⚠️ Aún faltan los totales del ${esc(dia(h.faltan.desde))} al ${esc(dia(h.faltan.hasta))}: se completan solos al abrir la app con internet.`
@@ -281,6 +281,8 @@ export class UIManager {
                         </div>
                         <div class="venta-item-side">
                             <strong class="venta-item-total">$${item.subtotal.toFixed(2)}</strong>
+                            <button class="btn btn-secondary btn-sm" title="Cambiar gramos o precio"
+                                onclick="window.appInstance.editarGranelCarrito(${index})">✏️ Editar</button>
                             <button class="btn btn-danger btn-sm"
                                 onclick="window.appInstance.eliminarDelCarrito(${index})">🗑️ Quitar</button>
                         </div>

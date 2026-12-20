@@ -368,3 +368,53 @@ test('A-09: un perfil sin permiso de precios puede renombrar un producto a grane
     assert.equal(guardado.nombre, 'Queso añejo');
     assert.equal(guardado.precioKilo, 180, 'no se tocó ningún precio');
 });
+
+// ─── V 1.4: editar granel en la venta, saldo tras fiar y códigos de error ──
+test('V 1.4: los gramos o el precio de un granel se corrigen sin quitarlo de la venta', async () => {
+    const { catalogo, productosLocal } = await prepararCuenta({ productos: { queso: QUESO } });
+    globalThis.configuracionManager = { permitirVentaSinExistencias: () => false };
+    const vm = ventasDe(productosLocal);
+    assert.equal(vm.agregarConValidacion(catalogo[0], { gramos: 500 }).success, true);
+    assert.equal(vm.calcularTotal(), 100);
+
+    let r = vm.editarItemGranel(0, { gramos: 250 });
+    assert.equal(r.success, true, r.message);
+    assert.equal(vm.obtenerVentaActual()[0].gramos, 250);
+    assert.equal(vm.calcularTotal(), 50);
+    assert.equal(vm.obtenerVentaActual()[0].costoGranel, 30);
+
+    r = vm.editarItemGranel(0, { precio: 80 });          // solo precio: los gramos se calculan
+    assert.equal(r.success, true, r.message);
+    assert.equal(vm.obtenerVentaActual()[0].gramos, 400);
+    assert.equal(vm.calcularTotal(), 80);
+
+    r = vm.editarItemGranel(0, { gramos: 3000 });        // hay 2 kg
+    assert.equal(r.success, false);
+    assert.equal(vm.obtenerVentaActual()[0].gramos, 400, 'el renglón no cambia si no alcanza');
+    assert.equal(vm.obtenerVentaActual().length, 1);
+});
+
+test('V 1.4: el aviso tras fiar a un cliente nuevo muestra lo que acaba de deber, sin contarlo dos veces', async () => {
+    const lista = [];
+    const cm = new ClientesManager();
+    cm.setVentasManager({ obtenerFiado: () => lista, obtenerTodas: () => lista });
+    const venta = { id: 'v1', total: 35.5, metodoPago: 'fiado', cliente: { id: 'c1', nombre: 'Ana' } };
+    assert.equal(cm.saldoTrasVenta('c1', venta), 35.5, 'la escucha todavía no trae la venta');
+    lista.push(venta);
+    assert.equal(cm.saldoTrasVenta('c1', venta), 35.5, 'ya llegó: no se suma de nuevo');
+    lista.push({ id: 'v0', total: 100, metodoPago: 'fiado', cliente: { id: 'c1' } });
+    assert.equal(cm.saldoTrasVenta('c1', venta), 135.5, 'saldo anterior + nueva venta');
+});
+
+test('V 1.4: los errores técnicos salen con código de operación y causa', async () => {
+    const { codigoCompleto, conCodigo, CODIGOS, CAUSAS } = await modulo('errores.js');
+    assert.equal(codigoCompleto('CAJ-001', { code: 'unavailable' }), 'CAJ-001-R');
+    assert.equal(codigoCompleto('PRD-002', { code: 'permission-denied' }), 'PRD-002-P');
+    assert.equal(codigoCompleto('MP-500', { status: 502 }), 'MP-500-S');
+    assert.equal(codigoCompleto('NO-EXISTE', new Error('x')), 'GEN-002-E');
+    assert.equal(conCodigo('No se pudo abrir la caja', 'CAJ-001-R'), 'No se pudo abrir la caja. (Código CAJ-001-R)');
+    assert.ok(Object.keys(CODIGOS).every(c => /^[A-Z]{2,3}-\d{3}$/.test(c)));
+    assert.ok(Object.keys(CAUSAS).every(c => /^[A-Z]$/.test(c)));
+    const { CajaManager: Caja } = await modulo('caja.js');
+    assert.ok(Caja, 'los módulos que usan errores.js cargan');
+});

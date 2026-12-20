@@ -626,6 +626,21 @@
                         <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste (si no lo eres, la casilla aparece bloqueada).</small>
                     </div>
 
+                    <!-- Exigir caja abierta para cobrar: opcional -->
+                    <div class="config-section">
+                        <h4>🔐 Exigir caja abierta para cobrar</h4>
+                        <p class="section-desc">
+                            Si lo activas, nadie puede cobrar (efectivo, tarjeta o fiado) sin tener su caja abierta,
+                            <strong>incluidos los administradores</strong>. Así ninguna venta queda fuera de un corte de caja.
+                            Productos, reportes y configuración se siguen usando con normalidad.
+                        </p>
+                        <label class="check-label" for="chkExigirCajaAbierta">
+                            <input type="checkbox" id="chkExigirCajaAbierta">
+                            Exigir caja abierta para cobrar
+                        </label>
+                        <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste (si no lo eres, la casilla aparece bloqueada).</small>
+                    </div>
+
                     <!-- Fiado a clientes (N-01): opcional -->
                     <div class="config-section">
                         <h4>📒 Fiado a clientes</h4>
@@ -1566,8 +1581,8 @@
                     <div class="mp-device-id-help">
                         <span class="mp-device-id-help-icon">ℹ️</span>
                         <span class="mp-device-id-help-text">
-                            El <strong>Terminal ID</strong> identifica tu dispositivo Point en la API de Mercado Pago.
-                            Puedes obtenerlo de tres formas:
+                            El <strong>Terminal ID</strong> identifica tu dispositivo Point en Mercado Pago.
+                            Puedes obtenerlo de dos formas:
                         </span>
                     </div>
 
@@ -1586,14 +1601,6 @@
                                 <span>
                                     <strong>Botón de consulta:</strong> Cierra este modal y pulsa
                                     "Ver terminales en mi cuenta MP" para obtenerlos automáticamente.
-                                </span>
-                            </li>
-                            <li>
-                                <span class="mp-step-num">3</span>
-                                <span>
-                                    <strong>Panel de desarrolladores:</strong> Consulta
-                                    <em>api.mercadopago.com/terminals/v1/list</em>
-                                    con tu Access Token.
                                 </span>
                             </li>
                         </ul>

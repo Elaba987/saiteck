@@ -76,16 +76,14 @@ firebase deploy --only functions,firestore:rules,hosting
 Las cuentas de prueba no procesan pagos reales en la terminal física: la prueba final
 requiere una cuenta real y un cobro pequeño.
 
-## Registro de diagnóstico (V b.1.9.2)
+## Registro para soporte (V 1.4)
 
-En **Configuración → Terminales → Registro de Mercado Pago** (solo administrador) se ve,
-en tiempo real, cada paso: inicio y regreso de la conexión OAuth, llamadas a la API
-(errores y operaciones que cambian algo), avisos de Webhook procesados, renovaciones
-de la autorización y cada cambio de estado de un cobro (indicando si llegó por
-webhook o por consulta). "Copiar registro" lo copia como texto para enviarlo a soporte.
+Desde V 1.4 el registro de Mercado Pago ya no se muestra en la app ni se guarda en
+Firestore. El usuario ve mensajes claros con un código (por ejemplo `MP-409-X`, ver
+DICCIONARIO-ERRORES.md) y soporte consulta el detalle en los logs de Cloud Functions:
 
-- Datos: `users/{uid}/mpRegistro` (últimas 100 entradas en pantalla). Nunca guarda tokens ni datos de tarjeta.
-- Cada entrada del servidor también sale en `firebase.cmd functions:log` con el prefijo `[mpRegistro]`.
-- Avisos de cuentas desconocidas y firmas rechazadas solo van a `functions:log` (`[mpWebhook]`).
-- Opcional: en Firestore → TTL, crea una política sobre el campo `expiraEn` del grupo
-  `mpRegistro` para borrar entradas de más de 30 días.
+- `firebase.cmd functions:log` (o Cloud Logging) con el prefijo `[mpRegistro]` y el uid del
+  negocio: conexión OAuth, llamadas a la API, Webhooks, renovaciones y cambios de estado.
+- Avisos de cuentas desconocidas y firmas rechazadas: prefijo `[mpWebhook]`.
+- Las entradas viejas de `users/{uid}/mpRegistro` (V b.1.9.2 a V 1.3) ya no se usan y se
+  pueden borrar; nunca contienen tokens ni datos de tarjeta.

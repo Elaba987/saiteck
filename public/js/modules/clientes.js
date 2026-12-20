@@ -92,6 +92,19 @@ export class ClientesManager {
         return redondearMoneda(fiado - abonado);
     }
 
+    /**
+     * Saldo justo después de fiar `venta`. La escucha de ventas puede tardar un
+     * instante en traer la venta recién guardada (sobre todo con un cliente
+     * nuevo): si todavía no está en la lista, se suma aquí para que el aviso
+     * muestre saldo anterior + nueva venta y no «debe $0.00».
+     */
+    saldoTrasVenta(clienteId, venta) {
+        const saldo = this.saldoDe(clienteId);
+        if (!venta?.id) return saldo;
+        const yaContada = this._ventasFiadoDe(clienteId).some(v => v.id === venta.id);
+        return yaContada ? saldo : redondearMoneda(saldo + (Number(venta.total) || 0));
+    }
+
     /** Clientes con su saldo, primero los que más deben */
     obtenerConSaldo() {
         return this.clientes
@@ -199,7 +212,7 @@ export class ClientesManager {
                 this._enCurso.delete('crear:' + sinAcentos(limpio));
             }
         } catch (error) {
-            return resultadoError(error, 'No se pudo registrar el cliente');
+            return resultadoError(error, 'No se pudo registrar el cliente', 'CLI-001');
         }
     }
 
@@ -247,7 +260,7 @@ export class ClientesManager {
             const { pendiente } = await StorageManager.confirmarLote(lote);
             return { success: true, pendiente, cliente: { ...actual, ...datos }, message: 'Cliente actualizado' };
         } catch (error) {
-            return resultadoError(error, 'No se pudo actualizar el cliente');
+            return resultadoError(error, 'No se pudo actualizar el cliente', 'CLI-002');
         } finally {
             this._enCurso.delete(llave);
         }
@@ -286,7 +299,7 @@ export class ClientesManager {
             await StorageManager.confirmarLote(lote);
             return { success: true, message: 'Cliente eliminado' };
         } catch (error) {
-            return resultadoError(error, 'No se pudo eliminar el cliente');
+            return resultadoError(error, 'No se pudo eliminar el cliente', 'CLI-003');
         } finally {
             this._enCurso.delete(llave);
         }
@@ -337,7 +350,7 @@ export class ClientesManager {
                 message: pendiente ? 'Abono guardado; se sincroniza al volver el internet' : 'Abono registrado'
             };
         } catch (error) {
-            return resultadoError(error, 'No se pudo registrar el abono');
+            return resultadoError(error, 'No se pudo registrar el abono', 'CLI-004');
         } finally {
             this._enCurso.delete(llave);
         }
@@ -365,7 +378,7 @@ export class ClientesManager {
             await StorageManager.confirmarLote(lote);
             return { success: true, message: 'Abono anulado' };
         } catch (error) {
-            return resultadoError(error, 'No se pudo anular el abono');
+            return resultadoError(error, 'No se pudo anular el abono', 'CLI-005');
         }
     }
 }

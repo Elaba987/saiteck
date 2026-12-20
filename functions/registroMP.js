@@ -1,17 +1,14 @@
-// registroMP.js - Registro de diagnóstico de Mercado Pago por negocio.
+// registroMP.js - Registro técnico de Mercado Pago para soporte.
 //
-//   users/{uid}/mpRegistro/{id}
-//     { en, etapa, nivel, mensaje, detalle, origen: 'servidor' | 'app', expiraEn }
+// V 1.4: el registro ya no se guarda en Firestore ni se muestra al usuario
+// final. Cada evento sale solo en los logs de Cloud Functions
+// (`firebase functions:log` o Cloud Logging) con el prefijo [mpRegistro] y el
+// uid del negocio, para que soporte lo consulte con el código de error que
+// reporte el usuario.
 //
 // etapa: 'oauth' | 'token' | 'api' | 'webhook' | 'cobro' | 'conexion'
 // nivel: 'info' | 'ok' | 'aviso' | 'error'
-//
-// La app lo muestra en Configuración → Terminales → Registro de Mercado Pago.
-// Cada entrada también sale en `firebase functions:log` con el prefijo [mpRegistro].
 // NUNCA se registran tokens, secretos ni datos de tarjeta.
-// `expiraEn` (30 días) sirve para una política TTL opcional de Firestore.
-
-const admin = require('firebase-admin');
 
 const DIAS_RETENCION = 30;
 const NIVELES = ['info', 'ok', 'aviso', 'error'];
@@ -45,10 +42,7 @@ function construirEntrada(etapa, nivel, mensaje, detalle, ahora = Date.now()) {
     };
 }
 
-/**
- * Registra un evento. Nunca lanza: un fallo del registro no debe romper un cobro.
- * Sin uid (p. ej. un Webhook de una cuenta desconocida) solo va a los logs.
- */
+/** Registra un evento en los logs. Nunca lanza: un fallo del registro no debe romper un cobro. */
 async function registrar(uid, etapa, nivel, mensaje, detalle = null) {
     const entrada = construirEntrada(etapa, nivel, mensaje, detalle);
     const linea = `[mpRegistro] ${uid || '-'} ${entrada.etapa} ${entrada.nivel}: ${entrada.mensaje}` +
@@ -56,16 +50,6 @@ async function registrar(uid, etapa, nivel, mensaje, detalle = null) {
     if (entrada.nivel === 'error') console.error(linea);
     else if (entrada.nivel === 'aviso') console.warn(linea);
     else console.log(linea);
-
-    if (!uid) return;
-    try {
-        await admin.firestore().collection('users').doc(uid).collection('mpRegistro').add({
-            ...entrada,
-            en: admin.firestore.FieldValue.serverTimestamp()
-        });
-    } catch (err) {
-        console.error('[mpRegistro] No se pudo guardar:', err.message);
-    }
 }
 
 module.exports = { registrar, limpiarDetalle, construirEntrada, DIAS_RETENCION };

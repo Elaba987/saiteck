@@ -22,6 +22,7 @@
 //   action_required → La terminal pide una acción (estado intermedio)
 
 import { StorageManager } from './storage.js';
+import { mensajeDeError } from './errores.js';
 
 // Cloud Functions (proyecto: saiteck-pos-db907)
 const URL_FUNCIONES = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net';
@@ -43,14 +44,6 @@ export class MercadoPagoManager {
         this._generacionPolling = 0;  // invalida respuestas de consultas anteriores
         this._onEstadoCambia = null;
         this._detenerEscuchaOrder = null;
-        this._registro = null;
-    }
-
-    /** @param {import('./mpRegistro.js').RegistroMPManager} registro */
-    setRegistro(registro) { this._registro = registro; }
-
-    _log(etapa, nivel, mensaje, detalle = null) {
-        this._registro?.registrar(etapa, nivel, mensaje, detalle);
     }
 
     // ─── CONFIGURACIÓN ────────────────────────────────────────────────────────
@@ -79,8 +72,7 @@ export class MercadoPagoManager {
             await this._llamarFuncion('mpOAuthDesconectar', {});
             return { success: true };
         } catch (err) {
-            console.error('[MP] Error al desconectar la cuenta:', err);
-            return { success: false, mensaje: this._mensajeAmigable(err) };
+            return { success: false, mensaje: this._mensajeAmigable(err, 'MP-006') };
         }
     }
 
@@ -110,8 +102,7 @@ export class MercadoPagoManager {
                 data: resp
             };
         } catch (err) {
-            console.error('[MP] Error al activar modo PDV:', err);
-            return { success: false, error: err.message };
+            return { success: false, error: this._mensajeAmigable(err, 'MP-007') };
         }
     }
 
@@ -168,25 +159,20 @@ export class MercadoPagoManager {
                     createdAt:   new Date().toISOString()
                 };
 
-                this._log('cobro', 'ok', `Order creada y enviada a la terminal por $${montoStr}`,
-                    { orderId: resp.id, terminalId, estado: resp.status || 'created', externalRef });
-
                 return {
                     success:   true,
                     orderId:   resp.id,
                     paymentId,
                     estado:    resp.status || 'created',
-                    mensaje:   '✅ Order enviada a la terminal'
+                    mensaje:   '✅ Cobro enviado a la terminal'
                 };
             }
 
-            this._log('cobro', 'error', 'Mercado Pago no devolvió la order', { terminalId, respuesta: this._parsearError(resp) });
-            return { success: false, mensaje: this._parsearError(resp) || 'Error al crear order' };
+            return { success: false, mensaje: mensajeDeError('MP-999',
+                this._parsearError(resp) || 'Mercado Pago no confirmó el cobro. Revisa la terminal e intenta de nuevo.', resp) };
 
         } catch (err) {
-            console.error('[MP] Error al crear order:', err);
-            this._log('cobro', 'error', 'No se pudo crear la order', { terminalId, monto: montoStr, http: err.status || null, codigo: err.codigo || this._codigoError(err.data) || null, error: err.message });
-            return { success: false, mensaje: this._mensajeAmigable(err) };
+            return { success: false, mensaje: this._mensajeAmigable(err, 'MP-008') };
         }
     }
 
@@ -230,7 +216,7 @@ export class MercadoPagoManager {
      * @param {string} orderId - ID de la order a cancelar
      */
     async cancelarOrder(orderId) {
-        if (!orderId) return { success: false, mensaje: 'Order ID requerido' };
+        if (!orderId) return { success: false, mensaje: 'No hay un cobro que cancelar' };
 
         const idempotencyKey = `SAITECK_CANCEL_${orderId}_${Date.now()}`;
         let resp  = null;
@@ -240,7 +226,6 @@ export class MercadoPagoManager {
             resp = await this._mp('POST', `/v1/orders/${orderId}/cancel`, null, idempotencyKey,
                                   { permitirEnTerminal: true });
         } catch (err) {
-            console.error('[MP] Error al cancelar order:', err);
             error = err;
         }
 
@@ -248,19 +233,16 @@ export class MercadoPagoManager {
             if (!this._orderActual || this._orderActual.id === orderId) this.limpiarOrderActual();
         };
 
-        this._log('cobro', error ? 'error' : 'info', `Cancelación solicitada para ${orderId}`,
-            { respuesta: resp?.status || (resp?.noContent ? 'aceptada' : null), error: error?.message || null });
-
         if (resp?.status === 'canceled' || resp?.success || resp?.noContent) {
             descartar();
-            return { success: true, mensaje: 'Order cancelada correctamente' };
+            return { success: true, mensaje: 'Cobro cancelado' };
         }
 
         const real = await this.obtenerEstadoOrder(orderId);
 
         if (['canceled', 'expired', 'failed', 'refunded'].includes(real?.status)) {
             descartar();
-            return { success: true, estado: real.status, mensaje: 'La order ya no está activa' };
+            return { success: true, estado: real.status, mensaje: 'El cobro ya no está activo' };
         }
 
         if (real?.status === 'processed') {
@@ -283,8 +265,8 @@ export class MercadoPagoManager {
         }
 
         const motivo = real?.status === 'at_terminal'
-            ? 'La order ya está en la terminal y no se pudo cancelar desde aquí. Cancélala en el dispositivo (y actualiza su software).'
-            : error ? this._mensajeAmigable(error) : (this._parsearError(resp) || 'No se pudo cancelar');
+            ? 'El cobro ya está en la terminal y no se pudo cancelar desde aquí. Cancélalo en el dispositivo (y actualiza su software).'
+            : error ? this._mensajeAmigable(error, 'MP-009') : (this._parsearError(resp) || 'No se pudo cancelar');
 
         return {
             success:     false,
@@ -312,12 +294,10 @@ export class MercadoPagoManager {
             };
         }
         const aprobado = resp.status === 'processed';
-        this._log('cobro', aprobado ? 'ok' : 'aviso', aprobado ? 'Pago verificado con Mercado Pago antes de registrar la venta'
-            : `Se intentó registrar la venta pero la order está "${resp.status}"`, { orderId });
         return {
             aprobado,
             estado:  resp.status,
-            mensaje: aprobado ? '' : `Mercado Pago reporta la order como "${resp.status}", no como pagada.`
+            mensaje: aprobado ? '' : `Mercado Pago reporta el cobro como "${resp.status}", no como pagado.`
         };
     }
 
@@ -383,7 +363,6 @@ export class MercadoPagoManager {
             },
             (error) => {
                 if (generacion !== this._generacionPolling) return;
-                this._log('cobro', 'aviso', 'Sin tiempo real para esta order: se consulta cada pocos segundos', { orderId, error: error?.code || error?.message || null });
                 programar(intervaloMs);
             });
     }
@@ -392,15 +371,6 @@ export class MercadoPagoManager {
     _procesarEstado(orderId, estadoNuevo, order, generacion, fuente = '') {
         if (!estadoNuevo || generacion !== this._generacionPolling) return;
         const estadoAnterior = this._orderActual?.status;
-
-        if (estadoNuevo !== estadoAnterior) {
-            const nivel = estadoNuevo === 'processed' ? 'ok'
-                : ['failed', 'expired', 'canceled', 'refunded'].includes(estadoNuevo) ? 'aviso' : 'info';
-            this._log('cobro', nivel, `Order ${estadoAnterior || '-'} → ${estadoNuevo}`, {
-                orderId, fuente,
-                detalle: order?.transactions?.payments?.[0]?.status_detail || order?.status_detail || null
-            });
-        }
 
         this._registrarEstadoDelServidor(orderId, estadoNuevo);
         if (estadoNuevo !== estadoAnterior && this._onEstadoCambia) {
@@ -471,7 +441,7 @@ export class MercadoPagoManager {
             'at_terminal':     { texto: 'Esperando pago en terminal',   icono: '💳', color: 'var(--color-advertencia-ink)' },
             'processed':       { texto: 'Pago exitoso',                 icono: '✅', color: 'var(--color-exito-ink)' },
             'canceled':        { texto: 'Pago cancelado',               icono: '❌', color: 'var(--color-peligro-ink)' },
-            'expired':         { texto: 'Order expirada',               icono: '⏱️', color: 'var(--color-peligro-ink)' },
+            'expired':         { texto: 'Cobro expirado',               icono: '⏱️', color: 'var(--color-peligro-ink)' },
             'failed':          { texto: 'Error en el pago',             icono: '⚠️', color: 'var(--color-peligro-ink)' },
             'refunded':        { texto: 'Pago reembolsado',             icono: '↩️', color: 'var(--color-peligro-ink)' },
             'action_required': { texto: 'Se requiere acción en terminal',icono:'👆', color: 'var(--color-advertencia-ink)' }
@@ -526,39 +496,47 @@ export class MercadoPagoManager {
 
     // ─── MENSAJES DE ERROR ────────────────────────────────────────────────────
 
-    _mensajeAmigable(err) {
-        const status = err.status;
-        const msg    = err.message || '';
+    /**
+     * Mensaje para el usuario con su código de soporte (errores.js).
+     * @param {string} operacion  código de la operación (MP-005…MP-010) que se
+     *   usa cuando el error no tiene un código más preciso (cuenta, estado HTTP).
+     */
+    _mensajeAmigable(err, operacion = 'MP-999') {
+        const [codigo, texto] = this._clasificarError(err, operacion);
+        return mensajeDeError(codigo, texto, err);
+    }
 
-        if (err.codigo === 'cuenta-no-conectada') {
-            return 'Tu cuenta de Mercado Pago no está conectada. Un administrador debe conectarla en Configuración → Terminales.';
+    _clasificarError(err, operacion) {
+        const status = err?.status;
+        const msg    = err?.message || '';
+
+        if (err?.codigo === 'cuenta-no-conectada') {
+            return ['MP-001', 'Tu cuenta de Mercado Pago no está conectada. Un administrador debe conectarla en Configuración → Terminales.'];
         }
-        if (err.codigo === 'sin-permiso') {
-            return 'Solo un administrador con NIP verificado puede hacer esto. Cambia al perfil de administrador e intenta de nuevo.';
+        if (err?.codigo === 'sin-permiso') {
+            return ['MP-002', 'Solo un administrador con NIP verificado puede hacer esto. Cambia al perfil de administrador e intenta de nuevo.'];
         }
-        if (err.codigo === 'sin-configurar') {
-            return 'La conexión con Mercado Pago aún no está configurada en el servidor.';
+        if (err?.codigo === 'sin-configurar') {
+            return ['MP-003', 'La conexión con Mercado Pago aún no está disponible. Comunícate con soporte.'];
+        }
+        if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
+            return ['MP-004', 'Sin conexión a internet o el servidor de cobros no responde. Intenta de nuevo.'];
         }
 
-        if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
-            return 'Sin conexión a internet o la Cloud Function no responde.';
+        switch (status) {
+            case 400: return ['MP-400', this._parsearError(err.data) || 'Mercado Pago rechazó la solicitud. Revisa los datos e intenta de nuevo.'];
+            case 401: return ['No autorizado', 'Token de Firebase inválido'].includes(err.data?.error)
+                ? ['MP-402', 'Tu sesión expiró. Vuelve a iniciar sesión.']
+                : ['MP-401', 'Mercado Pago rechazó la autorización. Vuelve a conectar tu cuenta en Configuración → Terminales.'];
+            case 403: return ['MP-403', this._parsearError(err.data) || 'Tu cuenta de Mercado Pago no tiene permiso para usar Point. Verifica tu cuenta.'];
+            case 404: return ['MP-404', 'No se encontró la terminal o el cobro en Mercado Pago. Verifica el ID de la terminal.'];
+            case 409: return this._codigoError(err.data) === 'already_queued_order_for_terminal'
+                ? ['MP-409', 'La terminal ya tiene un cobro pendiente. Cancélalo en el dispositivo (o espera a que expire) e intenta de nuevo.']
+                : ['MP-410', 'Mercado Pago no pudo procesar la solicitud por un conflicto. Intenta de nuevo.'];
+            case 422: return ['MP-422', 'Mercado Pago no aceptó los datos del cobro. Revisa el monto e intenta de nuevo.'];
         }
-
-        const tabla = {
-            400: this._parsearError(err.data) || `Solicitud inválida: ${msg}`,
-            401: ['No autorizado', 'Token de Firebase inválido'].includes(err.data?.error)
-                ? 'No autorizado. Vuelve a iniciar sesión.'
-                : 'Mercado Pago rechazó la autorización. Vuelve a conectar tu cuenta en Configuración → Terminales.',
-            403: this._parsearError(err.data) || 'Sin permisos para usar la API de Point. Verifica tu cuenta de Mercado Pago.',
-            404: 'Recurso no encontrado. Verifica el ID de la terminal o la order.',
-            409: this._codigoError(err.data) === 'already_queued_order_for_terminal'
-                ? 'La terminal ya tiene un cobro pendiente. Cancélalo en el dispositivo (o espera a que expire) e intenta de nuevo.'
-                : `Conflicto en Mercado Pago: ${msg}`,
-            422: `Datos inválidos: ${msg}`,
-            500: 'Error interno. Intenta de nuevo en unos momentos.'
-        };
-
-        return tabla[status] || `Error ${status || ''}: ${msg}`;
+        if (status >= 500) return ['MP-500', 'Mercado Pago o el servidor de cobros tuvo un error. Intenta de nuevo en unos momentos.'];
+        return [operacion, 'No se pudo completar la operación con Mercado Pago. Intenta de nuevo.'];
     }
 
     /** La Orders API responde { errors: [{ code, message, details }] } */
