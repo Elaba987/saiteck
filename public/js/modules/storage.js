@@ -58,6 +58,40 @@ function guardarPorQuitar(clave, ids) {
     } catch (_) { /* sin almacenamiento local */ }
 }
 
+/**
+ * B-06: escuchas de la misma colección con marcas distintas pedían los mismos
+ * cambios por separado (cada venta nueva se cobraba dos veces: ventana y fiado;
+ * cada marca de borrado, hasta cinco). Las de un mismo grupo piden desde la
+ * marca MÁS ANTIGUA de todas: al ser la misma consulta, el SDK la comparte y se
+ * cobra una vez. El valor se conserva un minuto para que coincidan las que
+ * arrancan juntas al abrir la app.
+ */
+const VIGENCIA_GRUPO_MS = 60 * 1000;
+const gruposSync = new Map();   // uid:grupo → { desde: {s, n}, en }
+function desdeCompartido(grupo, claves, propia) {
+    const llave = `${window.currentUser?.uid || ''}:${grupo}`;
+    const antes = (a, b) => a.s < b.s || (a.s === b.s && a.n <= b.n);
+    const guardado = gruposSync.get(llave);
+    if (guardado && Date.now() - guardado.en < VIGENCIA_GRUPO_MS && antes(guardado.desde, propia)) return guardado.desde;
+    let desde = { s: propia.s, n: propia.n };
+    for (const clave of claves) {
+        const r = leerSync(clave);
+        if (r && decidirSincronizacion(r) === 'incremental' && antes(r, desde)) desde = { s: r.s, n: r.n };
+    }
+    gruposSync.set(llave, { desde, en: Date.now() });
+    return desde;
+}
+
+/** Claves de sincronización de una cuenta que comparten la escucha de borrados */
+const borrablesVistos = () => {
+    try { return JSON.parse(localStorage.getItem(claveSync('borrables')) || '[]'); } catch (_) { return []; }
+};
+function anotarBorrable(clave) {
+    const vistos = borrablesVistos();
+    if (vistos.includes(clave)) return;
+    try { localStorage.setItem(claveSync('borrables'), JSON.stringify([...vistos, clave])); } catch (_) { /* sin almacenamiento local */ }
+}
+
 /** Decide cómo arrancar: 'completa' (leer todo) o 'incremental' (caché + cambios) */
 export function decidirSincronizacion(registro, { persistencia = true, ahora = Date.now() } = {}) {
     if (!persistencia || !registro || !registro.testigo || typeof registro.s !== 'number') return 'completa';
@@ -290,9 +324,9 @@ export const StorageManager = {
      * por colección en lugar de leer y luego volver a escuchar.
      * @returns {{detener: Function, primera: Promise<object[]>}}
      */
-    escuchar(collectionName, callback, { metadata = false, donde = [], orden, limite = null, esperaMs = 25000, incremental = null, campoMarca = 'updatedAt', borrables = false } = {}) {
+    escuchar(collectionName, callback, { metadata = false, donde = [], orden, limite = null, esperaMs = 25000, incremental = null, campoMarca = 'updatedAt', borrables = false, grupo = null } = {}) {
         if (incremental) {
-            return this._escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave: incremental, campoMarca, borrables });
+            return this._escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave: incremental, campoMarca, borrables, grupo });
         }
         let resolverPrimera, rechazarPrimera, primeraListo = false;
         const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
@@ -377,7 +411,8 @@ export const StorageManager = {
      * «testigo» (el de la marca): si el navegador borró los datos, se lee todo.
      * @returns {{detener: Function, primera: Promise<object[]>}}
      */
-    _escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave, campoMarca = 'updatedAt', borrables = false }) {
+    _escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave, campoMarca = 'updatedAt', borrables = false, grupo = null }) {
+        if (borrables) anotarBorrable(clave);
         let resolverPrimera, rechazarPrimera, primeraListo = false, detenido = false;
         const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
         primera.catch(() => { /* quien no espera la primera carga no necesita el error */ });
@@ -391,9 +426,16 @@ export const StorageManager = {
         let cancelar = [];
         const detener = () => { detenido = true; clearTimeout(temporizador); cancelar.forEach(c => { try { c(); } catch (_) { /* ya detenido */ } }); cancelar = []; };
 
-        const quitados = new Set();   // borrados avisados que aún siguen en el caché
+        const quitados = new Map();   // borrados avisados que aún siguen en el caché → hora de la marca (ms)
+        // Un documento escrito DESPUÉS de su marca volvió a existir: se muestra
+        const sigueQuitado = (d) => {
+            if (!quitados.has(d.id) || d.metadata.hasPendingWrites) return false;
+            const t = d.get(campoMarca);
+            return typeof t?.toMillis !== 'function' || t.toMillis() <= quitados.get(d.id);
+        };
+        const marcasFalsas = new Map();   // marcas de documentos que el servidor confirmó vivos
         const entregar = (snapshot, desdeCache) => {
-            const vivos = quitados.size ? snapshot.docs.filter(d => !quitados.has(d.id)) : snapshot.docs;
+            const vivos = quitados.size ? snapshot.docs.filter(d => !sigueQuitado(d)) : snapshot.docs;
             const docs = vivos.map(aObjeto);
             terminarPrimera(resolverPrimera, docs);
             if (!metadata) { callback(docs); return; }
@@ -446,7 +488,8 @@ export const StorageManager = {
                 emitir();
             }, alFallar));
             // 2) Solo lo que cambió en el servidor desde la marca
-            const desde = new firebase.firestore.Timestamp(registro.s, registro.n);
+            const marca = (m) => new firebase.firestore.Timestamp(m.s, m.n);
+            const desde = marca(grupo ? desdeCompartido(grupo.nombre, grupo.claves, registro) : registro);
             cancelar.push(coleccion.where(campoMarca, '>', desde).onSnapshot({ includeMetadataChanges: true }, (snapshot) => {
                 const ahoraEnLinea = !snapshot.metadata.fromCache;
                 if (ahoraEnLinea) anotar(snapshot.docs, false);
@@ -457,24 +500,29 @@ export const StorageManager = {
             }, alFallar));
             // 3) Borrados hechos en otros dispositivos desde la marca
             if (borrables) {
-                const quitar = async (docId) => {
-                    if (quitados.has(docId)) return;
-                    quitados.add(docId);
+                const quitar = async (docId, enMs = Date.now()) => {
+                    if (quitados.get(docId) >= enMs || marcasFalsas.get(docId) >= enMs) return;
+                    quitados.set(docId, enMs);
                     emitir();
                     // Leer del servidor un documento que ya no existe lo borra del caché
                     const ref = coleccion.doc(docId);
                     try {
                         const enCache = await ref.get({ source: 'cache' }).then(s => s.exists, () => false);
-                        if (enCache) await ref.get({ source: 'server' });
+                        if (enCache) {
+                            const real = await ref.get({ source: 'server' });
+                            // B-01: la marca no corresponde a un borrado real: sigue visible
+                            if (real.exists) { marcasFalsas.set(docId, enMs); quitados.delete(docId); emitir(); }
+                        }
                         guardarPorQuitar(clave, leerPorQuitar(clave).filter(id => id !== docId));
                     } catch (_) {
                         // Sin conexión: se reintenta en la próxima apertura
                         guardarPorQuitar(clave, [...new Set([...leerPorQuitar(clave), docId])]);
                     }
                 };
-                leerPorQuitar(clave).forEach(quitar);
-                cancelar.push(this.getUserCollection(COLECCION_ELIMINADOS).where('updatedAt', '>', desde).onSnapshot((snapshot) => {
-                    snapshot.docs.forEach(d => { if (d.get('coleccion') === collectionName && d.get('docId')) quitar(String(d.get('docId'))); });
+                leerPorQuitar(clave).forEach(id => quitar(id));
+                const desdeBorrados = marca(desdeCompartido(COLECCION_ELIMINADOS, borrablesVistos(), registro));
+                cancelar.push(this.getUserCollection(COLECCION_ELIMINADOS).where('updatedAt', '>', desdeBorrados).onSnapshot((snapshot) => {
+                    snapshot.docs.forEach(d => { if (d.get('coleccion') === collectionName && d.get('docId')) quitar(String(d.get('docId')), d.get('updatedAt')?.toMillis?.()); });
                 }, alFallar));
             }
         };

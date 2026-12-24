@@ -7,6 +7,7 @@
 
 import { PERMISOS_BASICO, PERMISOS_PRO, planDeCuenta, perfilesHabilitados } from './planes.js';
 import { mensajeDeError, conCodigo, codigoCompleto } from './errores.js';
+import { LIMITES } from './limites.js';
 
 // ─────────────────────────────────────────────────────────────
 // PLANES (ver planes.js)
@@ -723,6 +724,7 @@ export class UsuariosManager {
 
         const nombre = String(datos.nombre ?? '').trim();
         if (!nombre) return { success: false, message: 'Ingrese un nombre para el usuario' };
+        if (nombre.length > LIMITES.nombreUsuario) return { success: false, message: `El nombre no puede pasar de ${LIMITES.nombreUsuario} caracteres` };
         if (this._nombreRepetido(nombre)) {
             return { success: false, message: 'Ya existe un usuario con ese nombre' };
         }
@@ -796,6 +798,9 @@ export class UsuariosManager {
         if (datosActualizados.nombre !== undefined) {
             datosActualizados.nombre = String(datosActualizados.nombre).trim();
             if (!datosActualizados.nombre) return { success: false, message: 'Ingrese un nombre para el usuario' };
+            if (datosActualizados.nombre.length > LIMITES.nombreUsuario && datosActualizados.nombre !== usuario.nombre) {
+                return { success: false, message: `El nombre no puede pasar de ${LIMITES.nombreUsuario} caracteres` };
+            }
             if (this._nombreRepetido(datosActualizados.nombre, id)) {
                 return { success: false, message: 'Ya existe un usuario con ese nombre' };
             }

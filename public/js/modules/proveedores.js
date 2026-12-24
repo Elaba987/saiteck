@@ -70,12 +70,19 @@ export class ProveedoresManager {
         if (!this.esFechaValida(fecha)) throw errorNegocio('No se pueden agendar visitas en fechas pasadas');
     }
 
+    _validarLargos({ nombre, telefono, email }) {
+        exigirLargo(nombre, LIMITES.nombreProveedor, 'El nombre');
+        exigirLargo(telefono, LIMITES.telefono, 'El teléfono');
+        exigirLargo(email, LIMITES.email, 'El correo');
+    }
+
     async agregar(proveedor) {
         const nombre = String(proveedor.nombre ?? '').trim();
 
         return sinDuplicar(this._enCurso, `crear:${nombre.toLowerCase()}`, async () => {
             try {
                 if (!nombre) throw errorNegocio('El nombre del proveedor es obligatorio');
+                this._validarLargos({ nombre, telefono: proveedor.telefono, email: proveedor.email });
                 this._validarFechaNueva(proveedor.fechaVisita);
 
                 const nuevoProveedor = {
@@ -134,6 +141,7 @@ export class ProveedoresManager {
 
         const cambios = Object.fromEntries(
             Object.entries(nuevos).filter(([campo, valor]) => !igual(valor, valorBase(campo))));
+        this._validarLargos(cambios);
 
         const tipo = cambios.tipoReparto || base.tipoReparto;
         const cambioCalendario = ['tipoReparto', 'diasReparto', 'frecuenciaReparto'].some(c => c in cambios);
@@ -570,6 +578,7 @@ export class ProveedoresManager {
     _validarNombreLista(listas, nombre, excluirListaId = null) {
         const nombreLimpio = (nombre || '').trim();
         if (!nombreLimpio) throw errorNegocio('La lista necesita un nombre');
+        exigirLargo(nombreLimpio, LIMITES.nombreLista, 'El nombre de la lista');
         const normalizado = nombreLimpio.toLowerCase();
         const repetido = listas.some(l =>
             l.id !== excluirListaId && String(l.nombre).trim().toLowerCase() === normalizado);

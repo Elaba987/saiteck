@@ -28,6 +28,10 @@ import {
 
 const LONGITUD_MAXIMA_MOTIVO = 80;
 
+/** Turnos del mismo perfil abiertos con menos de esta diferencia son el mismo (A-11) */
+const VENTANA_DUPLICADOS_MS = 24 * 60 * 60 * 1000;
+const ESPERA_SERVIDOR_MS = 5000;
+
 export class CajaManager {
     constructor() {
         this.turnos  = [];
@@ -68,25 +72,72 @@ export class CajaManager {
 
     obtenerPorId(id) { return this.turnos.find(t => t.id === id) || null; }
 
-    /** Turno abierto de un perfil (el más reciente si hubiera más de uno) */
+    /**
+     * Turno abierto de un perfil. Dos equipos sin conexión pueden abrir uno cada
+     * uno (A-11): si se abrieron el mismo día cuentan como UN solo turno, el
+     * primero, que abarca las ventas de ambos; los demás se cierran con él.
+     */
     turnoAbiertoDe(usuarioId) {
-        return this.turnos
+        const abiertos = this.turnos
             .filter(t => t.estado === 'abierto' && t.usuario?.id === usuarioId)
-            .sort((a, b) => new Date(b.apertura) - new Date(a.apertura))[0] || null;
+            .sort((a, b) => new Date(b.apertura) - new Date(a.apertura));
+        if (abiertos.length === 0) return null;
+        const limite = new Date(abiertos[0].apertura).getTime() - VENTANA_DUPLICADOS_MS;
+        return abiertos.filter(t => new Date(t.apertura).getTime() >= limite).pop();
+    }
+
+    /** Turnos repetidos del mismo perfil que se cierran junto con `turno` */
+    _duplicadosDe(turno) {
+        if (turno.estado !== 'abierto') return this.turnos.filter(t => t.duplicadoDe === turno.id);
+        const inicio = new Date(turno.apertura).getTime();
+        return this.turnos.filter(t => t.id !== turno.id && t.estado === 'abierto' &&
+            t.usuario?.id === turno.usuario?.id &&
+            new Date(t.apertura).getTime() >= inicio &&
+            new Date(t.apertura).getTime() - inicio <= VENTANA_DUPLICADOS_MS);
+    }
+
+    /** ¿El servidor ya tiene un turno abierto de este perfil? null si no se pudo preguntar */
+    async _turnoAbiertoEnServidor(usuarioId) {
+        if (!StorageManager.hayRed()) return null;
+        let temporizador;
+        try {
+            const consulta = StorageManager.getUserCollection(STORAGE_KEYS.TURNOS)
+                .where('usuario.id', '==', usuarioId).where('estado', '==', 'abierto')
+                .get({ source: 'server' });
+            consulta.catch(() => { /* se atiende abajo */ });
+            const snap = await Promise.race([
+                consulta,
+                new Promise((_, rechazar) => { temporizador = setTimeout(() => rechazar(new Error('lento')), ESPERA_SERVIDOR_MS); })
+            ]);
+            return snap.docs.length ? snap.docs[0].data() : null;
+        } catch (_) {
+            return null;   // sin respuesta: abrir la caja no debe depender de la red
+        } finally {
+            clearTimeout(temporizador);
+        }
     }
 
     turnoAbiertoActual() { return this.turnoAbiertoDe(perfilActual().id); }
 
-    turnosAbiertos() { return this.turnos.filter(t => t.estado === 'abierto'); }
+    /** Cajas abiertas, sin contar los turnos repetidos de un mismo perfil */
+    turnosAbiertos() {
+        const abiertos = this.turnos.filter(t => t.estado === 'abierto');
+        const repetidos = new Set(abiertos.map(t => t.usuario?.id)
+            .map(id => this.turnoAbiertoDe(id)).filter(Boolean)
+            .flatMap(t => this._duplicadosDe(t)).map(t => t.id));
+        return abiertos.filter(t => !repetidos.has(t.id));
+    }
 
     retirosDe(turnoId) {
-        return this.retiros.filter(r => r.turnoId === turnoId && !r.anulado)
+        const turno = this.obtenerPorId(turnoId);
+        const ids = new Set([turnoId, ...(turno ? this._duplicadosDe(turno).map(t => t.id) : [])]);
+        return this.retiros.filter(r => ids.has(r.turnoId) && !r.anulado)
             .sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
     }
 
     /** Cortes ya cerrados, del más reciente al más antiguo */
     cortesRecientes(limite = 5) {
-        return this.turnos.filter(t => t.estado === 'cerrado')
+        return this.turnos.filter(t => t.estado === 'cerrado' && !t.duplicadoDe)
             .sort((a, b) => new Date(b.cierre) - new Date(a.cierre)).slice(0, limite);
     }
 
@@ -152,7 +203,7 @@ export class CajaManager {
 
     /** Lo que ya sobró o faltó en los cortes de hoy (suma de diferencias) */
     resumenDelDia(fecha = new Date()) {
-        const cerrados = this.turnos.filter(t => t.estado === 'cerrado' && mismoDia(t.cierre, fecha));
+        const cerrados = this.turnos.filter(t => t.estado === 'cerrado' && !t.duplicadoDe && mismoDia(t.cierre, fecha));
         return {
             abiertos: this.turnosAbiertos(),
             cerradosHoy: cerrados.length,
@@ -180,7 +231,7 @@ export class CajaManager {
             const monto = fondo === '' || fondo === null || fondo === undefined ? 0 : leerNumero(fondo);
             if (!Number.isFinite(monto) || monto < 0) throw errorNegocio('El fondo debe ser un monto de 0 o más');
             if (monto > 10000000) throw errorNegocio('El fondo es demasiado grande');
-            const abierto = this.turnoAbiertoDe(usuario.id);
+            const abierto = this.turnoAbiertoDe(usuario.id) || await this._turnoAbiertoEnServidor(usuario.id);
             if (abierto) {
                 throw errorNegocio(`Ya tienes la caja abierta desde ${new Date(abierto.apertura).toLocaleString('es-MX')}`);
             }
@@ -297,7 +348,15 @@ export class CajaManager {
                 resumen: desglose, cerradoPor: usuario,
                 updatedAt: StorageManager.marcaServidor()
             });
+            // A-11: los turnos repetidos se cierran en cero; sus ventas y retiros ya están en este corte
+            const duplicados = this._duplicadosDe(turno);
+            duplicados.forEach(d => lote.update(StorageManager.getDocRef(STORAGE_KEYS.TURNOS, d.id), {
+                estado: 'cerrado', cierre: cierre.toISOString(), duplicadoDe: turnoId,
+                contado: 0, esperado: 0, diferencia: 0, cerradoPor: usuario,
+                updatedAt: StorageManager.marcaServidor()
+            }));
             this._auditoria?.registrarEn(lote, 'CAJA_CERRAR', {
+                ...(duplicados.length && { turnosRepetidos: `${duplicados.length} (abiertos en otro equipo; incluidos en este corte)` }),
                 turnoDe:    turno.usuario?.nombre,
                 esperado:   `$${desglose.esperado.toFixed(2)}`,
                 contado:    `$${contadoR.toFixed(2)}`,

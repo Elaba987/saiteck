@@ -24,6 +24,7 @@ import { TotalesDiariosManager } from './modules/totales.js';
 import { CierreManager }       from './modules/cierre.js';
 import { Reloj }               from './modules/reloj.js';
 import { descargarArchivoTexto } from './modules/descargas.js';
+import { instalarLimites } from './modules/limites.js';
 import { PaquetesManager, formatearClaveEscrita } from './modules/paquetes.js';
 import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
 
@@ -118,6 +119,7 @@ class TiendaApp {
         this.inicializarIndicadorConexion();
         this.registrarServiceWorker();
         this.capturarErroresInesperados();
+        instalarLimites(document, mensaje => this.uiManager.advertencia(mensaje));
 
         // Acciones sensibles: si la sesión de seguridad caducó, se vuelve a pedir el NIP
         this.usuariosManager.pedirNIP = (usuario, accion) =>
@@ -1209,7 +1211,13 @@ class TiendaApp {
             header?.classList.remove('open');
             icon?.classList.remove('open');
         } else {
-            this.uiManager.mostrarMensaje('mensajeProductos', `⚠️ ${resultado.message}`, 'error');
+            // El aviso flotante se ve siempre: el de #mensajeProductos queda debajo del formulario
+            this.uiManager.error(resultado.message);
+            if (resultado.claveEnUso) {
+                const campo = document.getElementById('clave');
+                campo?.focus();
+                campo?.select();
+            }
         }
     }
 
@@ -2105,7 +2113,7 @@ class TiendaApp {
         if (r.paquetes.length === 0) { caja.textContent = 'Aún no hay paquetes.'; return; }
         caja.innerHTML = `<div class="paquete-tarjetas">${r.paquetes.map(p => `
             <div class="paquete-tarjeta">
-                <div><strong>${esc(p.nombre)}</strong> ${p.activo ? '' : '<span class="badge badge-danger">Desactivado</span>'}<br>
+                <div><strong>${esc(p.nombre)}</strong> ${p.activo ? '' : '<span class="badge badge-danger">Desactivado</span> <small>Sus claves sin usar están en pausa</small>'}<br>
                 <small>${p.total} productos · claves: ${p.claves.disponible} sin usar, ${p.claves.canjeada} canjeadas${p.claves.anulada ? `, ${p.claves.anulada} anuladas` : ''}</small>
                 ${p.descripcion ? `<br><small>${esc(p.descripcion)}</small>` : ''}</div>
                 <div class="acciones">
@@ -2879,7 +2887,8 @@ class TiendaApp {
             return;
         }
 
-        const resultado = await this.mercadoPagoManager.crearOrder(terminalId, cobro.total, descripcion);
+        const resultado = await this.mercadoPagoManager.crearOrder(terminalId, cobro.total, descripcion,
+            { referencia: this.ventasManager.referenciaCobro() });
 
         if (!resultado.success) {
             this._volverAPaso1(`❌ No se pudo enviar el cobro a la terminal:\n${resultado.mensaje}\n\nAntes de reintentar, confirma que la terminal no muestre un cobro pendiente.`);

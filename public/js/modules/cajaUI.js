@@ -83,7 +83,7 @@ export class CajaUI {
             .some(i => i.type !== 'checkbox' && i.value !== '');
         if (abierto('modalCaja') && sinCaptura('cajaContenido')) this._pintarCaja();
         if (abierto('modalClientes') && sinCaptura('clientesContenido')) {
-            if (this._clienteAbierto && !this.app.clientesManager.obtenerPorId(this._clienteAbierto)) { this._clienteAbierto = null; this._editandoCliente = false; }
+            if (this._clienteAbierto && !this.app.clientesManager.obtenerConCuenta(this._clienteAbierto)) { this._clienteAbierto = null; this._editandoCliente = false; }
             this._pintarClientes();
         }
     }
@@ -363,7 +363,8 @@ export class CajaUI {
     _pintarListaClientes() {
         const lista = document.getElementById('clientesLista');
         if (!lista) return;
-        const clientes = this.app.clientesManager.buscar(this._busquedaClientes);
+        const clientes = this.app.clientesManager.buscar(this._busquedaClientes)
+            .filter(c => !(c.eliminado && this._modoClientes === 'elegir'));   // a uno borrado no se le vuelve a fiar
         if (!clientes.length) {
             lista.innerHTML = '<p class="text-muted">Sin clientes todavía. Agrega el primero abajo.</p>';
             return;
@@ -377,7 +378,7 @@ export class CajaUI {
 
     _htmlDetalleCliente(id) {
         const mgr = this.app.clientesManager;
-        const c = mgr.obtenerPorId(id);
+        const c = mgr.obtenerConCuenta(id);
         if (!c) { this._clienteAbierto = null; return ''; }
         if (this._editandoCliente) {
             return `
@@ -422,8 +423,8 @@ export class CajaUI {
                 </li>`).join('')}</ul>` : '<p class="text-muted">Sin movimientos.</p>'}
             <div class="btn-row">
                 <button type="button" class="btn btn-secondary" data-volver-clientes>← Clientes</button>
-                <button type="button" class="btn btn-secondary" data-editar-cliente="${esc(id)}">✏️ Editar</button>
-                <button type="button" class="btn btn-danger" data-eliminar-cliente="${esc(id)}">🗑️ Eliminar</button>
+                ${c.eliminado ? '' : `<button type="button" class="btn btn-secondary" data-editar-cliente="${esc(id)}">✏️ Editar</button>
+                <button type="button" class="btn btn-danger" data-eliminar-cliente="${esc(id)}">🗑️ Eliminar</button>`}
                 ${this._modoClientes === 'elegir'
                     ? `<button type="button" class="btn btn-primary" data-elegir-cliente="${esc(id)}">Fiar a ${esc(c.nombre)}</button>` : ''}
             </div>`;

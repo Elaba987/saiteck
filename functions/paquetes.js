@@ -27,7 +27,9 @@ const PREFIJO = 'SAI';
 
 const MAX_PRODUCTOS = 3000;                // cabe holgado en un documento (1 MiB)
 const MAX_CLAVES_POR_LOTE = 200;
-const MAX_NOMBRE = 120;
+const MAX_NOMBRE = 80;                     // igual que LIMITES.nombreProducto de la app
+const MAX_PRECIO = 999999.99;
+const MAX_STOCK = 999999;
 const MAX_CLAVE_PRODUCTO = 999999999999999; // 15 dígitos, como leerClave() de la app
 
 const FALLOS_PERMITIDOS = 10;
@@ -180,14 +182,14 @@ function parsearLista(texto) {
         p.esGranel = v.esGranel !== undefined ? leerGranel(v.esGranel) : false;
 
         const venta = leerNumeroLista(v.precioVenta, sep);
-        if (venta === null || Number.isNaN(venta) || venta < 0 || (p.esGranel && venta === 0)) {
+        if (venta === null || Number.isNaN(venta) || venta < 0 || venta > MAX_PRECIO || (p.esGranel && venta === 0)) {
             errores.push(`Fila ${fila} (${nombre}): precio de venta inválido`);
             continue;
         }
         p.precioVenta = redondear(venta, 2);
 
         const compra = leerNumeroLista(v.precioCompra, sep);
-        if (Number.isNaN(compra) || (compra !== null && compra < 0)) {
+        if (Number.isNaN(compra) || (compra !== null && (compra < 0 || compra > MAX_PRECIO))) {
             errores.push(`Fila ${fila} (${nombre}): precio de compra inválido`);
             continue;
         }
@@ -197,7 +199,7 @@ function parsearLista(texto) {
         }
 
         const stock = leerNumeroLista(v.stock, sep);
-        if (Number.isNaN(stock) || (stock !== null && stock < 0) || (stock !== null && !p.esGranel && !Number.isInteger(stock))) {
+        if (Number.isNaN(stock) || (stock !== null && (stock < 0 || stock > MAX_STOCK)) || (stock !== null && !p.esGranel && !Number.isInteger(stock))) {
             errores.push(`Fila ${fila} (${nombre}): stock inválido${p.esGranel ? '' : ' (por pieza debe ser entero)'}`);
             continue;
         }

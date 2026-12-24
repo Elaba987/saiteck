@@ -4,6 +4,7 @@
 
 import { StorageManager } from './storage.js';
 import { sinDuplicar } from './util.js';
+import { LIMITES } from './limites.js';
 import { conCodigo, codigoCompleto } from './errores.js';
 
 export class TerminalesManager {
@@ -55,6 +56,9 @@ export class TerminalesManager {
         if (!nombre?.trim())     return { success: false, message: 'El nombre es obligatorio' };
         if (!terminalId?.trim()) return { success: false, message: 'El Terminal ID es obligatorio' };
 
+        const largo = this._mensajeLargo(nombre, terminalId);
+        if (largo) return { success: false, message: largo };
+
         // Evitar Terminal IDs duplicados
         if (this.obtenerPorTerminalId(terminalId.trim())) {
             return { success: false, message: 'Ya existe una terminal con ese Terminal ID' };
@@ -82,6 +86,12 @@ export class TerminalesManager {
         });
     }
 
+    _mensajeLargo(nombre = '', terminalId = '') {
+        if (nombre.trim().length > LIMITES.nombreTerminal) return `El nombre no puede pasar de ${LIMITES.nombreTerminal} caracteres`;
+        if (terminalId.trim().length > LIMITES.terminalId) return `El Terminal ID no puede pasar de ${LIMITES.terminalId} caracteres`;
+        return null;
+    }
+
     async actualizar(id, datos) {
         const terminal = this.obtenerPorId(id);
         if (!terminal) return { success: false, message: 'Terminal no encontrada' };
@@ -94,6 +104,9 @@ export class TerminalesManager {
         if (terminalId !== undefined && !String(terminalId).trim()) {
             return { success: false, message: 'El Terminal ID no puede estar vacío' };
         }
+
+        const largo = this._mensajeLargo(nombre, terminalId);
+        if (largo) return { success: false, message: largo };
 
         // Validar que el nuevo terminalId no esté en uso por otra terminal
         if (terminalId && terminalId.trim() !== terminal.terminalId) {

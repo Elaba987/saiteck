@@ -287,4 +287,34 @@ Listo para el usuario final
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.5 - 23 de Diciembre de 2026
+Correcciones de la auditoría y observaciones de uso
+- Límites de captura: todos los campos tienen un tope (nombre de producto 80 caracteres, precios
+  hasta 999,999.99, existencias hasta 999,999, código de barras 15 dígitos, teléfono 20, correo
+  100). Se validan en la pantalla, en los módulos y, los textos, en las reglas de Firestore. Lo ya
+  registrado con textos más largos sigue funcionando. Topes en public/js/modules/limites.js.
+- Venta a granel: agregar otra vez el mismo producto con el mismo precio por kilo suma los gramos
+  al renglón que ya existe. Con otro precio queda en un renglón aparte.
+- Registrar un producto con una clave en uso muestra un aviso con el nombre del producto que la
+  tiene y deja el cursor en la clave.
+- Configuración: nota con la versión instalada al final de la pantalla (public/js/modules/version.js;
+  cambiarla en cada versión junto con VERSION de sw.js).
+- Auditoría V 1.4: B-01 las marcas de borrado exigen el permiso de borrar y que el documento ya no
+  exista; B-02 los ajustes de venta solo los cambia un administrador con NIP; B-03 "Exigir caja
+  abierta" se revisa al guardar la venta, no solo en la pantalla (un pago que la terminal ya cobró
+  siempre se registra); B-04 cargar dos veces un paquete no duplica productos; B-05 desactivar un
+  paquete deja en pausa sus claves sin usar; B-06 las escuchas repetidas comparten lecturas.
+- Auditoría V 1.0: A-11 turnos de caja abiertos en dos equipos se cierran en un solo corte; A-12 pedidos y borrados
+  revisan que el producto no haya cambiado; A-13 reintentar un cobro sin respuesta no crea otro en
+  la terminal; A-14 la deuda de un cliente eliminado sigue visible y se puede abonar; A-15 el
+  excedente de dos abonos simultáneos queda como saldo a favor.
+- Pendiente: A-07 y B-07 (los permisos del último NIP ingresado valen en todos los equipos de la
+  cuenta hasta 8 horas) y A-10 (turnos, gastos, abonos y clientes se conservan completos en el equipo).
+- Service worker v16.
+- Despliegue: reglas, functions y hosting juntos. No requiere cambios de IAM.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
 ********************************************************************************************************

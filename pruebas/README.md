@@ -7,6 +7,7 @@ contra el **emulador de Firestore**, sin tocar la base de producción.
 | --- | --- |
 | `reglas.test.mjs` | Aislamiento entre cuentas, historial de solo agregar, permisos por NIP (claims), cortes de caja, contadores, devoluciones, ventas con importes negativos y clientes |
 | `modulos.test.mjs` | Venta, reintento sin duplicar, existencias, devoluciones, corte de caja, fiado y abonos, códigos internos, venta sin conexión rechazada (A-02), cobro con tarjeta tras recargar (A-01), productos a granel antiguos (A-09) |
+| `v15.test.mjs` | Correcciones de la V 1.5: hallazgos B-01 a B-06 y A-11 a A-15, límites de captura, granel agrupado y clave repetida |
 | `sincronizacion.test.mjs` | Sincronización incremental (costos): primera lectura completa, después caché + solo cambios, escrituras locales al instante, borrados de otro dispositivo por su marca en `eliminados`, reglas de las marcas y vuelta a lectura completa si el caché perdió datos |
 | `entorno.mjs` | Prepara Node para cargar los módulos del navegador y los conecta al emulador |
 
@@ -20,5 +21,5 @@ npm install
 npm test
 ```
 
-`npm test` levanta el emulador, corre las dos suites y lo apaga. Las pruebas de
+`npm test` levanta el emulador, corre todas las suites y lo apaga. Las pruebas de
 las Cloud Functions siguen en `functions/` (`cd functions && npm test`).

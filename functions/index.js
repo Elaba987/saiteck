@@ -684,6 +684,11 @@ async function canjearClavePaquete(db, uid, clave) {
         const paqueteSnap = await tx.get(db.collection('paquetesProductos').doc(c.paqueteId));
         if (!paqueteSnap.exists) return { ok: false, codigo: 'paquete-inexistente', error: 'El paquete de esta clave ya no existe. Contacta a SaiTeck.' };
         const p = paqueteSnap.data();
+        // B-05: desactivar un paquete también detiene sus claves ya vendidas. La
+        // clave NO se gasta ni cuenta como intento: al reactivarlo vuelve a servir.
+        if (p.activo === false) {
+            return { ok: false, codigo: 'paquete-desactivado', error: 'Este paquete está en pausa por el momento. Tu clave sigue siendo válida: inténtalo más tarde o contacta a SaiTeck.' };
+        }
 
         tx.update(claveRef, { estado: 'canjeada', canjeadaPor: uid, canjeadaEn: marca() });
         tx.set(canjeRef, {

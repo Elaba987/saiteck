@@ -487,6 +487,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-primario
 
 .label-hint { font-size: 11px; color: var(--ink-mute); margin-left: 6px; font-weight: 400; }
 .field-hint { display: block; margin: 5px 0 0; font-size: 12px; color: var(--ink-mute); line-height: 1.5; }
+.nota-version { margin: 16px 0 0; text-align: center; font-size: 12px; color: var(--ink-mute); }
 .field-hint.is-accent { color: var(--color-primario-ink); font-weight: 600; }
 
 /* ===================== TABLAS ===================== */

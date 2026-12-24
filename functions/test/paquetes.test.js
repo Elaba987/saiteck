@@ -96,3 +96,9 @@ test('frena a quien prueba claves al azar', () => {
     assert.equal(p.bloqueoCanje(reg, t0 + 61 * 60 * 1000).bloqueado, false);
     assert.deepEqual([...p.leerAdmins(' a, b  c ')], ['a', 'b', 'c']);
 });
+
+test('un paquete con nombres o precios fuera de tope se rechaza al leer la lista', () => {
+    const r = p.parsearLista(`nombre,precio de venta\n${'x'.repeat(81)},10\nPan,1000000\nBolillo,3`);
+    assert.equal(r.errores.length, 2);
+    assert.deepEqual(r.productos.map(x => x.nombre), ['Bolillo']);
+});
