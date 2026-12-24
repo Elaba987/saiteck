@@ -157,6 +157,38 @@ export class TotalesDiariosManager {
     }
 
     /**
+     * Recalcula el resumen de UN día ya compactado, releyendo sus tickets del
+     * servidor y sobrescribiendo `totalesDiarios/{dia}` (C-15). Sirve cuando una
+     * venta de ese día se sincronizó después de compactarlo (un equipo que pasó
+     * mucho tiempo sin conexión). Es una acción de administrador.
+     * @param {string} dia  'YYYY-MM-DD'
+     * @returns {Promise<{success: boolean, dia: string, totales?: object, message?: string}>}
+     */
+    async recalcularDia(dia) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ''))) {
+            return { success: false, dia, message: 'Indica un día válido (YYYY-MM-DD)' };
+        }
+        try {
+            // Un día de margen a cada lado: el `dia` de una venta puede diferir un poco de su `fecha`
+            const ventas = await StorageManager.leerRango('ventas', 'fecha',
+                inicioDelDiaISO(sumarDiasISO(dia, -1)), inicioDelDiaISO(sumarDiasISO(dia, 1)));
+            const delDia = ventas.filter(v => diaDeVenta(v) === dia);
+            const totales = resumirVentas(delDia);
+            await StorageManager.getDocRef(COLECCION_TOTALES, dia).set({
+                dia,
+                ...totales,
+                version: VERSION,
+                createdAt: StorageManager.marcaServidor(),
+                updatedAt: StorageManager.marcaServidor()
+            });
+            this._cache.clear();
+            return { success: true, dia, totales, tickets: delDia.length };
+        } catch (error) {
+            return { success: false, dia, message: error?.message || String(error) };
+        }
+    }
+
+    /**
      * Totales de los días entre `diaInicio` y `diaFin` (ambos incluidos) que
      * ya están compactados.
      * @returns {Promise<{docs: object[], suma: object, cubiertoHasta: string|null, faltan: {desde:string, hasta:string}|null}>}

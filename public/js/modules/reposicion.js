@@ -94,7 +94,18 @@ export function minimoDeProducto(producto, { ventasDiarias = 0, diasHastaVisita 
 export function calcularPorPedir({ productos, ventas, proveedores, hoy = new Date() }) {
     const desde = new Date(hoy.getTime() - SEMANAS_HISTORIAL * 7 * MS_DIA);
     const vendidos = ventasPorProducto(ventas, desde);
-    const diasHistorial = SEMANAS_HISTORIAL * 7;
+    // C-16: dividir entre los días que de verdad hay historial (desde la primera
+    // venta dentro de la ventana), con un máximo de SEMANAS_HISTORIAL*7. Así un
+    // negocio nuevo o un producto recién dado de alta no subestima su promedio.
+    const maxDias = SEMANAS_HISTORIAL * 7;
+    let primera = null;
+    for (const venta of ventas) {
+        const f = new Date(venta.fecha);
+        if (f >= desde && (!primera || f < primera)) primera = f;
+    }
+    const diasHistorial = primera
+        ? Math.min(maxDias, Math.max(1, Math.floor((hoy - primera) / MS_DIA) + 1))
+        : maxDias;
 
     const grupos = new Map(); // id del proveedor ('' = ninguno) → grupo
     let total = 0;

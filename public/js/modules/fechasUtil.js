@@ -15,8 +15,9 @@ export function filtrarPorPeriodo(items, tipo, parametros = {}, obtenerFecha = (
             return items.filter(i => new Date(obtenerFecha(i)).toDateString() === ahora.toDateString());
 
         case 'semanal': {
-            const semanaAtras = new Date(ahora);
-            semanaAtras.setDate(ahora.getDate() - 7);
+            // C-14: siete días completos. Empieza a las 0:00 de hace 6 días, no a
+            // la hora actual de hace 7, para que el reporte no cambie según la hora.
+            const semanaAtras = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 6);
             return items.filter(i => {
                 const f = new Date(obtenerFecha(i));
                 return f >= semanaAtras && f <= ahora;
@@ -97,7 +98,7 @@ export function rangoDePeriodo(tipo, parametros = {}) {
     let rango = null;
     switch (tipo) {
         case 'diario':  rango = { inicio: inicioDia(ahora), fin: ahora }; break;
-        case 'semanal': { const a = new Date(ahora); a.setDate(a.getDate() - 7); rango = { inicio: a, fin: ahora }; break; }
+        case 'semanal': { const a = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 6); rango = { inicio: a, fin: ahora }; break; }
         case 'mensual': rango = { inicio: new Date(ahora.getFullYear(), ahora.getMonth(), 1), fin: ahora }; break;
         case 'anual':   rango = { inicio: new Date(ahora.getFullYear(), 0, 1), fin: ahora }; break;
         case 'fecha': {

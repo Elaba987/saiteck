@@ -72,17 +72,17 @@ export class DashboardManager {
         const veProveedores = window.appInstance?.usuariosManager?.tienePermiso('proveedores') ?? true;
 
         contenedor.innerHTML = `
-            <div class="stat-card is-clickable" data-section="reportes">
+            <div class="stat-card is-clickable" data-section="reportes" role="button" tabindex="0" aria-label="Ver reportes de ventas">
                 <h4>Ventas Hoy</h4>
                 <div class="stat-value">$${stats.ventasHoy.toFixed(2)}</div>
             </div>
             ${this._tarjetaUtilidad(stats)}
             ${veProveedores ? `
-            <div class="stat-card is-clickable" data-section="proveedores">
+            <div class="stat-card is-clickable" data-section="proveedores" role="button" tabindex="0" aria-label="Ver proveedores">
                 <h4>Proveedores Hoy</h4>
                 <div class="stat-value">${stats.proveedoresHoy}</div>
             </div>` : ''}
-            <div class="stat-card is-clickable" data-section="productos">
+            <div class="stat-card is-clickable" data-section="productos" role="button" tabindex="0" aria-label="Ver productos por pedir">
                 <h4>Por pedir</h4>
                 <div class="stat-value">${stats.productosPorPedir}</div>
             </div>
@@ -365,7 +365,9 @@ export class DashboardManager {
                 const diffDias = Math.round(diffMs / (1000 * 60 * 60 * 24));
                 return { ...p, fechaObj: fecha, diffDias };
             })
-            .filter(p => p.diffDias >= 0)
+            // C-10: incluir las atrasadas (hasta 30 días) para que no desaparezcan.
+            // Al ordenar ascendente, las más atrasadas quedan primero.
+            .filter(p => p.diffDias >= -30)
             .sort((a, b) => a.diffDias - b.diffDias)
             .slice(0, 10);
 
@@ -393,8 +395,13 @@ export class DashboardManager {
             const esManana = p.diffDias === 1;
             const estasSem = p.diffDias > 1 && p.diffDias <= 6;
 
+            const estaAtrasada = p.diffDias < 0;
             let labelDias, nivel = '';
-            if (esHoy) {
+            if (estaAtrasada) {
+                const dias = Math.abs(p.diffDias);
+                labelDias = `🔴 Atrasada ${dias} día${dias === 1 ? '' : 's'}`;
+                nivel     = 'is-danger';
+            } else if (esHoy) {
                 labelDias = '🔵 HOY';
                 nivel     = 'is-primary';
             } else if (esManana) {

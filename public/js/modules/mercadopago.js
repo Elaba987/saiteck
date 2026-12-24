@@ -55,6 +55,37 @@ export class MercadoPagoManager {
     setProxyUrl(url)       { this._proxyUrl = url; }
     setOnEstadoCambia(fn)  { this._onEstadoCambia = fn; }
 
+    // ─── INTENTO DE COBRO SIN RESPUESTA (C-07 / A-13) ─────────────────────────
+    // La llave de idempotencia debe sobrevivir a una recarga: si la respuesta de
+    // Mercado Pago se perdió y el cajero recarga y vuelve a cobrar el mismo
+    // carrito, se repite la MISMA solicitud y MP devuelve la order ya creada en
+    // lugar de enviar otra a la terminal.
+    _claveIntento() {
+        const uid = (typeof window !== 'undefined' && window.currentUser?.uid) || null;
+        return uid ? `saiteck.mpIntento.${uid}` : null;
+    }
+
+    _leerIntento() {
+        const clave = this._claveIntento();
+        if (clave) {
+            try {
+                const txt = localStorage.getItem(clave);
+                if (txt !== null) { this._intentoSinRespuesta = JSON.parse(txt); }
+            } catch (_) { /* almacenamiento ilegible: se usa la memoria */ }
+        }
+        return this._intentoSinRespuesta;
+    }
+
+    _guardarIntento(intento) {
+        this._intentoSinRespuesta = intento;
+        const clave = this._claveIntento();
+        if (!clave) return;
+        try {
+            if (intento) localStorage.setItem(clave, JSON.stringify(intento));
+            else localStorage.removeItem(clave);
+        } catch (_) { /* almacenamiento lleno o bloqueado: queda en memoria */ }
+    }
+
     // ─── CONEXIÓN DE LA CUENTA (OAuth) ────────────────────────────────────────
 
     /**
@@ -131,7 +162,7 @@ export class MercadoPagoManager {
 
         const montoStr = monto.toFixed(2);
         const huella   = JSON.stringify([referencia, terminalId, montoStr, this._limpiarDescripcion(descripcion)]);
-        const previo   = this._intentoSinRespuesta;
+        const previo   = this._leerIntento();
         // Pasada la vigencia de la order ya no hay nada que recuperar: se crea otra
         const repetir  = referencia && previo?.huella === huella && Date.now() - previo.en < VIGENCIA_ORDER_MS;
         const intento  = repetir ? previo : {
@@ -141,7 +172,7 @@ export class MercadoPagoManager {
             en:          Date.now()
         };
         const { externalRef, clave: idempotencyKey } = intento;
-        this._intentoSinRespuesta = intento;
+        this._guardarIntento(intento);
 
         const body = {
             type:               'point',
@@ -163,7 +194,7 @@ export class MercadoPagoManager {
 
         try {
             const resp = await this._mp('POST', '/v1/orders', body, idempotencyKey);
-            this._intentoSinRespuesta = null;
+            this._guardarIntento(null);
 
             if (resp?.id) {
                 const paymentId = resp?.transactions?.payments?.[0]?.id || null;
@@ -195,7 +226,7 @@ export class MercadoPagoManager {
             // error del servidor o con la misma solicitud aún en proceso (409) no se
             // sabe: se conserva el intento para repetirlo igual.
             const enProceso = err?.status === 409 && this._codigoError(err.data) !== 'already_queued_order_for_terminal';
-            if (err?.status >= 400 && err.status < 500 && !enProceso) this._intentoSinRespuesta = null;
+            if (err?.status >= 400 && err.status < 500 && !enProceso) this._guardarIntento(null);
             return { success: false, mensaje: this._mensajeAmigable(err, 'MP-008') };
         }
     }

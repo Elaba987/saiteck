@@ -85,9 +85,22 @@ const COLUMNAS = {
 const ORDEN_POR_DEFECTO = ['clave', 'nombre', 'precioCompra', 'precioVenta', 'stock', 'esGranel'];
 
 function detectarSeparador(lineas) {
-    const muestra = lineas.slice(0, 5).join('\n');
-    for (const sep of ['\t', '|', ';']) if (muestra.includes(sep)) return sep;
-    return ',';
+    // C-18: no basta con que el símbolo aparezca (un «|» o «;» dentro de un
+    // nombre cambiaba el separador). Se elige el que produce un número de
+    // columnas constante (>1) en la muestra; en empate, el de más columnas.
+    const muestra = lineas.slice(0, 5).filter(l => String(l).trim() !== '');
+    if (muestra.length === 0) return ',';
+    let mejor = ',', mejorPuntaje = -1;
+    for (const sep of [',', ';', '\t', '|']) {
+        const cuentas = muestra.map(l => partirLinea(l, sep).length);
+        const modal = cuentas.slice().sort((a, b) =>
+            cuentas.filter(n => n === b).length - cuentas.filter(n => n === a).length)[0];
+        if (!(modal > 1)) continue;
+        const consistentes = cuentas.filter(n => n === modal).length;
+        const puntaje = consistentes * 100 + modal;
+        if (puntaje > mejorPuntaje) { mejorPuntaje = puntaje; mejor = sep; }
+    }
+    return mejor;
 }
 
 /** Parte una línea respetando comillas dobles (CSV de Excel) */

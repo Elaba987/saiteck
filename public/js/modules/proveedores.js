@@ -6,6 +6,7 @@ import {
     leerNumero, leerClave, redondearCantidad, fechaLocalDesdeISO, aFechaISOLocal,
     esFechaISOValida, errorNegocio, resultadoError, sinDuplicar
 } from './util.js';
+import { LIMITES, exigirLargo } from './limites.js';
 
 const ETIQUETAS_CAMPO = {
     nombre: 'nombre', telefono: 'teléfono', email: 'email', tipoReparto: 'tipo de reparto',
@@ -426,13 +427,17 @@ export class ProveedoresManager {
             return aFechaISOLocal(hoy);
         }
 
-        const diasEncontrados = [];
-        for (let i = 1; i <= 21; i++) {
-            const fecha = sumarDias(hoy, i);
-            if (diasReparto.includes(fecha.getDay())) diasEncontrados.push(fecha);
+        // Sin ancla (alta o cambio de calendario): el ciclo arranca ahora y la
+        // primera visita cae en la semana que está `cada` semanas adelante. Se
+        // avanza por semanas completas (no por coincidencias de día) y se toma
+        // el primer día marcado de esa semana. Las visitas siguientes usan la
+        // fecha guardada como ancla, que respeta el ciclo con todos los días.
+        const inicioCiclo = sumarDias(lunesDe(hoy), 7 * cada);
+        for (let i = 0; i < 7; i++) {
+            const fecha = sumarDias(inicioCiclo, i);
+            if (diasReparto.includes(fecha.getDay())) return aFechaISOLocal(fecha);
         }
-        const indice = Math.min(cada, diasEncontrados.length) - 1;
-        return aFechaISOLocal(diasEncontrados[indice] || hoy);
+        return aFechaISOLocal(hoy);
     }
 
     buscar(termino) {

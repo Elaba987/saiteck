@@ -411,7 +411,7 @@ class TiendaApp {
                 { id: 'recapturar', texto: 'Volver a capturar', variante: 'primary', predeterminado: true }
             ]
         });
-        if (eleccion !== 'recapturar') return;
+        if (eleccion?.id !== 'recapturar') return;
         const r = this.ventasManager.restaurarVentaRechazada(id);
         if (!r.success) { this.uiManager.advertencia(r.message); return; }
         this.actualizarVistaVentaActual();
@@ -683,6 +683,7 @@ class TiendaApp {
                 this.uiManager.info(
                     `Se recuperó la venta en curso (${recuperados} producto(s)). Revísala antes de cobrar.`,
                     { titulo: 'Venta recuperada', duracion: 9000 });
+                this._revisarPreciosCarrito();
             }
             // Cada perfil entra en la primera sección que SÍ puede usar
             this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
@@ -1070,15 +1071,41 @@ class TiendaApp {
             const menuItem = e.target.closest('.menu-item');
             if (menuItem) this._navegarA(menuItem.dataset.section);
         });
+        // C-21: las opciones del menú también se activan con teclado (Enter o Espacio)
+        menuContainer.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            const menuItem = e.target.closest('.menu-item');
+            if (menuItem) { e.preventDefault(); this._navegarA(menuItem.dataset.section); }
+        });
         document.getElementById('statsGrid').addEventListener('click', (e) => {
             const statCard = e.target.closest('.stat-card');
-            if (statCard?.dataset.section) this.uiManager.mostrarSeccion(statCard.dataset.section);
+            // C-11: pasar por _navegarA para que la sección (p. ej. Reportes) se genere
+            if (statCard?.dataset.section) this._navegarA(statCard.dataset.section);
         });
+        // C-21: las tarjetas de estadística navegables también responden al teclado
+        document.getElementById('statsGrid').addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            const statCard = e.target.closest('.stat-card');
+            if (statCard?.dataset.section) { e.preventDefault(); this._navegarA(statCard.dataset.section); }
+        });
+        // C-23: el botón «Atrás» vuelve a la sección anterior en lugar de salir
+        if (!this._popstateListo) {
+            this._popstateListo = true;
+            window.addEventListener('popstate', (e) => {
+                const seccion = e.state?.saiteckSeccion;
+                if (seccion) this._navegarA(seccion, { push: false });
+            });
+        }
     }
 
-    _navegarA(seccion) {
+    _navegarA(seccion, opciones = {}) {
+        const previa = this.uiManager.currentSection;
         this.uiManager.mostrarSeccion(seccion);
         if (this.uiManager.currentSection !== seccion) return; // sin permiso
+        // Registrar la navegación en el historial del navegador (no al volver con «Atrás»)
+        if (opciones.push !== false && seccion !== previa) {
+            try { history.pushState({ saiteckSeccion: seccion }, ''); } catch { /* sin historial */ }
+        }
         if (seccion === 'dashboard')      this.actualizarDashboard();
         if (seccion === 'reportes')       this.mostrarOpcionesReporte();
         if (seccion === 'administracion') this._activarAdminPanel();
@@ -1093,6 +1120,30 @@ class TiendaApp {
             this.adminPanelManager = new AdminPanelManager(this.auditoriaManager, this.usuariosManager);
         }
         await this.adminPanelManager.activar();
+    }
+
+    /** C-15: el administrador recalcula el resumen de un día antiguo */
+    async recalcularDiaTotales() {
+        if (!this.usuariosManager.tienePermiso('administracion')) {
+            this.uiManager.advertencia('Solo un administrador puede recalcular un día.');
+            return;
+        }
+        const auth = await this.usuariosManager.asegurarAdministrador?.('recalcular totales de un día');
+        if (auth && !auth.ok) { this.uiManager.advertencia(auth.message); return; }
+        const dia = await this.uiManager.prompt(
+            'Recalcula el resumen de ese día releyendo sus tickets. Útil si una venta llegó tarde.',
+            '', { titulo: 'Recalcular día', etiqueta: 'Día (AAAA-MM-DD)', placeholder: '2026-11-15' });
+        if (!dia) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dia.trim())) {
+            this.uiManager.advertencia('Indica un día válido con el formato AAAA-MM-DD.');
+            return;
+        }
+        const r = await this.totalesManager.recalcularDia(dia.trim());
+        if (r.success) {
+            this.uiManager.exito(`Día ${r.dia} recalculado (${r.tickets} ticket(s), $${(r.totales?.totalVentas || 0).toFixed(2)}).`);
+        } else {
+            this.uiManager.error(r.message || 'No se pudo recalcular el día.');
+        }
     }
 
     inicializarEventListeners() {
@@ -1346,11 +1397,32 @@ class TiendaApp {
         // ── Cobro (UX-04): billetes, exacto, Enter cobra ──
         const pago = document.getElementById('pagoCliente');
         pago.addEventListener('input', () => this.calcularCambio());
+        // El lector de códigos "teclea" muy rápido y termina con Enter. Si el foco
+        // quedó en «Pago», esa ráfaga no debe cobrar: se detecta por el ritmo y se
+        // reenvía al buscador (C-03). Un escaneo son muchas teclas con < 45 ms entre
+        // sí; nadie teclea 8 dígitos a esa velocidad.
+        let rafagaPago = { ultimo: 0, largo: 0, rapida: false };
+        const ahoraMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
         pago.addEventListener('keydown', (e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            if (!pago.value) this.establecerPagoExacto();
-            this.finalizarVenta();
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const esEscaneo = rafagaPago.rapida && rafagaPago.largo >= 8
+                    && (ahoraMs() - rafagaPago.ultimo) < 200;
+                rafagaPago = { ultimo: 0, largo: 0, rapida: false };
+                if (esEscaneo) { this._reenviarEscaneoDesdePago(pago); return; }
+                if (!pago.value) this.establecerPagoExacto();
+                this.finalizarVenta();
+                return;
+            }
+            if (e.key.length === 1) {
+                const t = ahoraMs();
+                if (rafagaPago.largo === 0 || t - rafagaPago.ultimo > 45) {
+                    rafagaPago = { ultimo: t, largo: 1, rapida: true };
+                } else {
+                    rafagaPago.largo += 1;
+                    rafagaPago.ultimo = t;
+                }
+            }
         });
         document.getElementById('billetesVenta')?.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-billete]');
@@ -1368,6 +1440,22 @@ class TiendaApp {
         // ── Ventas en espera (UX-05) ──
         document.getElementById('btnPonerEnEspera')?.addEventListener('click', () => this.ponerVentaEnEspera());
         document.getElementById('listaEspera')?.addEventListener('click', (e) => this._clicEnEspera(e));
+
+        // C-05: si otra pestaña cambia el carrito, esta lo adopta en lugar de
+        // mantener una copia que se cobraría por separado. No se interrumpe un
+        // cobro con tarjeta en curso.
+        if (!this._storageCarritoListo) {
+            this._storageCarritoListo = true;
+            window.addEventListener('storage', (e) => {
+                if (!e.key || !e.key.startsWith('saiteck.carrito.')) return;
+                if (this._cobro) return;
+                const uid = window.currentUser?.uid;
+                if (uid && e.key !== `saiteck.carrito.${uid}`) return;
+                if (this.ventasManager.adoptarCarritoDeAlmacen()) {
+                    this.actualizarVistaVentaActual();
+                }
+            });
+        }
     }
 
     /**
@@ -1624,6 +1712,16 @@ class TiendaApp {
                         data-codigo="${esc(codigo)}" data-cantidad="${esc(cantidad)}">➕ Registrar ahora</button>` : ''}
             </div>`;
         document.getElementById('buscarVenta')?.focus();
+    }
+
+    /** Una ráfaga del lector cayó en el campo de pago: mándala al buscador (C-03) */
+    _reenviarEscaneoDesdePago(campoPago) {
+        const codigo = String(campoPago.value || '').trim();
+        campoPago.value = '';
+        this.calcularCambio();
+        const buscar = document.getElementById('buscarVenta');
+        if (buscar) { buscar.value = codigo; buscar.focus(); }
+        if (codigo) this._buscadorVenta?.ejecutar();
     }
 
     /** Enter con el cuadro vacío: cobrar (si ya hay pago) o ir al pago */
@@ -2309,6 +2407,7 @@ class TiendaApp {
         this._ocultarResultadoCobro();
         this.actualizarVistaVentaActual();
         document.getElementById('buscarVenta')?.focus();
+        this._revisarPreciosCarrito();   // C-08: puede traer precios de antes
     }
 
     renderizarEspera() {
@@ -2355,6 +2454,20 @@ class TiendaApp {
     _aplicarCambioCarrito(resultado) {
         if (!resultado.success) this.uiManager.advertencia(resultado.message);
         this.actualizarVistaVentaActual();
+    }
+
+    /** C-08: al recuperar un carrito, avisar si algún precio cambió y ofrecer actualizarlo */
+    async _revisarPreciosCarrito() {
+        const cambios = this.ventasManager.conciliarPreciosConCatalogo();
+        if (cambios.length === 0) return;
+        const ok = await this.uiManager.confirmar(
+            `${cambios.length} producto(s) del carrito tienen un precio distinto al vigente. ` +
+            '¿Actualizar el carrito a los precios vigentes?',
+            { tipo: 'advertencia', titulo: 'Precios cambiados',
+              textoAceptar: 'Usar precios vigentes', textoCancelar: 'Mantener' });
+        if (ok && this.ventasManager.actualizarPreciosDesdeCatalogo()) {
+            this.actualizarVistaVentaActual();
+        }
     }
 
     aumentarCantidadCarrito(index) {
@@ -2491,6 +2604,20 @@ class TiendaApp {
             if (pago < total) {
                 this.uiManager.advertencia('El pago es insuficiente');
                 return { success: false };
+            }
+            // Respaldo de C-03: un cambio desproporcionado suele ser un código de
+            // barras tecleado por error en «Pago». Se pide confirmar antes de cobrar.
+            const cambio = redondearMoneda(pago - total);
+            if (cambio > 50000 && !opcionesPago.cambioConfirmado) {
+                const ok = await this.uiManager.confirmar(
+                    `El pago es $${pago.toFixed(2)} y el cambio sería $${cambio.toFixed(2)}. ` +
+                    '¿Seguro que el cliente pagó esa cantidad?',
+                    { tipo: 'advertencia', titulo: 'Cambio muy alto', textoAceptar: 'Sí, cobrar', textoCancelar: 'Revisar' });
+                if (!ok) {
+                    const campoPago = document.getElementById('pagoCliente');
+                    campoPago?.focus(); campoPago?.select();
+                    return { success: false };
+                }
             }
             opcionesPago = { ...opcionesPago, pago };
         }
@@ -4115,9 +4242,14 @@ class TiendaApp {
     /** Periodo elegido, o null si faltan datos o el rango está invertido */
     _periodoValido(tipo, parametros, silencioso) {
         let falta = '';
+        const añoNum = Number(String(parametros.año ?? '').trim());
+        const añoOk  = Number.isInteger(añoNum) && añoNum >= 2000 && añoNum <= 2100;
         if (tipo === 'fecha' && !parametros.fecha) falta = 'Seleccione una fecha';
         else if (tipo === 'rango' && (!parametros.fechaInicio || !parametros.fechaFin)) falta = 'Seleccione ambas fechas';
         else if (tipo === 'rango' && parametros.fechaInicio > parametros.fechaFin) falta = 'La fecha inicial no puede ser posterior a la final';
+        // C-20: un año o mes vacío mostraba ceros en vez de pedir el dato
+        else if (tipo === 'mes-especifico' && !parametros.mes) falta = 'Seleccione un mes';
+        else if ((tipo === 'mes-especifico' || tipo === 'año-especifico') && !añoOk) falta = 'Indique un año válido entre 2000 y 2100';
         if (falta) this._avisarReporte(falta, silencioso);
         return !falta;
     }
@@ -4288,7 +4420,7 @@ class TiendaApp {
 
         const statTotalVentas = document.getElementById('statTotalVentas');
         if (statTotalVentas) {
-            statTotalVentas.addEventListener('click', () => {
+            const verTickets = () => {
                 document.getElementById('seccionRankingProductos')?.classList.add('hidden');
                 document.getElementById('seccionTickets')?.classList.remove('hidden');
                 const btnRanking = document.getElementById('btnMostrarRankingProductos');
@@ -4296,6 +4428,11 @@ class TiendaApp {
                     btnRanking.textContent = '📋 Ver Ranking de Productos';
                     btnRanking.classList.replace('btn-secondary','btn-primary');
                 }
+            };
+            statTotalVentas.addEventListener('click', verTickets);
+            // C-21: activable con teclado (Enter o Espacio)
+            statTotalVentas.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); verTickets(); }
             });
         }
 

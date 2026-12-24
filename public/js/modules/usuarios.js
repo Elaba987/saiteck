@@ -39,7 +39,13 @@ const CAMPOS_EDITABLES   = ['nombre', 'rol', 'permisos'];   // el NIP va por el 
 // ─────────────────────────────────────────────────────────────
 const URL_NIP_PERFIL    = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net/nipPerfil';
 const TIEMPO_SERVIDOR_MS = 15000;
-const ITERACIONES_LOCAL = 120000;
+// V-07: el verificador del NIP vive en este equipo y el NIP es de 4 dígitos
+// (pocas combinaciones). Se sube el costo de cómputo para que probarlas todas
+// tarde más, y la copia local caduca para que un hash robado no sirva para
+// siempre ni sobreviva a un cambio de NIP hecho en otro equipo. (El arreglo de
+// fondo es un NIP más largo; es una decisión de producto.)
+const ITERACIONES_LOCAL = 500000;
+const EDAD_MAXIMA_LOCAL_MS = 7 * 24 * 60 * 60 * 1000;
 const BLOQUEO_BASE_MS   = 30000;
 const BLOQUEO_MAXIMO_MS = 15 * 60 * 1000;
 
@@ -319,6 +325,7 @@ export class UsuariosManager {
             this._escribirLocal(this._claveLocal('nipLocal', perfilId), {
                 sal: aHex(sal),
                 iteraciones: ITERACIONES_LOCAL,
+                guardadoEn: Date.now(),
                 hash: await derivarNIP(nip, sal)
             });
         } catch (error) {
@@ -329,6 +336,12 @@ export class UsuariosManager {
     async _comprobarNIPLocal(perfilId, nip) {
         const v = this._leerLocal(this._claveLocal('nipLocal', perfilId));
         if (!v.hash || !v.sal) return null;                   // sin verificador en este equipo
+        // V-07: la copia local caduca; pasado ese plazo se exige verificar en
+        // línea (y así se renueva o se invalida si el NIP cambió en otro equipo).
+        if (v.guardadoEn && Date.now() - v.guardadoEn > EDAD_MAXIMA_LOCAL_MS) {
+            this._escribirLocal(this._claveLocal('nipLocal', perfilId), null);
+            return null;
+        }
         const hash = await derivarNIP(nip, deHex(v.sal), v.iteraciones || ITERACIONES_LOCAL);
         return hash === v.hash;
     }
@@ -815,7 +828,13 @@ export class UsuariosManager {
         // Filtrar permisos por techo de cuenta antes de guardar
         if (Array.isArray(datosActualizados.permisos)) {
             const techo = this._permisosMaximosCuenta();
-            datosActualizados.permisos = datosActualizados.permisos.filter(p => techo.includes(p));
+            // C-04: el formulario solo manda las casillas que conoce. Se conservan
+            // los permisos que el perfil ya tenía y que el formulario no puede
+            // mostrar, para no borrarlos al editar sin querer.
+            const conocidos = this._permisosConocidos();
+            const preservar = (usuario.permisos || []).filter(p => !conocidos.has(p) && techo.includes(p));
+            datosActualizados.permisos = [...new Set(
+                [...datosActualizados.permisos.filter(p => techo.includes(p)), ...preservar])];
         }
 
         try {
@@ -881,6 +900,11 @@ export class UsuariosManager {
     // ─────────────────────────────────────────────────────────
     obtenerPermisos() { return this.permisos; }
 
+    /** Conjunto de permisos que el formulario agrupado puede mostrar (C-04) */
+    _permisosConocidos() {
+        return new Set(Object.values(this.obtenerPermisosAgrupados()).flatMap(g => Object.keys(g)));
+    }
+
     obtenerPermisosAgrupados() {
         return {
             'General': {
@@ -894,7 +918,9 @@ export class UsuariosManager {
             },
             'Ventas': {
                 'ventas':          'Realizar Ventas',
-                'ventas_devolver': 'Devolver Ventas (repone stock y resta del reporte)'
+                'ventas_devolver': 'Devolver Ventas (repone stock y resta del reporte)',
+                'caja':            'Caja: abrir y cerrar turno, retiros y gastos',
+                'clientes':        'Clientes: vender a fiado y registrar abonos'
             },
             'Proveedores': {
                 'proveedores':          'Acceder a Proveedores',

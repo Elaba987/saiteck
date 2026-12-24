@@ -86,12 +86,34 @@ async function cargarSuscripcionCuenta(uid) {
 // ─────────────────────────────────────────────────────────────
 let uidConSesion = null;
 
+// V-12: al cerrar sesión se borra la copia local de Firestore (IndexedDB) para
+// que los datos de la cuenta anterior no queden legibles en el dispositivo.
+// clearPersistence() solo es válido tras terminate() y antes de volver a usar
+// Firestore; la página se recarga enseguida, así que se reinicia limpio.
+// NO se borra si hay escrituras sin sincronizar (p. ej. ventas sin conexión):
+// se perderían. En ese caso se conserva la caché y el aviso de C-06 ya advirtió
+// al usuario antes de salir.
+async function limpiarCacheFirestoreAlSalir() {
+  const pendientes = window.appInstance?.ventasManager?.estadoSync?.pendientes || 0;
+  if (pendientes > 0) {
+    console.warn('[SES-004-D] Hay cambios sin enviar; se conserva la caché local al salir.');
+    return;
+  }
+  try {
+    await window.db.terminate();
+    await window.db.clearPersistence();
+  } catch (error) {
+    console.warn(`[${codigoSesion('SES-004', error)}] No se pudo limpiar la caché local de Firestore`, error);
+  }
+}
+
 window.auth.onAuthStateChanged(async (user) => {
   // Al cerrar sesión (o cambiar de cuenta) se recarga la página: así no quedan
   // en memoria datos, perfil activo ni escuchas en vivo de la cuenta anterior.
   if (uidConSesion && uidConSesion !== user?.uid) {
     window.currentUser = null;
     sessionStorage.removeItem('usuarioActual');
+    await limpiarCacheFirestoreAlSalir();
     window.location.reload();
     return;
   }
@@ -179,8 +201,13 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnLogoutFromProfiles) {
     btnLogoutFromProfiles.addEventListener('click', async () => {
       // window.dialogos lo define js/modules/dialogos.js (se carga con app.js)
-      const confirmado = await window.dialogos.confirmar('¿Cerrar sesión?', {
-        titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión'
+      // C-06: avisar si hay ventas que aún no llegan al servidor
+      const pendientes = window.appInstance?.ventasManager?.estadoSync?.pendientes || 0;
+      const mensaje = pendientes > 0
+        ? `Hay ${pendientes} venta(s) sin enviar al servidor. Si cierras sesión ahora, se quedarán en este equipo hasta que la misma cuenta vuelva a entrar aquí. ¿Cerrar sesión de todos modos?`
+        : '¿Cerrar sesión?';
+      const confirmado = await window.dialogos.confirmar(mensaje, {
+        titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión', tipo: pendientes > 0 ? 'advertencia' : 'pregunta'
       });
       if (confirmado) {
         try {

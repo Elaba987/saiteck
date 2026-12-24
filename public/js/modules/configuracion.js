@@ -4,6 +4,17 @@ import { dialogos } from './dialogos.js';
 import { mensajeDeError, codigoCompleto, conCodigo } from './errores.js';
 import { VERSION, FECHA_VERSION } from './version.js';
 
+// C-12: sin red, una escritura de Firestore no resuelve su promesa hasta
+// reconectar. Se corta la espera para no dejar el botón en «Guardando...».
+const TIEMPO_GUARDADO_MS = 8000;
+function conLimite(promesa, ms = TIEMPO_GUARDADO_MS, mensaje = 'Sin respuesta del servidor') {
+    let temporizador;
+    const limite = new Promise((_, rechazar) => {
+        temporizador = setTimeout(() => rechazar(new Error(mensaje)), ms);
+    });
+    return Promise.race([promesa, limite]).finally(() => clearTimeout(temporizador));
+}
+
 // Cada color configurable y el id de su selector (el texto hex usa id + "Text")
 const SELECTORES_COLOR = Object.freeze({
     primario:      'colorPrimario',
@@ -99,7 +110,7 @@ export class ConfiguracionManager {
         this.aplicarColores({ ...anterior, modoOscuro: activo });
 
         try {
-            await window.db
+            await conLimite(window.db
                 .collection('users')
                 .doc(window.currentUser.uid)
                 .collection('configuracion')
@@ -107,7 +118,7 @@ export class ConfiguracionManager {
                 .set({
                     modoOscuro: activo,
                     updatedAt:  firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true });
+                }, { merge: true }));
 
             this._auditoria?.registrar('CONFIG_MODO_OSCURO', {
                 accion: activo ? 'Modo oscuro activado' : 'Modo oscuro desactivado'
@@ -138,7 +149,7 @@ export class ConfiguracionManager {
         }
 
         try {
-            await window.db
+            await conLimite(window.db
                 .collection('users')
                 .doc(window.currentUser.uid)
                 .collection('configuracion')
@@ -148,7 +159,7 @@ export class ConfiguracionManager {
                     // set() reemplaza el documento: hay que conservar el modo
                     modoOscuro: this.temaActual.modoOscuro,
                     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
+                }));
 
             this.aplicarColores({ ...colores, modoOscuro: this.temaActual.modoOscuro });
 
@@ -220,7 +231,7 @@ export class ConfiguracionManager {
         if (valor < 0 || valor > 99999999) return false;
 
         try {
-            await window.db
+            await conLimite(window.db
                 .collection('users')
                 .doc(window.currentUser.uid)
                 .collection('configuracion')
@@ -228,7 +239,7 @@ export class ConfiguracionManager {
                 .set({
                     metaDiaria: valor,
                     updatedAt:  firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true });
+                }, { merge: true }));
 
             this.metaVentasDiaria = valor;
 
@@ -338,7 +349,7 @@ export class ConfiguracionManager {
                 .doc('ventas'),
             { [campo]: valor, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
             this._auditoria?.registrarEn(lote, tipoAuditoria, { accion });
-            await lote.commit();
+            await conLimite(lote.commit());
             return true;
         } catch (error) {
             this._codigoUltimoError = codigoCompleto('CFG-001', error);
@@ -478,7 +489,12 @@ export class ConfiguracionManager {
         const btnConfigLogout = document.getElementById('btnConfigLogout');
         if (btnConfigLogout) {
             btnConfigLogout.addEventListener('click', async () => {
-                if (await dialogos.confirmar('¿Cerrar sesión?', { titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión' })) {
+                // C-06: avisar si hay ventas que aún no llegan al servidor
+                const pendientes = window.appInstance?.ventasManager?.estadoSync?.pendientes || 0;
+                const mensaje = pendientes > 0
+                    ? `Hay ${pendientes} venta(s) sin enviar al servidor. Si cierras sesión ahora, se quedarán en este equipo hasta que la misma cuenta vuelva a entrar aquí. ¿Cerrar sesión de todos modos?`
+                    : '¿Cerrar sesión?';
+                if (await dialogos.confirmar(mensaje, { titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión', tipo: pendientes > 0 ? 'advertencia' : 'pregunta' })) {
                     try {
                         await window.auth.signOut();
                     } catch (error) {

@@ -83,9 +83,15 @@ export class AdminPanelManager {
                         <p class="admin-panel-subtitle">Registro completo de operaciones del sistema</p>
                     </div>
                 </div>
-                <button id="btnExportarAuditoria" class="btn btn-success btn-sm admin-export-btn">
-                    📊 Exportar CSV
-                </button>
+                <div class="admin-panel-acciones">
+                    <button id="btnRecalcularDia" class="btn btn-secondary btn-sm"
+                        title="Recalcula el resumen de un día antiguo si una venta llegó tarde (C-15)">
+                        🔄 Recalcular día
+                    </button>
+                    <button id="btnExportarAuditoria" class="btn btn-success btn-sm admin-export-btn">
+                        📊 Exportar CSV
+                    </button>
+                </div>
             </div>
 
             <!-- TARJETAS DE RESUMEN -->
@@ -258,6 +264,11 @@ export class AdminPanelManager {
         document.getElementById('btnExportarAuditoria')?.addEventListener('click', () => {
             const registros = this.auditoriaManager.filtrar(this._filtros);
             this.auditoriaManager.exportarCSV(registros);
+        });
+
+        // C-15: recalcular el resumen de un día antiguo (venta sincronizada tarde)
+        document.getElementById('btnRecalcularDia')?.addEventListener('click', () => {
+            window.appInstance?.recalcularDiaTotales?.();
         });
 
         // Vistas

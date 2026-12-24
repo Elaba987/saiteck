@@ -12,7 +12,7 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saiteck-v16';
+const VERSION = 'saiteck-v17';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
 const ESPERA_RED_MS = 3000;
@@ -63,19 +63,19 @@ const ARCHIVOS_APP = [
     'js/modules/ui.js',
     'js/modules/usuarios.js',
     'js/modules/util.js',
-    'js/modules/ventas.js'
+    'js/modules/ventas.js',
+    // V-10: librerías servidas desde el propio hosting (antes desde CDN)
+    'vendor/zxing-library-0.20.0.min.js',
+    'vendor/firebase-app-compat.js',
+    'vendor/firebase-auth-compat.js',
+    'vendor/firebase-firestore-compat.js'
 ];
 
-const LIBRERIAS_EXTERNAS = [
-    'https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js',
-    'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js',
-    'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js',
-    'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js'
-];
+const LIBRERIAS_EXTERNAS = [];
 
-// Dominios externos cuyas respuestas se guardan al usarse (fuentes, librerías)
+// Dominios externos cuyas respuestas se guardan al usarse (solo las fuentes)
 const HOSTS_EXTERNOS_CACHEABLES = [
-    'www.gstatic.com', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'
+    'fonts.googleapis.com', 'fonts.gstatic.com'
 ];
 
 self.addEventListener('install', (evento) => {

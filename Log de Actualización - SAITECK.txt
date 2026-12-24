@@ -314,6 +314,40 @@ Correcciones de la auditoría y observaciones de uso
 - Service worker v16.
 - Despliegue: reglas, functions y hosting juntos. No requiere cambios de IAM.
 
+V 1.5.1 - 24 de Diciembre de 2026
+Correcciones de la auditoría exhaustiva de V 1.5 (errores C-01..C-23 y vulnerabilidades V-01..V-12)
+- C-01: proveedores.js volvía a importar exigirLargo y LIMITES (regresión que rompía el alta, la
+  edición y las listas de proveedores). C-22: la prueba de límites ahora comprueba también un alta
+  válida y el mensaje del rechazo, para que una regresión así no vuelva a pasar inadvertida.
+- Venta: C-02 "Volver a capturar" compara el id de la opción; C-03 escanear con el foco en el campo
+  de pago ya no cierra la venta con un cambio absurdo (se detecta la ráfaga del lector y se reenvía
+  al buscador) y un cambio muy grande en efectivo pide confirmación; C-05 el mismo carrito abierto
+  en dos pestañas ya no se cobra dos veces; C-07/C-08 al recuperar un carrito en espera se concilian
+  los precios con el catálogo; C-17 cada venta guarda su turno de caja.
+- Reportes y dashboard: C-10 las visitas atrasadas se muestran; C-13 las gráficas manejan pérdidas;
+  C-14/C-20 periodos "semanal" y por mes/año corregidos; C-15 el administrador puede recalcular los
+  totales de un día; C-16 reposición usa el historial real; C-11/C-23 la navegación por tarjetas y el
+  botón Atrás funcionan. C-18 (functions): mejor detección del separador al importar paquetes.
+- Permisos: C-04 "caja" y "clientes" aparecen en los permisos y ya no se borran al editar un usuario.
+- Reglas de Firestore: V-01 los importes no pueden ser negativos ni enormes y cambiar precios exige
+  el permiso verificado; V-02 una venta debe tener método válido, importes acotados y al menos un
+  producto; V-03 una devolución usa el método de la venta original y no supera lo vendido; V-04
+  totalesDiarios no admite fechas futuras; V-05 la marca de tiempo la pone el servidor; V-06 los
+  contadores solo avanzan con saltos acotados.
+- Seguridad del NIP: V-07 el verificador local usa más iteraciones y caduca a los 7 días; V-08 los
+  permisos del último NIP ahora caducan en 2 horas (antes 8). Siguen pendientes A-07/B-07 (claims por
+  cuenta) sin exigir IAM, y V-11 (revocar en Mercado Pago el token expuesto en el historial del repo).
+- V-09: cabeceras de seguridad en hosting (nosniff, X-Frame-Options, Referrer-Policy, Permissions-
+  Policy y CSP en modo reporte). V-10: las librerías (Firebase 10.14.1 y ZXing 0.20.0) se sirven
+  desde el propio hosting (public/vendor), no desde un CDN sin verificación de integridad. V-12: al
+  cerrar sesión se borra la copia local de Firestore (salvo que haya ventas sin sincronizar).
+- C-21: el menú y las tarjetas de estadística se operan con teclado (Enter/Espacio) y se anuncian a
+  los lectores de pantalla.
+- C-19 (códigos de barras con cero inicial): se difiere; requiere migrar la clave numérica a texto.
+  El plan de migración queda documentado en el informe de la auditoría.
+- Service worker v17.
+- Despliegue: reglas, functions y hosting juntos. No requiere cambios de IAM.
+
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************

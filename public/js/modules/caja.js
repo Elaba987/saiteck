@@ -149,10 +149,16 @@ export class CajaManager {
         const desde = new Date(turno.apertura);
         const hasta = turno.cierre ? new Date(turno.cierre) : ahora;
         const usuarioId = turno.usuario?.id;
+        // C-17: cuando la venta trae el id del turno, se cuenta por turno (no por
+        // la hora local, que puede cambiar durante el turno). Las ventas viejas
+        // sin turnoId caen en la ventana de tiempo de siempre.
+        const idsTurno = new Set([turno.id, ...this._duplicadosDe(turno).map(t => t.id)]);
 
         const ventas = (this._ventasManager?.obtenerTodas?.() || []).filter(v => {
+            if (v.usuario?.id !== usuarioId) return false;
+            if (v.turnoId) return idsTurno.has(v.turnoId);
             const f = new Date(v.fecha);
-            return v.usuario?.id === usuarioId && f >= desde && f <= hasta;
+            return f >= desde && f <= hasta;
         });
 
         let efectivoRecibido = 0, cambioEntregado = 0, devolucionesEfectivo = 0;

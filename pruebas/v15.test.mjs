@@ -112,9 +112,18 @@ test('límites: los módulos rechazan textos y números de más', async () => {
     }
     assert.equal((await pm.agregar({ ...base, nombre: 'x'.repeat(80), clave: '9'.repeat(15) })).success, true);
     const prov = auditado(new m.ProveedoresManager());
-    const p = { nombre: 'Bimbo', telefono: '', email: '', tipoReparto: 'semanal', diasReparto: [1] };
-    assert.equal((await prov.agregar({ ...p, nombre: 'x'.repeat(61) })).success, false);
-    assert.equal((await prov.agregar({ ...p, telefono: '5'.repeat(21) })).success, false);
+    const p = { nombre: 'Bimbo', telefono: '', email: '', tipoReparto: 'manual', diasReparto: [1], fechaVisita: '2099-01-15' };
+    // C-22: un alta VÁLIDA debe funcionar. Si el módulo estuviera roto (p. ej. sin
+    // importar exigirLargo/LIMITES, la regresión C-01), toda alta fallaría y antes
+    // la prueba lo tapaba porque solo comprobaba success===false.
+    assert.equal((await prov.agregar({ ...p })).success, true);
+    // Y el rechazo debe venir de la validación de largo (con su mensaje), no de un crash.
+    const rNom = await prov.agregar({ ...p, nombre: 'x'.repeat(61) });
+    assert.equal(rNom.success, false);
+    assert.match(rNom.message, /no puede pasar de 60/);
+    const rTel = await prov.agregar({ ...p, telefono: '5'.repeat(21) });
+    assert.equal(rTel.success, false);
+    assert.match(rTel.message, /no puede pasar de 20/);
     const term = auditado(new m.TerminalesManager());
     assert.equal((await term.agregar({ nombre: 'x'.repeat(41), terminalId: 'A' })).success, false);
     assert.equal((await lista('productos')).length, 1);
