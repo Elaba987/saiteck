@@ -18,7 +18,12 @@ const ALGORITMO     = 'sha256';
 const MAX_INTENTOS      = 5;
 const BLOQUEO_BASE_MS   = 30000;
 const BLOQUEO_MAXIMO_MS = 15 * 60 * 1000;
-const VIGENCIA_CLAIMS_MS = 8 * 60 * 60 * 1000;
+// V-08: los permisos verificados viven en el token de la cuenta y, al quitar un
+// permiso, borrar un perfil o bajar de plan, siguen activos hasta que caducan.
+// Se reduce la ventana de 8 h a 2 h para acortar ese margen tras un despido.
+// Es un equilibrio seguridad/comodidad (el administrador reingresa el NIP para
+// acciones sensibles con más frecuencia); se puede ajustar aquí.
+const VIGENCIA_CLAIMS_MS = 2 * 60 * 60 * 1000;
 
 const ACCIONES = ['verificar', 'guardar', 'eliminar'];
 const ID_PRINCIPAL = 'principal';

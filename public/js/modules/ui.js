@@ -127,8 +127,11 @@ export class UIManager {
             { id: 'administracion', icono: '🛡️', texto: 'Administración' },
             { id: 'configuracion',  icono: '⚙️', texto: 'Configuración' }
         ];
+        // C-21: cada opción es operable con teclado (Tab para enfocar, Enter/Espacio
+        // para activar) y se anuncia como botón de navegación a los lectores de pantalla.
         const html = menuItems.map(item => `
-            <div class="menu-item ${item.id === 'dashboard' ? 'active' : ''}" data-section="${item.id}">
+            <div class="menu-item ${item.id === 'dashboard' ? 'active' : ''}" data-section="${item.id}"
+                 role="button" tabindex="0" aria-label="${item.texto}">
                 ${item.icono} ${item.texto}
             </div>
         `).join('');
@@ -417,7 +420,7 @@ export class UIManager {
         const htmlAviso = this._avisoHistorico(reporte);
         const htmlStats = htmlAviso + `
             <div class="stats-grid">
-                <div class="stat-card is-clickable" id="statTotalVentas">
+                <div class="stat-card is-clickable" id="statTotalVentas" role="button" tabindex="0" aria-label="Ver tickets de ventas">
                     <h4>Total Ventas</h4>
                     <div class="stat-value">${reporte.cantidadVentas}</div>
                 </div>
@@ -631,7 +634,9 @@ export class UIManager {
         const colorTexto = leerColor('--ink', '#23213a');
         const alturaBarra = 60, espacioEntreBarra = 30;
         const anchoDisponible = width - margenIzq - margenDer;
-        const maxValor = Math.max(reporte.totalVentas, reporte.totalCostos, reporte.ganancia);
+        // C-13: la ganancia puede ser negativa (pérdida). Se escala por el mayor
+        // valor absoluto y se dibuja a ambos lados de un eje cero.
+        const maxValor = Math.max(reporte.totalVentas, reporte.totalCostos, Math.abs(reporte.ganancia));
 
         if (!maxValor || maxValor <= 0 || !isFinite(maxValor)) {
             ctx.fillStyle = leerColor('--ink-soft', '#718096'); ctx.font = '16px Inter, Arial'; ctx.textAlign = 'center';
@@ -639,28 +644,45 @@ export class UIManager {
             return;
         }
 
+        const hayPerdida = reporte.ganancia < 0;
+        // Con pérdida se reserva algo de espacio a la izquierda del eje para la barra negativa
+        const anchoNeg  = hayPerdida ? anchoDisponible * 0.28 : 0;
+        const anchoPos  = anchoDisponible - anchoNeg;
+        const ejeX      = margenIzq + anchoNeg;
+
         const datos = [
             { label: 'Ingresos', valor: reporte.totalVentas, color: leerColor('--color-primario', '#667eea') },
             { label: 'Costos',   valor: reporte.totalCostos, color: leerColor('--color-peligro',  '#f56565') },
-            { label: 'Ganancia', valor: reporte.ganancia,    color: leerColor('--color-exito',    '#48bb78') }
+            { label: reporte.ganancia < 0 ? 'Pérdida' : 'Ganancia', valor: reporte.ganancia,
+              color: reporte.ganancia < 0 ? leerColor('--color-peligro', '#f56565') : leerColor('--color-exito', '#48bb78') }
         ];
+
+        // Eje cero
+        ctx.strokeStyle = leerColor('--ink-soft', '#718096'); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(ejeX, margenTop - 8);
+        ctx.lineTo(ejeX, margenTop + datos.length * (alturaBarra + espacioEntreBarra) - espacioEntreBarra + 8); ctx.stroke();
 
         datos.forEach((dato, index) => {
             const y = margenTop + (index * (alturaBarra + espacioEntreBarra));
-            const anchoBarra = (dato.valor / maxValor) * anchoDisponible;
-            if (!isFinite(anchoBarra) || anchoBarra < 0) return;
+            const escala = dato.valor >= 0 ? anchoPos : anchoNeg || anchoPos;
+            const anchoBarra = (Math.abs(dato.valor) / maxValor) * escala;
+            if (!isFinite(anchoBarra)) return;
+            const negativa = dato.valor < 0;
+            const x = negativa ? ejeX - anchoBarra : ejeX;
 
-            const gradient = ctx.createLinearGradient(margenIzq, 0, margenIzq + Math.max(1, anchoBarra), 0);
+            const gradient = ctx.createLinearGradient(x, 0, x + Math.max(1, anchoBarra), 0);
             gradient.addColorStop(0, dato.color);
             gradient.addColorStop(1, dato.color + 'cc');
             ctx.fillStyle = gradient;
-            ctx.fillRect(margenIzq, y, anchoBarra, alturaBarra);
+            ctx.fillRect(x, y, anchoBarra, alturaBarra);
             ctx.strokeStyle = dato.color; ctx.lineWidth = 2;
-            ctx.strokeRect(margenIzq, y, anchoBarra, alturaBarra);
+            ctx.strokeRect(x, y, anchoBarra, alturaBarra);
             ctx.fillStyle = colorTexto; ctx.font = `bold ${compacto ? 13 : 16}px Inter, Arial`; ctx.textAlign = 'right';
             ctx.fillText(dato.label, margenIzq - 10, y + alturaBarra / 2 + 6);
-            ctx.textAlign = 'left'; ctx.fillStyle = colorTexto; ctx.font = `bold ${compacto ? 13 : 18}px Inter, Arial`;
-            ctx.fillText(`$${dato.valor.toFixed(2)}`, margenIzq + anchoBarra + 10, y + alturaBarra / 2 + 6);
+            const textoValor = `${negativa ? '-' : ''}$${Math.abs(dato.valor).toFixed(2)}`;
+            ctx.fillStyle = colorTexto; ctx.font = `bold ${compacto ? 13 : 18}px Inter, Arial`;
+            if (negativa) { ctx.textAlign = 'right'; ctx.fillText(textoValor, x - 10, y + alturaBarra / 2 + 6); }
+            else { ctx.textAlign = 'left'; ctx.fillText(textoValor, x + anchoBarra + 10, y + alturaBarra / 2 + 6); }
         });
 
         ctx.fillStyle = colorTexto; ctx.font = 'bold 20px Sora, Inter, Arial'; ctx.textAlign = 'center';
@@ -678,6 +700,18 @@ export class UIManager {
         if (total === 0 || !isFinite(total)) {
             ctx.fillStyle = leerColor('--ink-soft', '#718096'); ctx.font = '18px Inter, Arial'; ctx.textAlign = 'center';
             ctx.fillText('No hay datos para mostrar', centerX, centerY);
+            return;
+        }
+
+        // C-13: con pérdida, el pastel no tiene sentido (porciones negativas).
+        // Se muestra un aviso y la pérdida en claro, en vez de dibujarlo mal.
+        if (reporte.ganancia < 0) {
+            ctx.fillStyle = leerColor('--ink', '#23213a'); ctx.font = 'bold 18px Inter, Arial'; ctx.textAlign = 'center';
+            ctx.fillText('Hubo pérdida en este periodo', centerX, centerY - 12);
+            ctx.fillStyle = leerColor('--color-peligro', '#f56565'); ctx.font = 'bold 22px Inter, Arial';
+            ctx.fillText(`Pérdida: -$${Math.abs(reporte.ganancia).toFixed(2)}`, centerX, centerY + 18);
+            ctx.fillStyle = leerColor('--ink-soft', '#718096'); ctx.font = '13px Inter, Arial';
+            ctx.fillText('Usa la vista de barras para el detalle', centerX, centerY + 44);
             return;
         }
 

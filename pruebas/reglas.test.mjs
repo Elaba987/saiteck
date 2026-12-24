@@ -39,7 +39,9 @@ test('ventas y auditoría: se crean, nunca se modifican ni se borran', async () 
     const uid = uidNuevo();
     const db = usarCuenta(entorno, uid, claimsDe());
     const venta = db.doc(`users/${uid}/ventas/v1`);
-    await assertSucceeds(venta.set({ total: 10, metodoPago: 'efectivo', pago: 10, cambio: 0, items: [] }));
+    await assertSucceeds(venta.set({ total: 10, metodoPago: 'efectivo', pago: 10, cambio: 0, items: [{ clave: '1', cantidad: 1 }] }));
+    // V-02: una venta sin productos (items vacío) se rechaza
+    await assertFails(db.doc(`users/${uid}/ventas/vacia`).set({ total: 10, metodoPago: 'efectivo', pago: 10, cambio: 0, items: [] }));
     await assertFails(venta.update({ total: 1 }));
     await assertFails(venta.delete());
     const aud = db.doc(`users/${uid}/auditoria/a1`);
@@ -197,7 +199,7 @@ test('Hallazgo A-06: eliminar un cliente exige el permiso verificado (NIP)', asy
 test('Hallazgo A-08: una venta no puede restar dinero (total, pago o cambio inflado)', async () => {
     const uid = uidNuevo();
     const db = usarCuenta(entorno, uid, empleado());
-    const v = (id, datos) => db.doc(`users/${uid}/ventas/${id}`).set({ items: [], ...datos });
+    const v = (id, datos) => db.doc(`users/${uid}/ventas/${id}`).set({ items: [{ clave: '1', cantidad: 1 }], ...datos });
     await assertSucceeds(v('ok1', { total: 80, metodoPago: 'efectivo', pago: 100, cambio: 20 }));
     await assertSucceeds(v('ok2', { total: 80, metodoPago: 'tarjeta', pago: 80, cambio: 0 }));
     await assertSucceeds(v('ok3', { total: 80, metodoPago: 'fiado', pago: 0, cambio: 0 }));

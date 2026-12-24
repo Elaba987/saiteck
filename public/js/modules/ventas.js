@@ -150,7 +150,8 @@ export class VentasManager {
         this._procesando       = false; // hay una venta guardándose
         this._devolviendo      = false; // hay una devolución guardándose
         this._cobroEnTerminal  = false; // hay una orden de tarjeta en curso
-        this._ventaPendienteId = null;  // id reservado para el carrito actual
+        this._ventaPendienteId = null;  // id reservado al intentar cobrar
+        this._idCarrito        = null;  // C-05: id del carrito, fijado al primer producto
         this._carritoRehecho   = false; // se vació con un id aún sin confirmar
         this._cobroTarjeta     = null;  // A-01: { orderId, terminal, total, iniciadoEn }
         this._referenciaCobro  = null;  // A-13: identifica a este carrito ante Mercado Pago
@@ -249,6 +250,7 @@ export class VentasManager {
     vaciarCarrito() {
         this.ventaActual       = [];
         this._ventaPendienteId = null;
+        this._idCarrito        = null;
         this._carritoRehecho   = false;
         this._cobroEnTerminal  = false;
         this._cobroTarjeta     = null;
@@ -307,12 +309,22 @@ export class VentasManager {
             escribirLocal(CLAVE_CARRITO(uid), null);
             return;
         }
+        // C-05: reservar el id del carrito en cuanto hay productos, para que una
+        // segunda pestaña que lo recupere comparta el mismo id y, al cobrar, caiga
+        // en la misma venta (idempotente) en lugar de crear otra.
+        if (!this._idCarrito && this.ventaActual.length > 0) {
+            this._idCarrito = StorageManager.getDocRef(STORAGE_KEYS.VENTAS).id;
+        }
         escribirLocal(CLAVE_CARRITO(uid), {
             version:          1,
             items:            this.ventaActual,
             ventaPendienteId: this._ventaPendienteId,
+            idCarrito:        this._idCarrito,
             carritoRehecho:   this._carritoRehecho,
             cobroTarjeta:     this._cobroTarjeta,
+            // C-07: la referencia de cobro (llave de idempotencia ante MP) debe
+            // sobrevivir a una recarga para no crear una segunda order.
+            referencia:       this._referenciaCobro,
             guardadoEn:       new Date().toISOString()
         });
     }
@@ -341,12 +353,93 @@ export class VentasManager {
 
         this.ventaActual       = items;
         this._ventaPendienteId = typeof guardado.ventaPendienteId === 'string' ? guardado.ventaPendienteId : null;
+        // C-05: recuperar el id del carrito compartido entre pestañas y recargas
+        this._idCarrito        = typeof guardado.idCarrito === 'string' ? guardado.idCarrito : null;
         this._carritoRehecho   = guardado.carritoRehecho === true;
+        // C-07: recuperar la referencia de cobro para reutilizar la misma order
+        this._referenciaCobro  = typeof guardado.referencia === 'string' ? guardado.referencia : null;
         // A-01: la terminal pudo haber cobrado este carrito; no se modifica
         // hasta saber qué pasó con la order (app.js la consulta al abrir)
         this._cobroTarjeta     = cobroValido;
         this._cobroEnTerminal  = !!cobroValido;
         return items.length;
+    }
+
+    /** Busca el producto vigente de un renglón del carrito, por id o por clave */
+    _productoVigenteDe(item) {
+        const pm = this._productosManager;
+        if (!pm) return null;
+        return (item.producto.id && pm.obtenerPorId(item.producto.id))
+            || pm.obtenerPorClave(item.producto.clave) || null;
+    }
+
+    /**
+     * Compara los precios del carrito (que pudo quedar guardado o en espera con
+     * precios de antes) contra el catálogo vigente, sin modificar nada (C-08).
+     * Los renglones a granel usan un precio escrito en el momento, así que no se
+     * concilian aquí.
+     * @returns {Array<{nombre, anterior, actual}>} renglones cuyo precio cambió
+     */
+    conciliarPreciosConCatalogo() {
+        const cambios = [];
+        for (const item of this.ventaActual) {
+            if (item.esGranel) continue;
+            const vigente = this._productoVigenteDe(item);
+            if (!vigente) continue;
+            const anterior = Number(item.producto.precioVenta);
+            const actual   = Number(vigente.precioVenta);
+            if (Number.isFinite(actual) && actual >= 0 && redondearMoneda(actual) !== redondearMoneda(anterior)) {
+                cambios.push({ nombre: item.producto.nombre, anterior, actual });
+            }
+        }
+        return cambios;
+    }
+
+    /** Aplica al carrito los precios vigentes del catálogo y recalcula (C-08) */
+    actualizarPreciosDesdeCatalogo() {
+        let cambiado = false;
+        for (const item of this.ventaActual) {
+            if (item.esGranel) continue;
+            const vigente = this._productoVigenteDe(item);
+            if (!vigente) continue;
+            const actual = Number(vigente.precioVenta);
+            if (!Number.isFinite(actual) || actual < 0) continue;
+            if (redondearMoneda(actual) !== redondearMoneda(Number(item.producto.precioVenta))) {
+                item.producto.precioVenta  = actual;
+                if (Number.isFinite(Number(vigente.precioCompra))) item.producto.precioCompra = Number(vigente.precioCompra);
+                item.subtotal = redondearMoneda(actual * item.cantidad);
+                cambiado = true;
+            }
+        }
+        if (cambiado) this._persistirCarrito();
+        return cambiado;
+    }
+
+    /**
+     * Adopta el carrito que otra pestaña dejó en el almacenamiento (evento
+     * storage), para que no queden dos carritos activos que se cobren por
+     * separado (C-05). Solo lee: refleja en memoria lo guardado y no vuelve a
+     * escribir, así no provoca un ciclo entre pestañas. No interrumpe un cobro
+     * con tarjeta en curso en esta pestaña.
+     * @returns {boolean} si valía la pena refrescar la vista
+     */
+    adoptarCarritoDeAlmacen() {
+        if (this._procesando || this._cobroEnTerminal) return false;
+        const uid = window.currentUser?.uid;
+        if (!uid) return false;
+        const guardado = leerLocal(CLAVE_CARRITO(uid));
+        const items = (guardado && Array.isArray(guardado.items)) ? guardado.items.filter(renglonValido) : [];
+        const cobro = guardado?.cobroTarjeta;
+
+        this.ventaActual       = items;
+        this._ventaPendienteId = typeof guardado?.ventaPendienteId === 'string' ? guardado.ventaPendienteId : null;
+        this._idCarrito        = typeof guardado?.idCarrito === 'string' ? guardado.idCarrito : null;
+        this._carritoRehecho   = guardado?.carritoRehecho === true;
+        this._referenciaCobro  = typeof guardado?.referencia === 'string' ? guardado.referencia : null;
+        this._cobroTarjeta     = (cobro && typeof cobro === 'object' && typeof cobro.orderId === 'string' && cobro.orderId)
+            ? cobro : null;
+        this._cobroEnTerminal  = !!this._cobroTarjeta;
+        return true;
     }
 
     // ── Entrada de venta: un solo cuadro para código o nombre (UX-01/02/03) ──
@@ -475,6 +568,7 @@ export class VentasManager {
         const id = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
         this.ventasEnEspera.push({ id, creadaEn: new Date().toISOString(), items: this.ventaActual });
         this.ventaActual = [];
+        this._idCarrito  = null;   // el carrito que se aparta deja de ser el actual
         this._persistirEspera();
         this._persistirCarrito();
         return { success: true, id };
@@ -497,6 +591,7 @@ export class VentasManager {
         }
         this.ventaActual = elegida.items;
         this._referenciaCobro = null;
+        this._idCarrito       = null;   // carrito distinto: recibe un id nuevo al persistir
         this._persistirEspera();
         this._persistirCarrito();
         return { success: true };
@@ -897,13 +992,17 @@ export class VentasManager {
         const usuario = usuarioActual
             ? { id: usuarioActual.id, nombre: usuarioActual.nombre, rol: usuarioActual.rol }
             : { id: 'system', nombre: 'Sistema', rol: 'sistema' };
+        // C-17: anotar el turno de caja en la venta, para que el corte la cuente
+        // por turno y no por la hora local (que puede cambiar durante el turno).
+        const turnoId = window.appInstance?.cajaManager?.turnoAbiertoActual?.()?.id ?? null;
 
         this._procesando = true;
         try {
             // El mismo carrito reutiliza el mismo id: reintentar tras un corte
-            // de red no puede crear una segunda venta.
+            // de red, o cobrar desde otra pestaña, no puede crear una segunda
+            // venta. Se parte del id fijado al agregar el primer producto (C-05).
             if (!this._ventaPendienteId) {
-                this._ventaPendienteId = StorageManager.getDocRef(STORAGE_KEYS.VENTAS).id;
+                this._ventaPendienteId = this._idCarrito || StorageManager.getDocRef(STORAGE_KEYS.VENTAS).id;
                 this._persistirCarrito();
             }
 
@@ -921,6 +1020,7 @@ export class VentasManager {
                     metodoPago,
                     pago,
                     cambio,
+                    ...(turnoId && { turnoId }),
                     ...(cliente && { cliente }),
                     ...(infoTarjeta && { infoTarjeta })
                 }

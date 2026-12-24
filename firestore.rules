@@ -74,6 +74,31 @@ service cloud.firestore {
           || (nuevo[campo] is string && nuevo[campo].size() <= maximo);
       }
 
+      // V-05: la marca de sincronización la pone el servidor. Si se escribe
+      // `updatedAt`, debe ser la hora del servidor (request.time); así nadie
+      // adelanta la marca de los demás equipos con una fecha futura. Un valor
+      // que no cambia (o su ausencia) se acepta.
+      function updatedAtServidor() {
+        let nuevo = request.resource.data;
+        return !('updatedAt' in nuevo)
+          || (resource != null && nuevo.updatedAt == resource.data.get('updatedAt', null))
+          || nuevo.updatedAt == request.time;
+      }
+
+      // V-04: 'YYYY-MM-DD' de hoy (hora del servidor), para rechazar días futuros.
+      function hoyISO() {
+        let t = request.time;
+        return string(t.year())
+          + '-' + (t.month() < 10 ? '0' : '') + string(t.month())
+          + '-' + (t.day()   < 10 ? '0' : '') + string(t.day());
+      }
+
+      // V-01: un importe de dinero sano (no negativo, no gigante, no texto).
+      function montoSano(campo) {
+        let v = request.resource.data.get(campo, 0);
+        return v is number && v >= 0 && v < 1000000000;
+      }
+
       // ── Registros históricos: se agregan, nunca se alteran ni se borran ──
       // Las devoluciones (K-03) son ventas nuevas de tipo 'devolucion': el
       // ticket original no se toca.
@@ -86,11 +111,18 @@ service cloud.firestore {
       // Auditoría A-08: una venta no puede restar dinero. Sin esto, una "venta"
       // con total o pago negativo, o con más cambio del que corresponde, bajaba
       // el efectivo que espera el corte de caja (y esquivaba la regla A-05).
+      // V-02: además de no restar dinero, una venta debe tener un método válido,
+      // importes finitos y acotados (un total 'Infinity' se aceptaba) y al menos
+      // un producto. El cuadre exacto total == suma(productos) no se puede
+      // comprobar en reglas (no se pueden sumar arreglos); lo valida la app.
       function ventaValida() {
         let d = request.resource.data;
-        return d.total is number && d.total >= 0
-          && d.get('pago', 0) is number && d.get('pago', 0) >= 0
-          && d.get('cambio', 0) is number && d.get('cambio', 0) >= 0
+        return d.total is number && d.total >= 0 && d.total < 1000000000
+          && d.get('pago', 0) is number && d.get('pago', 0) >= 0 && d.get('pago', 0) < 1000000000
+          && d.get('cambio', 0) is number && d.get('cambio', 0) >= 0 && d.get('cambio', 0) < 1000000000
+          && d.get('metodoPago', 'efectivo') in ['efectivo', 'tarjeta', 'fiado']
+          && d.get('items', []) is list && d.get('items', []).size() > 0 && d.get('items', []).size() <= 1000
+          && updatedAtServidor()
           && (d.get('metodoPago', '') == 'efectivo'
                 ? d.get('cambio', 0) <= d.get('pago', 0) - d.total + 0.01
                 : d.get('cambio', 0) == 0);
@@ -107,9 +139,11 @@ service cloud.firestore {
         let control  = /databases/$(database)/documents/users/$(uid)/devolucionesVenta/$(d.ventaOriginalId);
         let antes = exists(control) ? get(control).data.get('totalDevuelto', 0) : 0;
         return d.ventaOriginalId is string
-          && d.total is number && d.total < 0
+          && d.total is number && d.total < 0 && d.total > -1000000000
           && exists(original)
           && get(original).data.get('tipo', 'venta') != 'devolucion'
+          // V-03: la devolución usa el mismo método de pago que la venta original
+          && d.get('metodoPago', '') == get(original).data.get('metodoPago', '')
           && existsAfter(control)
           && getAfter(control).data.totalDevuelto is number
           && getAfter(control).data.totalDevuelto <= get(original).data.total + 0.01
@@ -139,18 +173,30 @@ service cloud.firestore {
 
       // ── Contadores (A-04): ticket consecutivo y series de códigos internos ──
       // Solo avanzan. Regresarlos repetiría números de ticket o códigos.
+      // V-06: el contador debe ser numérico (un texto bloqueaba la caja) y solo
+      // puede subir, y de forma acotada (no saltar a un número gigantesco que ya
+      // no se puede bajar y que repite folios).
       match /contadores/{id} {
-        allow read, create: if esDueno();
+        allow read: if esDueno();
+        allow create: if esDueno()
+          && request.resource.data.get('ultimoTicket', 0) is number
+          && request.resource.data.get('ultimoTicket', 0) >= 0
+          && request.resource.data.get('siguiente', 0) is number
+          && request.resource.data.get('siguiente', 0) >= 0;
         allow update: if esDueno()
+          && request.resource.data.get('ultimoTicket', 0) is number
           && request.resource.data.get('ultimoTicket', 0) >= resource.data.get('ultimoTicket', 0)
-          && request.resource.data.get('siguiente', 0) >= resource.data.get('siguiente', 0);
+          && request.resource.data.get('ultimoTicket', 0) <= resource.data.get('ultimoTicket', 0) + 100000
+          && request.resource.data.get('siguiente', 0) is number
+          && request.resource.data.get('siguiente', 0) >= resource.data.get('siguiente', 0)
+          && request.resource.data.get('siguiente', 0) <= resource.data.get('siguiente', 0) + 100000;
         allow delete: if false;
       }
 
       // ── Clientes (A-06): eliminar pide el mismo permiso que anular un abono ──
       match /clientes/{id} {
         allow read: if esDueno();
-        allow create, update: if esDueno() && textoCorto('nombre', 120) && textoCorto('telefono', 40);
+        allow create, update: if esDueno() && textoCorto('nombre', 120) && textoCorto('telefono', 40) && updatedAtServidor();
         allow delete: if perfilPuede('pEliminar');
       }
       match /auditoria/{id} {
@@ -199,10 +245,15 @@ service cloud.firestore {
       // Resumen de cada día de ventas ya antiguo, para reportes de meses y años
       // pasados sin descargar todos los tickets. Lo crea la app una sola vez por
       // día (cualquier perfil); corregirlo después es cosa del administrador.
+      // V-04: el id/día no puede ser futuro. Antes, crear totalesDiarios/2099-01-01
+      // hacía creer a la compactación que ya había llegado hasta ahí y los
+      // reportes de meses pasados dejaban de actualizarse.
       match /totalesDiarios/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && request.resource.data.dia == id;
-        allow update: if perfilAdmin() && request.resource.data.dia == id;
+        allow create: if esDueno() && request.resource.data.dia == id
+          && id is string && id <= hoyISO();
+        allow update: if perfilAdmin() && request.resource.data.dia == id
+          && id is string && id <= hoyISO();
       }
 
       // ── Gastos, abonos de clientes y retiros de caja ──
@@ -210,7 +261,11 @@ service cloud.firestore {
       // el único cambio permitido son los campos de anulación, y exige el
       // permiso sensible de eliminar (claim pEliminar, emitido tras el NIP).
       match /{coleccion}/{id} {
-        allow read, create: if esDueno() && coleccion in ['gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario'];
+        allow read: if esDueno() && coleccion in ['gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario'];
+        // V-01: el importe (o la cantidad) no puede ser negativo, enorme ni texto.
+        allow create: if esDueno()
+          && coleccion in ['gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario']
+          && (coleccion == 'bajasInventario' ? montoSano('cantidad') : montoSano('monto'));
         allow update: if esDueno()
           && coleccion in ['gastos', 'abonosCliente', 'retirosCaja']
           && perfilPuede('pEliminar')
@@ -223,8 +278,9 @@ service cloud.firestore {
       // ── Pedidos: uno recibido ya es historial de compras ──
       match /pedidos/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && planPro();
-        allow update, delete: if esDueno() && resource.data.get('completado', false) != true;
+        allow create: if esDueno() && planPro() && updatedAtServidor();
+        allow update: if esDueno() && resource.data.get('completado', false) != true && updatedAtServidor();
+        allow delete: if esDueno() && resource.data.get('completado', false) != true;
       }
 
       // ── Productos ──
@@ -232,8 +288,12 @@ service cloud.firestore {
       // precios y borrar exigen que el perfil verificado tenga ese permiso.
       match /productos/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && textoCorto('nombre', 120);
-        allow update: if esDueno() && textoCorto('nombre', 120) && (
+        allow create: if esDueno() && textoCorto('nombre', 120) && updatedAtServidor();
+        // V-01: cambiar un PRECIO exige el permiso de editar del perfil verificado.
+        // El stock se deja libre a propósito (cada venta lo descuenta sin ese
+        // permiso) y renombrar un producto sigue permitido a cualquier perfil
+        // (A-09). V-05: la marca de tiempo la pone el servidor.
+        allow update: if esDueno() && textoCorto('nombre', 120) && updatedAtServidor() && (
           !request.resource.data.diff(resource.data).affectedKeys()
             .hasAny(['precioCompra', 'precioVenta', 'precioKilo'])
           || perfilPuede('pEditar')
@@ -244,8 +304,8 @@ service cloud.firestore {
       // ── Proveedores: borrar exige el permiso del perfil verificado ──
       match /proveedores/{id} {
         allow read: if esDueno();
-        allow update: if esDueno() && proveedorCorto();
-        allow create: if esDueno() && planPro() && proveedorCorto();
+        allow update: if esDueno() && proveedorCorto() && updatedAtServidor();
+        allow create: if esDueno() && planPro() && proveedorCorto() && updatedAtServidor();
         allow delete: if perfilPuede('pProveedores');
       }
 
