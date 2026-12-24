@@ -370,3 +370,20 @@ Licencia completa (pago único) y usuarios extra
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.6.1 - 24 de Diciembre de 2026
+Página de ventas en /home
+- La página de ventas (landing) vive ahora en el mismo hosting: https://saiteck-pos-db907.web.app/home.
+  El sistema sigue en la raíz y el botón "Ingresar" de la página lleva ahí.
+- Archivos en public/home: index.html, css/estilos.css, js/main.js e img/.
+- /home redirige a /home/ para que carguen estilos, código e imágenes.
+- El service worker no guarda ni reemplaza la página de ventas: siempre se descarga del servidor.
+- Pendiente en la página: WhatsApp y correo de contacto (constante CONTACTO en home/js/main.js) y
+  enlaces al aviso de privacidad y a los términos. Sin contacto, el formulario no envía nada y lo dice.
+- Service worker v19.
+- Despliegue: solo hosting.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<base href="/home/">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SaiTeck — Punto de venta e inventario para tu tienda</title>
+<meta name="description" content="SaiTeck es el punto de venta e inventario para tiendas pequeñas y medianas: cobra rápido, controla tu stock, lleva el fiado y conoce tus ganancias desde el celular, la tableta o la computadora. Planes desde $169 al mes o licencia permanente.">
+<link rel="icon" href="img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+
+<!-- ============================================================
+     NAV
+============================================================ -->
+<header class="navbar">
+    <div class="container nav-inner">
+        <a href="#top" class="nav-brand">
+            <div class="nav-logo-frame">
+                <img src="img/logo.png" alt="Logo SaiTeck" onerror="this.remove()">
+                <span class="nav-logo-fallback">S</span>
+            </div>
+            <div class="nav-brand-text">
+                <strong>SaiTeck</strong>
+                <span>Inventarios &amp; Venta</span>
+            </div>
+        </a>
+
+        <nav class="nav-links">
+            <a href="#beneficios">Beneficios</a>
+            <a href="#modulos">Funciones</a>
+            <a href="#planes">Planes</a>
+            <a href="#paquetes">Paquetes</a>
+            <a href="#preguntas">Preguntas</a>
+            <a href="#contacto">Contacto</a>
+        </nav>
+
+        <div class="nav-actions">
+            <a href="/" class="btn btn-ghost">Ingresar</a>
+            <a href="#contacto" class="btn btn-primary">Quiero SaiTeck</a>
+        </div>
+
+        <button class="nav-toggle" id="navToggle" aria-label="Abrir menú">
+            <span></span><span></span><span></span>
+        </button>
+    </div>
+</header>
+
+<!-- ============================================================
+     HERO
+============================================================ -->
+<section class="hero" id="top">
+    <div class="hero-blob b1"></div>
+    <div class="hero-blob b2"></div>
+    <div class="container hero-grid">
+
+        <div class="hero-copy">
+            <div class="eyebrow">Punto de venta e inventario para tu tienda</div>
+            <h1>Porque tu negocio<br><span class="grad">merece ser fácil</span></h1>
+            <p class="lead">
+                Cobra rápido, sabe qué tienes en el anaquel y entérate de cuánto ganaste hoy, todo desde
+                el celular, la tableta o la computadora que ya tienes. Sin instalaciones, sin cuadernos y
+                sin hojas de cálculo.
+            </p>
+            <div class="hero-cta">
+                <a href="#contacto" class="btn btn-primary">Quiero SaiTeck en mi negocio</a>
+                <a href="#planes" class="btn btn-ghost">Ver planes desde $169 al mes</a>
+            </div>
+            <div class="hero-trust">
+                <div><span class="dot"></span> Tu información respaldada en la nube</div>
+                <div><span class="dot"></span> Funciona en cualquier dispositivo</div>
+                <div><span class="dot"></span> Cada empleado con su propio acceso</div>
+            </div>
+        </div>
+
+        <div class="hero-visual">
+            <div class="mockup-frame hero-main-mock">
+                <img src="img/hero-dispositivos.webp" alt="SaiTeck en computadora, tableta y celular">
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     STRIP de beneficios
+============================================================ -->
+<div class="stack-strip">
+    <div class="container stack-strip-inner">
+        <div class="stack-item">⚡ <b>Cobro ágil</b> con lector o cámara</div>
+        <div class="stack-item">☁️ <b>Tus datos</b> siempre disponibles</div>
+        <div class="stack-item">📱 <b>Celular, tableta</b> o computadora</div>
+        <div class="stack-item">🔐 <b>NIP personal</b> para cada empleado</div>
+        <div class="stack-item">💳 <b>Cobro con tarjeta</b> con Mercado Pago Point</div>
+    </div>
+</div>
+
+<!-- ============================================================
+     DOLORES -> SOLUCIONES
+============================================================ -->
+<section class="section" id="beneficios">
+    <div class="container">
+        <div class="section-head reveal">
+            <div class="eyebrow">¿Te suena familiar?</div>
+            <h2>Lo que hoy te quita tiempo, SaiTeck lo resuelve</h2>
+            <p>Hicimos SaiTeck pensando en la tienda de la esquina, la papelería, la ferretería o la
+               recaudería: negocios donde el dueño atiende, cobra, surte y lleva las cuentas al mismo tiempo.</p>
+        </div>
+        <div class="pain-grid">
+            <div class="pain-card reveal">
+                <div class="pain-q">"Al final del día no sé cuánto gané de verdad."</div>
+                <div class="pain-a">SaiTeck registra cada venta con su costo y te muestra la ganancia del día, la semana o el mes, aunque vendas por kilo.</div>
+            </div>
+            <div class="pain-card reveal">
+                <div class="pain-q">"Me doy cuenta de que se acabó un producto cuando el cliente lo pide."</div>
+                <div class="pain-a">El inventario se descuenta solo con cada venta y te avisa cuando algo está por agotarse.</div>
+            </div>
+            <div class="pain-card reveal">
+                <div class="pain-q">"El fiado lo llevo en una libreta y siempre hay diferencias."</div>
+                <div class="pain-a">Cada cliente tiene su cuenta: lo que se llevó, lo que abonó y lo que debe, sin discusiones.</div>
+            </div>
+            <div class="pain-card reveal">
+                <div class="pain-q">"Cuando no estoy, no sé qué pasa en la caja."</div>
+                <div class="pain-a">Cada empleado entra con su propio NIP y cada venta queda a su nombre. Consulta todo desde tu celular, estés donde estés.</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     FUNCIONES
+============================================================ -->
+<section class="section" id="producto" style="padding-top:20px;">
+    <div class="container">
+        <div class="section-head reveal">
+            <div class="eyebrow">Funciones</div>
+            <h2 id="modulos">Todo lo que tu mostrador necesita, en un solo lugar</h2>
+            <p>Desde el primer cobro de la mañana hasta el corte de caja de la noche.</p>
+        </div>
+
+        <div class="modules-grid">
+            <div class="module-card reveal">
+                <div class="micon">💰</div>
+                <h4>Ventas y caja</h4>
+                <p>Cobra con lector de código de barras o con la cámara, calcula el cambio al instante,
+                   imprime o comparte el ticket y haz tu corte de caja con gastos incluidos.</p>
+            </div>
+            <div class="module-card reveal">
+                <div class="micon">📦</div>
+                <h4>Inventario</h4>
+                <p>Da de alta tus productos con su precio de compra y de venta. Vende por pieza o a granel
+                   por kilo, y el stock se actualiza solo.</p>
+            </div>
+            <div class="module-card reveal">
+                <div class="micon">🤝</div>
+                <h4>Clientes y fiado</h4>
+                <p>Lleva la cuenta de cada cliente que compra a crédito: cargos, abonos y saldo pendiente,
+                   siempre claros.</p>
+            </div>
+            <div class="module-card reveal">
+                <div class="micon">📊</div>
+                <h4>Tablero del día</h4>
+                <p>Ventas e ingresos de hoy, tu meta diaria con barra de avance y los productos que están
+                   por agotarse, de un vistazo.</p>
+            </div>
+            <div class="module-card reveal">
+                <div class="micon">📈</div>
+                <h4>Reportes</h4>
+                <p>Consulta tus ventas por día, semana, mes o el periodo que elijas, y descubre cuáles son
+                   tus productos estrella.</p>
+            </div>
+            <div class="module-card reveal">
+                <div class="micon">🚚</div>
+                <h4>Proveedores y pedidos</h4>
+                <p>Agenda de visitas de tus proveedores, pedidos desde tu lista de siempre y un recordatorio
+                   de qué te toca surtir.</p>
+            </div>
+            <div class="module-card reveal">
+                <div class="micon">🛡️</div>
+                <h4>Tu equipo, con control</h4>
+                <p>Cambio de usuario con un NIP de 4 dígitos. Tú decides qué puede ver, crear o borrar cada
+                   empleado.</p>
+            </div>
+            <div class="module-card reveal">
+                <div class="micon">🎨</div>
+                <h4>Con los colores de tu negocio</h4>
+                <p>Personaliza los colores del sistema y se verán igual en todos los dispositivos de tu tienda.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     DEEP DIVE — PUNTO DE VENTA
+============================================================ -->
+<div class="divider-section">
+<section class="section">
+    <div class="container">
+        <div class="deepdive reveal">
+            <div class="deepdive-media">
+                <div class="mockup-frame">
+                    <img src="img/ventas-tableta.webp" alt="Pantalla de ventas de SaiTeck en una tableta">
+                </div>
+            </div>
+            <div class="deepdive-copy">
+                <span class="badge-tag">💰 Ventas</span>
+                <h3>Pensado para la fila del mostrador</h3>
+                <p>La pantalla de cobro está lista para recibir el producto en cuanto lo escaneas. Menos
+                   clics, menos errores y clientes que se van contentos.</p>
+                <ul class="deepdive-list">
+                    <li><span class="check">✓</span> Venta a granel: escribe los gramos o el importe y SaiTeck calcula el resto con el precio por kilo.</li>
+                    <li><span class="check">✓</span> Nunca vendes lo que no tienes: el carrito revisa tu existencia en tiempo real.</li>
+                    <li><span class="check">✓</span> Pago en efectivo con cambio automático o botón de "Pago exacto".</li>
+                    <li><span class="check">✓</span> Cobro con tarjeta en terminales Mercado Pago Point, viendo el estado del pago en pantalla (incluido en Pro, complemento en Básico).</li>
+                    <li><span class="check">✓</span> Devoluciones en pocos pasos, con el inventario ajustado automáticamente.</li>
+                    <li><span class="check">✓</span> Si se recarga la página o se cierra el navegador, la venta en curso no se pierde.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+</div>
+
+<!-- ============================================================
+     DEEP DIVE — EQUIPO Y SEGURIDAD
+============================================================ -->
+<section class="section" id="seguridad">
+    <div class="container">
+        <div class="deepdive reveal">
+            <div class="deepdive-media">
+                <div class="mockup-frame">
+                    <img src="img/equipo-tienda.webp" alt="Dueña de una tienda de abarrotes usando SaiTeck en su tableta">
+                </div>
+            </div>
+            <div class="deepdive-copy">
+                <span class="badge-tag">🛡️ Tu equipo</span>
+                <h3>Cada empleado, con el acceso que realmente necesita</h3>
+                <p>Tu negocio entra con su correo y contraseña. Después, cada persona elige su perfil y
+                   confirma con su NIP de 4 dígitos. Cambiar de turno toma segundos.</p>
+                <ul class="deepdive-list">
+                    <li><span class="check">✓</span> Dos roles: Administrador, con acceso completo, y Empleado, con los permisos que tú le asignes.</li>
+                    <li><span class="check">✓</span> Decide si un empleado puede crear, editar o borrar productos, proveedores o reportes.</li>
+                    <li><span class="check">✓</span> Cada venta y cada movimiento queda registrado con el nombre de quien lo hizo.</li>
+                    <li><span class="check">✓</span> El plan Básico incluye 1 usuario adicional y el Pro incluye 3. ¿Necesitas más? Agrégalos por $49 al mes cada uno.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     DEEP DIVE — REPORTES
+============================================================ -->
+<div class="divider-section">
+<section class="section">
+    <div class="container">
+        <div class="deepdive reveal">
+            <div class="deepdive-media">
+                <div class="mockup-frame">
+                    <img src="img/reportes-computadora.webp" alt="Panel de control de SaiTeck en una computadora portátil">
+                </div>
+            </div>
+            <div class="deepdive-copy">
+                <span class="badge-tag">📈 Reportes</span>
+                <h3>Decide con números, no con corazonadas</h3>
+                <p>SaiTeck compara lo que vendiste contra lo que te costó, para que sepas cuánto ganas
+                   en realidad, aunque vendas por pieza o por gramo.</p>
+                <ul class="deepdive-list">
+                    <li><span class="check">✓</span> Ventas del día, la semana, el mes, el año o el rango de fechas que quieras.</li>
+                    <li><span class="check">✓</span> Gráficas sencillas de ingresos, costos y ganancia.</li>
+                    <li><span class="check">✓</span> Ranking de tus productos más vendidos.</li>
+                    <li><span class="check">✓</span> Historial de tickets con el empleado que atendió cada venta.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+</div>
+
+<!-- ============================================================
+     CÓMO EMPEZAR
+============================================================ -->
+<section class="section" style="background: linear-gradient(180deg, var(--bg-alt) 0%, var(--bg) 100%);">
+    <div class="container">
+        <div class="section-head reveal">
+            <div class="eyebrow">Cómo empezar</div>
+            <h2>Empieza a vender con SaiTeck en tres pasos</h2>
+            <p>No necesitas comprar computadoras nuevas ni saber de sistemas.</p>
+        </div>
+        <div class="flow">
+            <div class="flow-step reveal">
+                <div class="fnum">01</div>
+                <h4>Escríbenos</h4>
+                <p>Cuéntanos de tu negocio en el formulario de contacto y te ayudamos a elegir el plan que
+                   más te conviene.</p>
+            </div>
+            <div class="flow-step reveal">
+                <div class="fnum">02</div>
+                <h4>Activamos tu cuenta</h4>
+                <p>Te damos acceso y registras tus productos, escaneándolos con un lector o con la cámara
+                   de tu celular.</p>
+            </div>
+            <div class="flow-step reveal">
+                <div class="fnum">03</div>
+                <h4>Vende y crece</h4>
+                <p>Cobra desde el primer día y consulta tus ventas, tu inventario y tus ganancias cuando
+                   quieras.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     PLANES
+============================================================ -->
+<section class="section plans-section" id="planes">
+    <div class="container">
+        <div class="section-head reveal">
+            <div class="eyebrow">Planes</div>
+            <h2>Precios claros, pensados para tiendas como la tuya</h2>
+            <p>Paga cada mes y cámbiate de plan cuando lo necesites, o compra tu licencia una sola vez y olvídate de la mensualidad.</p>
+        </div>
+        <div class="plans-grid">
+            <div class="plan-card reveal">
+                <div class="plan-img"><img src="img/plan-basico.webp" alt="Estuche del plan Básico de SaiTeck" loading="lazy"></div>
+                <span class="ptag">Plan Básico</span>
+                <h3>Lo esencial del mostrador</h3>
+                <div class="plan-price"><span class="amount">$169</span><span class="per">MXN / mes</span></div>
+                <p>Para negocios que quieren controlar ventas, caja e inventario día a día.</p>
+                <ul class="plan-list">
+                    <li><span class="yes">✓</span> Ventas, caja y devoluciones</li>
+                    <li><span class="yes">✓</span> Inventario con venta por pieza y a granel</li>
+                    <li><span class="yes">✓</span> Clientes y control de fiado</li>
+                    <li><span class="yes">✓</span> Tablero del día y reporte de ventas y tickets</li>
+                    <li><span class="yes">✓</span> Administrador + 1 usuario adicional</li>
+                    <li><span class="yes">＋</span> Cobro con tarjeta Mercado Pago Point por $89/mes adicionales</li>
+                </ul>
+                <a href="#contacto" class="btn btn-light" data-plan="Básico">Quiero el plan Básico</a>
+            </div>
+            <div class="plan-card pro reveal">
+                <span class="plan-badge">Más popular</span>
+                <div class="plan-img"><img src="img/plan-pro.webp" alt="Caja del plan Pro de SaiTeck" loading="lazy"></div>
+                <span class="ptag">Plan Pro</span>
+                <h3>Tu negocio, completo</h3>
+                <div class="plan-price"><span class="amount">$379</span><span class="per">MXN / mes</span></div>
+                <p>Todo lo del Básico, más cobro con tarjeta, proveedores, pedidos y reportes avanzados.</p>
+                <ul class="plan-list">
+                    <li><span class="yes">✓</span> Todo lo incluido en el plan Básico</li>
+                    <li><span class="yes">✓</span> Cobro con tarjeta Mercado Pago Point incluido</li>
+                    <li><span class="yes">✓</span> Proveedores, agenda de visitas y pedidos</li>
+                    <li><span class="yes">✓</span> Reportes avanzados de ganancias, compras y flujo de dinero</li>
+                    <li><span class="yes">✓</span> Administrador + 3 usuarios adicionales</li>
+                </ul>
+                <a href="#contacto" class="btn btn-primary" data-plan="Pro">Quiero el plan Pro</a>
+            </div>
+            <div class="plan-card licencia reveal">
+                <span class="plan-badge gold">Pago único</span>
+                <div class="plan-img"><img src="img/licencia-permanente.webp" alt="Edición de licencia permanente de SaiTeck" loading="lazy"></div>
+                <span class="ptag">Licencia permanente</span>
+                <h3>Págalo una vez, úsalo siempre</h3>
+                <div class="plan-price"><span class="amount">$6,990</span><span class="per">MXN, una sola vez</span></div>
+                <p>Todo el sistema para tu negocio, sin mensualidades. IVA incluido.</p>
+                <ul class="plan-list">
+                    <li><span class="yes">✓</span> Todo lo del plan Pro, con Mercado Pago incluido</li>
+                    <li><span class="yes">✓</span> Administrador + 5 usuarios adicionales: los 3 del Pro y 2 de regalo</li>
+                    <li><span class="yes">✓</span> Soporte y versiones nuevas durante el primer año</li>
+                    <li><span class="yes">✓</span> Después, renovación opcional de $1,300 al año. Sin ella, sigues usando tu sistema</li>
+                    <li><span class="yes">✓</span> Paquete de productos Completo incluido: 500 productos listos para cargar</li>
+                    <li><span class="yes">✓</span> Usuario extra por $490 en un solo pago</li>
+                </ul>
+                <a href="#contacto" class="btn btn-light" data-plan="Licencia permanente">Quiero la licencia</a>
+            </div>
+        </div>
+
+        <div class="addons reveal">
+            <div class="addon">
+                <img src="img/addon-usuario.webp" alt="Memoria de usuario adicional de SaiTeck" loading="lazy">
+                <div class="addon-copy">
+                    <strong>Usuario adicional</strong>
+                    <p>¿Tu equipo es más grande? Agrega usuarios a cualquier plan, cada uno con su propio NIP y permisos.</p>
+                </div>
+                <div class="amount">+$49 <small>MXN / mes</small></div>
+            </div>
+            <div class="addon">
+                <img src="img/addon-mercado-pago.webp" alt="Complemento de cobro con Mercado Pago de SaiTeck" loading="lazy">
+                <div class="addon-copy">
+                    <strong>Cobro con tarjeta para Básico</strong>
+                    <p>Cobra con terminal Mercado Pago Point desde tu plan Básico. En Pro y en la licencia ya viene incluido.</p>
+                </div>
+                <div class="amount">+$89 <small>MXN / mes</small></div>
+            </div>
+        </div>
+
+        <!-- COMPARATIVA -->
+        <div class="compare-wrap reveal">
+            <h3>Compara los planes</h3>
+            <p>Lo que incluye cada opción, función por función.</p>
+            <table class="compare">
+                <thead>
+                    <tr><th>Función</th><th>Básico</th><th>Pro</th><th>Licencia</th></tr>
+                </thead>
+                <tbody>
+                    <tr class="group"><td colspan="4">Ventas y caja</td></tr>
+                    <tr><td>Cobro con lector de código de barras o cámara</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Venta por pieza y a granel (por kilo)</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Apertura, corte de caja y registro de gastos</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Devoluciones</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Cobro con tarjeta (Mercado Pago Point)</td><td class="txt">+$89/mes</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Clientes y control de fiado</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr class="group"><td colspan="4">Inventario</td></tr>
+                    <tr><td>Alta, edición y baja de productos</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Alertas de productos por agotarse</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr class="group"><td colspan="4">Proveedores</td></tr>
+                    <tr><td>Catálogo de proveedores y agenda de visitas</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Pedidos a proveedores y lista frecuente</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr class="group"><td colspan="4">Reportes</td></tr>
+                    <tr><td>Tablero del día con meta de ventas</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Reporte de ventas e historial de tickets</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Reportes de ganancias, compras y flujo de dinero</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr class="group"><td colspan="4">Equipo y personalización</td></tr>
+                    <tr><td>Usuarios adicionales incluidos</td><td class="txt">1</td><td class="txt">3</td><td class="txt">5</td></tr>
+                    <tr><td>Usuario extra</td><td class="txt">$49/mes</td><td class="txt">$49/mes</td><td class="txt">$490 único</td></tr>
+                    <tr><td>Permisos por empleado y acceso con NIP</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr><td>Colores de tu negocio</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+                    <tr class="group"><td colspan="4">Extras</td></tr>
+                    <tr><td>Paquete de productos Completo (500 productos)</td><td class="txt">$499</td><td class="txt">$499</td><td class="y">✓ Incluido</td></tr>
+                    <tr><td>Soporte y versiones nuevas</td><td class="txt">Siempre</td><td class="txt">Siempre</td><td class="txt">1er año</td></tr>
+                </tbody>
+                <tfoot>
+                    <tr><td>Precio</td><td>$169<small>/mes</small></td><td>$379<small>/mes</small></td><td>$6,990<small> único</small></td></tr>
+                </tfoot>
+            </table>
+        </div>
+        <!-- PENDIENTE: confirmar si los precios mensuales incluyen IVA y ajustar esta nota. -->
+        <p class="price-note">Precios en pesos mexicanos. La licencia permanente incluye IVA y es para un solo negocio. La terminal Mercado Pago Point se adquiere por separado con Mercado Pago y sus comisiones las cobra Mercado Pago.</p>
+    </div>
+</section>
+
+<!-- ============================================================
+     PAQUETES DE PRODUCTOS
+============================================================ -->
+<section class="section" id="paquetes" style="background: linear-gradient(180deg, var(--bg-alt) 0%, var(--bg) 100%);">
+    <div class="container">
+        <div class="section-head reveal">
+            <div class="eyebrow">Paquetes de productos SaiTeck</div>
+            <h2>Empieza a vender hoy, sin capturar producto por producto</h2>
+            <p>Dar de alta tu inventario es lo que más tiempo lleva al empezar. Con un paquete recibes una
+               clave que carga cientos de productos comunes directo en tu SaiTeck, con su código de barras
+               y precio sugerido. Revísalos y ajústalos a tu tienda antes de cargarlos.</p>
+        </div>
+        <div class="pack-grid">
+            <div class="pack-card reveal">
+                <div class="pack-img"><img src="img/paquete-arranque.webp" alt="Tarjeta del paquete Arranque de productos SaiTeck" loading="lazy"></div>
+                <span class="pack-name">Arranque</span>
+                <div class="pack-count">100 <small>productos</small></div>
+                <div class="pack-price">$199 <small>pago único</small></div>
+                <ul class="pack-list">
+                    <li><span class="check">✓</span> Los productos básicos de cualquier tienda</li>
+                    <li><span class="check">✓</span> Código de barras y precio de venta sugerido</li>
+                    <li><span class="check">✓</span> Edítalos antes de cargarlos</li>
+                </ul>
+                <a href="#contacto" class="btn btn-ghost" data-paquete="Arranque">Quiero el Arranque</a>
+            </div>
+            <div class="pack-card reveal">
+                <div class="pack-img"><img src="img/paquete-tienda.webp" alt="Tarjeta del paquete Tienda de productos SaiTeck" loading="lazy"></div>
+                <span class="pack-name">Tienda</span>
+                <div class="pack-count">250 <small>productos</small></div>
+                <div class="pack-price">$349 <small>pago único</small></div>
+                <ul class="pack-list">
+                    <li><span class="check">✓</span> Un surtido amplio para tiendas de barrio</li>
+                    <li><span class="check">✓</span> Código de barras y precio de venta sugerido</li>
+                    <li><span class="check">✓</span> Edítalos antes de cargarlos</li>
+                </ul>
+                <a href="#contacto" class="btn btn-ghost" data-paquete="Tienda">Quiero el Tienda</a>
+            </div>
+            <div class="pack-card featured reveal">
+                <span class="pack-badge">Recomendado</span>
+                <div class="pack-img"><img src="img/paquete-completo.webp" alt="Tarjeta del paquete Completo de productos SaiTeck" loading="lazy"></div>
+                <span class="pack-name">Completo</span>
+                <div class="pack-count">500 <small>productos</small></div>
+                <div class="pack-price">$499 <small>pago único</small></div>
+                <ul class="pack-list">
+                    <li><span class="check">✓</span> El catálogo más completo para tu negocio</li>
+                    <li><span class="check">✓</span> Código de barras y precio de venta sugerido</li>
+                    <li><span class="check">✓</span> Te ayudamos con la configuración inicial de tu cuenta</li>
+                </ul>
+                <div class="pack-gift">🎁 Gratis al contratar el plan anual o la licencia permanente</div>
+                <a href="#contacto" class="btn btn-primary" data-paquete="Completo">Quiero el Completo</a>
+            </div>
+        </div>
+        <div class="pack-how reveal">
+            <div><b>1.</b> Compras tu paquete</div>
+            <div><b>2.</b> Recibes una clave de un solo uso</div>
+            <div><b>3.</b> La escribes en SaiTeck, revisas la lista y la cargas</div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     CONFIANZA
+============================================================ -->
+<section class="section">
+    <div class="container">
+        <div class="section-head reveal">
+            <div class="eyebrow">Por qué SaiTeck</div>
+            <h2>Tranquilidad para ti y para tu negocio</h2>
+            <p>Sabemos que confiarle tus ventas a un sistema es una decisión importante. Esto es lo que te ofrecemos.</p>
+        </div>
+        <div class="trust-grid">
+            <div class="trust-card reveal">
+                <div class="ticon">☁️</div>
+                <h4>Tu información, respaldada</h4>
+                <p>Tus ventas y tu inventario se guardan en la nube. Si se descompone tu equipo, entras desde otro y todo sigue ahí.</p>
+            </div>
+            <div class="trust-card reveal">
+                <div class="ticon">📱</div>
+                <h4>Usa lo que ya tienes</h4>
+                <p>Funciona en el navegador de tu celular, tableta o computadora, y puedes instalarlo como app. Nada que descargar ni configurar.</p>
+            </div>
+            <div class="trust-card reveal">
+                <div class="ticon">🔄</div>
+                <h4>Todo al día, en todos lados</h4>
+                <p>Lo que se vende en el mostrador aparece al instante en tu celular. Varios dispositivos, una sola tienda.</p>
+            </div>
+            <div class="trust-card reveal">
+                <div class="ticon">🧾</div>
+                <h4>Cuentas claras</h4>
+                <p>Cada venta, devolución y movimiento de caja queda registrado con fecha, hora y empleado.</p>
+            </div>
+            <div class="trust-card reveal">
+                <div class="ticon">💳</div>
+                <h4>Cobros con tarjeta confiables</h4>
+                <p>Conecta tu propia cuenta de Mercado Pago: el dinero de tus ventas con tarjeta llega directo a ti.</p>
+            </div>
+            <div class="trust-card reveal">
+                <div class="ticon">💬</div>
+                <h4>Trato directo</h4>
+                <p>Hablas con el equipo que desarrolla SaiTeck. Tus comentarios se convierten en mejoras del sistema.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     PREGUNTAS FRECUENTES
+============================================================ -->
+<section class="section" id="preguntas" style="background: linear-gradient(180deg, var(--bg) 0%, var(--bg-alt) 100%);">
+    <div class="container">
+        <div class="section-head reveal">
+            <div class="eyebrow">Preguntas frecuentes</div>
+            <h2>Resolvemos tus dudas</h2>
+        </div>
+        <div class="faq reveal">
+            <details>
+                <summary>¿Necesito instalar algo o comprar equipo especial?</summary>
+                <p>No. SaiTeck se abre desde el navegador de tu celular, tableta o computadora. Si quieres, puedes instalarlo como app en la pantalla de inicio. Un lector de código de barras es opcional: también puedes escanear con la cámara.</p>
+            </details>
+            <details>
+                <summary>¿Funciona con mi lector de código de barras?</summary>
+                <p>Sí. La pantalla de ventas está lista para recibir el código en cuanto lo escaneas con un lector físico. Si no tienes uno, la cámara de tu dispositivo hace el trabajo.</p>
+            </details>
+            <details>
+                <summary>¿Puedo cobrar con tarjeta?</summary>
+                <p>Sí. En el plan Pro viene incluido y en el Básico lo agregas por $89 al mes. Funciona con una terminal Mercado Pago Point vinculada a tu propia cuenta de Mercado Pago. El cobro se envía a la terminal desde SaiTeck y ves en pantalla cuando se aprueba.</p>
+            </details>
+            <details>
+                <summary>¿Puedo vender productos por kilo?</summary>
+                <p>Sí. Escribe el peso o el importe que pide el cliente y SaiTeck calcula el otro valor con el precio por kilo, descontando lo correcto de tu inventario.</p>
+            </details>
+            <details>
+                <summary>¿Tengo que capturar todos mis productos a mano?</summary>
+                <p>No necesariamente. Con un paquete de productos SaiTeck recibes una clave que carga cientos de productos comunes directo en tu sistema, con su código de barras y precio sugerido. Antes de cargarlos puedes revisarlos y ajustarlos a tu tienda.</p>
+            </details>
+            <details>
+                <summary>¿Qué incluye la licencia permanente?</summary>
+                <p>Pagas $6,990 una sola vez, con IVA incluido, y tienes todo el sistema para tu negocio, con cobro con tarjeta, 5 usuarios además del administrador y el paquete de productos Completo de 500 productos. El primer año incluye soporte y versiones nuevas. Después puedes renovarlos por $1,300 al año, o no renovar y seguir usando tu sistema.</p>
+            </details>
+            <details>
+                <summary>¿Puedo cambiar de plan después?</summary>
+                <p>Sí. Puedes subir al plan Pro cuando lo necesites. Si regresas al Básico, tu información se conserva y los usuarios que excedan el plan solo quedan en pausa, no se borran.</p>
+            </details>
+            <details>
+                <summary>¿Qué pasa si se recarga la página a mitad de una venta?</summary>
+                <p>La venta que estabas capturando se conserva, aunque se recargue la página o se cierre el navegador.</p>
+            </details>
+            <details>
+                <summary>¿Quién puede ver la información de mi negocio?</summary>
+                <p>Solo tú y las personas a las que les des acceso. Cada empleado entra con su propio NIP y solo ve las secciones que tú le permites.</p>
+            </details>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     CONTACTO
+============================================================ -->
+<section class="section" id="contacto">
+    <div class="container">
+        <div class="contact-grid">
+            <div class="contact-info reveal">
+                <div class="eyebrow">Contacto</div>
+                <h2>Hablemos de tu negocio</h2>
+                <p>Déjanos tus datos y te contactamos para resolver tus dudas, mostrarte SaiTeck y ayudarte a elegir el plan ideal.</p>
+                <ul class="contact-points">
+                    <li><span class="check">✓</span> Te mostramos cómo funcionaría SaiTeck con tus propios productos.</li>
+                    <li><span class="check">✓</span> Te ayudamos a dar tus primeros pasos en el sistema.</li>
+                    <li><span class="check">✓</span> Sin compromiso: pregunta lo que quieras.</li>
+                </ul>
+                <div class="contact-channels" id="contactChannels"></div>
+            </div>
+
+            <form class="contact-form reveal" id="contactForm" novalidate>
+                <h3>Solicita información</h3>
+                <p>Te responderemos lo antes posible.</p>
+                <div class="form-row">
+                    <div class="field">
+                        <label for="cNombre">Tu nombre</label>
+                        <input id="cNombre" name="nombre" type="text" autocomplete="name" required>
+                    </div>
+                    <div class="field">
+                        <label for="cNegocio">Nombre de tu negocio</label>
+                        <input id="cNegocio" name="negocio" type="text" autocomplete="organization">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="field">
+                        <label for="cTelefono">Teléfono o WhatsApp</label>
+                        <input id="cTelefono" name="telefono" type="tel" autocomplete="tel" required>
+                    </div>
+                    <div class="field">
+                        <label for="cCorreo">Correo electrónico</label>
+                        <input id="cCorreo" name="correo" type="email" autocomplete="email">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="field">
+                        <label for="cGiro">Giro del negocio</label>
+                        <select id="cGiro" name="giro">
+                            <option value="">Selecciona una opción</option>
+                            <option>Abarrotes / tienda de la esquina</option>
+                            <option>Papelería</option>
+                            <option>Ferretería</option>
+                            <option>Frutas, verduras o carnicería</option>
+                            <option>Farmacia o perfumería</option>
+                            <option>Ropa, regalos o accesorios</option>
+                            <option>Otro</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="cPlan">Plan de interés</label>
+                        <select id="cPlan" name="plan">
+                            <option value="Aún no lo sé">Aún no lo sé</option>
+                            <option value="Básico">Básico ($169/mes)</option>
+                            <option value="Básico + Mercado Pago">Básico + cobro con tarjeta ($258/mes)</option>
+                            <option value="Pro">Pro ($379/mes)</option>
+                            <option value="Licencia permanente">Licencia permanente ($6,990 pago único)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="cPaquete">Paquete de productos (opcional)</label>
+                    <select id="cPaquete" name="paquete">
+                        <option value="">No por ahora</option>
+                        <option value="Arranque">Arranque: 100 productos ($199)</option>
+                        <option value="Tienda">Tienda: 250 productos ($349)</option>
+                        <option value="Completo">Completo: 500 productos ($499)</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="cMensaje">¿En qué te podemos ayudar?</label>
+                    <textarea id="cMensaje" name="mensaje" placeholder="Cuéntanos cuántas personas trabajan contigo, qué vendes o qué dudas tienes."></textarea>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-whatsapp" data-via="whatsapp">Enviar por WhatsApp</button>
+                    <button type="submit" class="btn btn-primary" data-via="correo">Enviar por correo</button>
+                </div>
+                <div class="form-status" id="formStatus" role="status"></div>
+                <p class="form-legal">Usaremos tus datos solo para contactarte sobre SaiTeck. Consulta nuestro <a href="#" style="text-decoration:underline;">Aviso de privacidad</a>.</p>
+            </form>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     CTA FINAL
+============================================================ -->
+<section class="section" style="padding-top:10px;">
+    <div class="container">
+        <div class="cta-final reveal">
+            <div>
+                <h2>Tu tienda en orden, desde hoy.</h2>
+                <p>Ventas, inventario, fiado y ganancias en un solo lugar, desde $169 al mes.</p>
+            </div>
+            <div class="cta-final-actions">
+                <a href="#contacto" class="btn btn-light">Quiero SaiTeck</a>
+                <a href="#planes" class="btn btn-ghost" style="border-color:rgba(255,255,255,.5); color:#fff;">Ver planes</a>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================================
+     FOOTER
+============================================================ -->
+<footer>
+    <div class="container">
+        <div class="footer-grid">
+            <div>
+                <div class="footer-brand">
+                    <div class="nav-logo-frame" style="width:40px;height:40px;border-radius:10px;">
+                        <img src="img/logo.png" alt="Logo SaiTeck" onerror="this.remove()">
+                        <span class="nav-logo-fallback" style="font-size:16px;">S</span>
+                    </div>
+                    <strong>SaiTeck</strong>
+                </div>
+                <p class="footer-desc">Punto de venta e inventario para tiendas pequeñas y medianas: ventas,
+                   caja, fiado, proveedores y reportes en una sola aplicación.</p>
+            </div>
+            <div class="footer-col">
+                <h5>Producto</h5>
+                <ul>
+                    <li><a href="#beneficios">Beneficios</a></li>
+                    <li><a href="#modulos">Funciones</a></li>
+                    <li><a href="#planes">Planes y precios</a></li>
+                    <li><a href="#paquetes">Paquetes de productos</a></li>
+                    <li><a href="#preguntas">Preguntas frecuentes</a></li>
+                </ul>
+            </div>
+            <div class="footer-col">
+                <h5>Legal</h5>
+                <ul>
+                    <!-- PENDIENTE: enlazar a los documentos legales cuando estén publicados. -->
+                    <li><a href="#">Términos y condiciones</a></li>
+                    <li><a href="#">Aviso de privacidad</a></li>
+                </ul>
+            </div>
+            <div class="footer-col">
+                <h5>Contacto</h5>
+                <ul>
+                    <li><a href="#contacto">Solicitar información</a></li>
+                    <li><a href="/">Ingresar al sistema</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <span>© 2026 SaiTeck — Sistema de Administración de Inventarios y Venta.</span>
+            <span class="version-badge">V 1.0</span>
+        </div>
+    </div>
+</footer>
+
+<!-- ============================================================
+     ASISTENTE VIRTUAL (prueba visual)
+============================================================ -->
+<div class="vanessa" id="vanessa">
+    <div class="vanessa-chat" id="vanessaChat" role="dialog" aria-label="Chat con Vanessa">
+        <div class="vanessa-head">
+            <div class="vanessa-head-info">
+                <strong>Vanessa</strong>
+                <span>Asistente digital de SaiTeck</span>
+            </div>
+            <button class="vanessa-close" id="vanessaClose" aria-label="Cerrar chat">✕</button>
+        </div>
+        <div class="vanessa-body">
+            <div class="vanessa-msg">¡Hola! Soy Vanessa, tu asistente digital de SaiTeck. Si quieres conocer los planes o que te contactemos, ve a la sección <a href="#contacto" style="color:var(--c-primario);font-weight:600;">Contacto</a>.</div>
+            <div class="vanessa-time">Vanessa · ahora</div>
+        </div>
+        <div class="vanessa-input">
+            <input type="text" placeholder="Escribe tu mensaje..." disabled>
+            <button type="button" disabled aria-label="Enviar">➤</button>
+        </div>
+    </div>
+    <button class="vanessa-toggle" id="vanessaToggle" aria-label="Abrir asistente virtual" aria-expanded="false">
+        <img src="img/vanesa.jpg" alt="Vanessa, asistente virtual de SaiTeck" onerror="this.remove()">
+        <span class="vanessa-fallback">V</span>
+        <span class="vanessa-status"></span>
+    </button>
+</div>
+
+<script src="js/main.js" defer></script>
+
+</body>
+</html>
