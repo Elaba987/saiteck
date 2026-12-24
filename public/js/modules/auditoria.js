@@ -112,6 +112,8 @@ export const TIPOS_OPERACION = {
     CONFIG_MODO_OSCURO:         { label: 'Cambió el modo oscuro',          icono: '🌙✏️', categoria: 'Configuración' },
     CONFIG_META_VENTAS:         { label: 'Cambió meta de ventas diaria',   icono: '🎯✏️', categoria: 'Configuración' },
     CONFIG_VENTA_SIN_EXISTENCIAS:{ label: 'Cambió la venta sin existencias', icono: '⚖️✏️', categoria: 'Configuración' },
+    CONFIG_FIADO:               { label: 'Cambió la venta a fiado',        icono: '🧾✏️', categoria: 'Configuración' },
+    CONFIG_EXIGIR_CAJA:         { label: 'Cambió exigir caja abierta',     icono: '🔓✏️', categoria: 'Configuración' },
 };
 
 // Lista de categorías únicas (para filtros en la UI)

@@ -345,6 +345,8 @@ Correcciones de la auditoría exhaustiva de V 1.5 (errores C-01..C-23 y vulnerab
   los lectores de pantalla.
 - C-19 (códigos de barras con cero inicial): se difiere; requiere migrar la clave numérica a texto.
   El plan de migración queda documentado en el informe de la auditoría.
+- CFG-001: activar "Fiado a clientes" o "Exigir caja abierta para cobrar" fallaba con el código
+  CFG-001-E porque faltaban sus tipos de acción en el registro de auditoría. Ya se guardan bien.
 - Service worker v17.
 - Despliegue: reglas, functions y hosting juntos. No requiere cambios de IAM.
 
