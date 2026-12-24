@@ -470,7 +470,8 @@ async function evaluarNip(seguridad, perfil, intento, ahora) {
 
 /**
  * ¿El plan de la cuenta deja usar este perfil? Básico: principal + 1 usuario
- * adicional; Pro: principal + 3; Licencia completa: principal + 5. Cuenta los perfiles reales, así que también
+ * adicional; Pro: principal + 3; Licencia completa: principal + 5;
+ * más los usuariosExtra de la cuenta. Cuenta los perfiles reales, así que también
  * frena altas que se salten la pantalla. Lee dentro de la transacción.
  */
 async function perfilFueraDePlan(tx, base, perfilId, perfil) {

@@ -1,11 +1,13 @@
 // planes.js - Planes de SaiTeck: Básico, Pro y Licencia completa
 //
 // Un solo lugar para lo que incluye cada plan. El plan de la cuenta lo marcan
-// dos campos de users/{uid}, que solo se cambian desde la consola de Firebase o
+// tres campos de users/{uid}, que solo se cambian desde la consola de Firebase o
 // con el Admin SDK:
 //   accesoTotal:      false = Básico, true = Pro
 //   licenciaCompleta: true  = Licencia completa (pago único, sin vencimiento).
 //                     Basta por sí sola, sea cual sea accesoTotal.
+//   usuariosExtra:    número de usuarios comprados aparte; se suman a los que
+//                     incluye el plan (cualquiera de los tres).
 //
 // Las mismas listas viven en functions/planes.js (servidor). Una prueba
 // (functions/test/planes.test.js) falla si dejan de coincidir.
@@ -65,10 +67,22 @@ export const PLANES = {
     }
 };
 
-/** Plan de la cuenta a partir de `accesoTotal` y `licenciaCompleta` (users/{uid}) */
-export function planDeCuenta(accesoTotal, licenciaCompleta = false) {
-    if (licenciaCompleta === true) return PLANES.completa;
-    return accesoTotal === true ? PLANES.pro : PLANES.basico;
+/** Tope de usuarios extra por cuenta: frena un error de captura en la consola */
+const USUARIOS_EXTRA_MAXIMO = 50;
+
+/** `usuariosExtra` de la cuenta como entero de 0 a USUARIOS_EXTRA_MAXIMO (acepta "2" como texto) */
+function leerUsuariosExtra(valor) {
+    if (typeof valor !== 'number' && typeof valor !== 'string') return 0;
+    const n = Math.floor(Number(valor));
+    return n > 0 ? Math.min(n, USUARIOS_EXTRA_MAXIMO) : 0;
+}
+
+/** Plan de la cuenta a partir de los campos de users/{uid}, con sus usuarios extra ya sumados */
+export function planDeCuenta(accesoTotal, licenciaCompleta = false, usuariosExtra = 0) {
+    const plan = licenciaCompleta === true ? PLANES.completa
+               : accesoTotal === true ? PLANES.pro : PLANES.basico;
+    const extra = leerUsuariosExtra(usuariosExtra);
+    return extra === 0 ? plan : { ...plan, usuariosExtra: extra, usuariosAdicionales: plan.usuariosAdicionales + extra };
 }
 
 function milisegundos(fecha) {

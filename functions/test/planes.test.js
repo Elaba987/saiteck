@@ -74,6 +74,20 @@ test('Licencia completa: lo mismo que Pro y 5 usuarios adicionales', () => {
     assert.ok(activos.has('u5') && !activos.has('u6'));
 });
 
+test('usuariosExtra se suma al plan y tolera valores mal capturados', () => {
+    const limite = (...a) => planes.planDeCuenta(...a).usuariosAdicionales;
+    assert.equal(limite(false, false, 2), 3);
+    assert.equal(limite(true, false, 2), 5);
+    assert.equal(limite(false, true, 2), 7);
+    assert.equal(limite(true, false, '2'), 5);
+    for (const malo of [undefined, null, 0, -4, 0.9, NaN, 'dos', '', true, {}]) assert.equal(limite(true, false, malo), 3, String(malo));
+    assert.equal(limite(true, false, 9999), 3 + planes.USUARIOS_EXTRA_MAXIMO);
+    // No altera el plan compartido ni sus permisos
+    assert.equal(planes.PLANES.pro.usuariosAdicionales, 3);
+    assert.deepEqual(planes.planDeCuenta(false, false, 2).permisos, planes.PERMISOS_BASICO);
+    assert.equal(planes.planDeDocumento({ exists: true, data: () => ({ accesoTotal: true, usuariosExtra: 1 }) }).usuariosAdicionales, 4);
+});
+
 test('perfilesHabilitados: principal + los primeros por fecha de alta', () => {
     const ts = ms => ({ toMillis: () => ms });
     const perfiles = [

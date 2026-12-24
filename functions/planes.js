@@ -1,8 +1,9 @@
 // planes.js - Planes de suscripción (servidor). Copia de
 // public/js/modules/planes.js: test/planes.test.js falla si dejan de coincidir.
 //
-// El plan de la cuenta lo marcan dos campos de users/{uid}: accesoTotal (false =
-// Básico, true = Pro) y licenciaCompleta (true = Licencia completa, basta por sí sola).
+// El plan de la cuenta lo marcan tres campos de users/{uid}: accesoTotal (false =
+// Básico, true = Pro), licenciaCompleta (true = Licencia completa, basta por sí sola) y
+// usuariosExtra (número de usuarios comprados aparte, se suman a los del plan).
 
 const PERMISOS_BASICO = [
     'dashboard',
@@ -39,15 +40,27 @@ const PLANES = {
     completa: { id: 'completa', nombre: 'Licencia completa', usuariosAdicionales: 5, permisos: PERMISOS_PRO }
 };
 
-function planDeCuenta(accesoTotal, licenciaCompleta = false) {
-    if (licenciaCompleta === true) return PLANES.completa;
-    return accesoTotal === true ? PLANES.pro : PLANES.basico;
+/** Tope de usuarios extra por cuenta: frena un error de captura en la consola */
+const USUARIOS_EXTRA_MAXIMO = 50;
+
+/** `usuariosExtra` de la cuenta como entero de 0 a USUARIOS_EXTRA_MAXIMO (acepta "2" como texto) */
+function leerUsuariosExtra(valor) {
+    if (typeof valor !== 'number' && typeof valor !== 'string') return 0;
+    const n = Math.floor(Number(valor));
+    return n > 0 ? Math.min(n, USUARIOS_EXTRA_MAXIMO) : 0;
+}
+
+function planDeCuenta(accesoTotal, licenciaCompleta = false, usuariosExtra = 0) {
+    const plan = licenciaCompleta === true ? PLANES.completa
+               : accesoTotal === true ? PLANES.pro : PLANES.basico;
+    const extra = leerUsuariosExtra(usuariosExtra);
+    return extra === 0 ? plan : { ...plan, usuariosExtra: extra, usuariosAdicionales: plan.usuariosAdicionales + extra };
 }
 
 /** Plan según el documento users/{uid} (snapshot del Admin SDK; si no existe, Básico) */
 function planDeDocumento(raiz) {
     const datos = raiz.exists ? raiz.data() : {};
-    return planDeCuenta(datos.accesoTotal, datos.licenciaCompleta);
+    return planDeCuenta(datos.accesoTotal, datos.licenciaCompleta, datos.usuariosExtra);
 }
 
 function milisegundos(fecha) {
@@ -70,4 +83,7 @@ function perfilesHabilitados(perfiles, plan) {
     ]);
 }
 
-module.exports = { PERMISOS_BASICO, PERMISOS_PRO, PLANES, planDeCuenta, planDeDocumento, perfilesHabilitados };
+module.exports = {
+    PERMISOS_BASICO, PERMISOS_PRO, PLANES, USUARIOS_EXTRA_MAXIMO,
+    planDeCuenta, planDeDocumento, perfilesHabilitados
+};

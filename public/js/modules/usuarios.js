@@ -142,9 +142,10 @@ export class UsuariosManager {
     // ─────────────────────────────────────────────────────────
     // SUSCRIPCIÓN DE CUENTA
     // Devuelve los permisos máximos que permite el plan contratado.
-    // window.cuentaAccesoTotal y cuentaLicenciaCompleta los carga firebase-config.js
+    // window.cuentaAccesoTotal, cuentaLicenciaCompleta y cuentaUsuariosExtra los carga firebase-config.js
     // al autenticar. TÚ los controlas en Firestore Console, en users/{uid}:
     //   accesoTotal: true/false (Pro/Básico) · licenciaCompleta: true (Licencia completa)
+    //   usuariosExtra: número de usuarios comprados aparte
     // ─────────────────────────────────────────────────────────
     _permisosMaximosCuenta() {
         return this.obtenerPlan().permisos;
@@ -152,7 +153,7 @@ export class UsuariosManager {
 
     /** Plan de la cuenta: PLANES.basico, PLANES.pro o PLANES.completa (ver planes.js) */
     obtenerPlan() {
-        return planDeCuenta(window.cuentaAccesoTotal, window.cuentaLicenciaCompleta);
+        return planDeCuenta(window.cuentaAccesoTotal, window.cuentaLicenciaCompleta, window.cuentaUsuariosExtra);
     }
 
     /** ¿El plan contratado incluye este permiso? (para deshabilitarlo en pantalla) */
@@ -256,7 +257,7 @@ export class UsuariosManager {
         return window.cuentaAccesoTotal === true;
     }
 
-    /** Usuarios adicionales (además del principal) que incluye el plan: Básico 1, Pro 3, Licencia completa 5 */
+    /** Usuarios adicionales (además del principal) que incluye el plan: Básico 1, Pro 3, Licencia completa 5, más los comprados aparte */
     obtenerLimiteUsuarios() {
         return this.obtenerPlan().usuariosAdicionales;
     }

@@ -34,7 +34,8 @@ service cloud.firestore {
       // ── Documento raíz: plan contratado ──
       // accesoTotal: false = Básico, true = Pro (qué incluye cada uno:
       // public/js/modules/planes.js). licenciaCompleta: true = Licencia completa
-      // (pago único), equivale a Pro. La app solo puede crearlo como Básico.
+      // (pago único), equivale a Pro. usuariosExtra: usuarios comprados aparte,
+      // se suman a los del plan. La app solo puede crearlo como Básico.
       // Cambiar el plan se hace desde la consola de Firebase o con el Admin
       // SDK, que no pasan por estas reglas. maxUsuarios ya no se usa (el plan
       // fija los usuarios adicionales: Básico 1, Pro 3, Licencia completa 5; lo

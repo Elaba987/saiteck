@@ -30,9 +30,11 @@ test('la app solo crea la cuenta como Básico y no puede subirse a Pro', async (
     const db = usarCuenta(entorno, uid);
     await assertFails(db.doc(`users/${uid}`).set({ accesoTotal: true }));
     await assertFails(db.doc(`users/${uid}`).set({ accesoTotal: false, licenciaCompleta: true }));
+    await assertFails(db.doc(`users/${uid}`).set({ accesoTotal: false, usuariosExtra: 5 }));
     await assertSucceeds(db.doc(`users/${uid}`).set({ accesoTotal: false, creadoEn: marca() }));
     await assertFails(db.doc(`users/${uid}`).update({ accesoTotal: true }));
     await assertFails(db.doc(`users/${uid}`).update({ licenciaCompleta: true }));
+    await assertFails(db.doc(`users/${uid}`).update({ usuariosExtra: 5 }));
     await assertFails(db.doc(`users/${uid}`).delete());
 });
 

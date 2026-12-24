@@ -4804,17 +4804,18 @@ class TiendaApp {
             const esPlanTotal = this.usuariosManager.cuentaTieneAccesoTotal();
             const plan        = this.usuariosManager.obtenerPlan();
             const limite      = plan.usuariosAdicionales;
+            const textoExtra  = plan.usuariosExtra ? ` (${limite - plan.usuariosExtra} del plan + ${plan.usuariosExtra} extra)` : '';
             if (esPlanTotal) {
                 configPlanBadge.innerHTML = `
                     <span class="acceso-badge total">🟢 ${plan.id === 'completa' ? `${plan.nombre} — Acceso total permanente` : `Plan ${plan.nombre} — Acceso Total`}</span>
                     <p class="plan-note">
-                        Usuarios adicionales incluidos: <strong>${limite}</strong>
+                        Usuarios adicionales incluidos: <strong>${limite}</strong>${textoExtra}
                     </p>`;
             } else {
                 configPlanBadge.innerHTML = `
                     <span class="acceso-badge basico">🔵 Plan ${plan.nombre} — ${plan.resumen}</span>
                     <p class="plan-note">
-                        Usuarios adicionales incluidos: <strong>${limite}</strong>
+                        Usuarios adicionales incluidos: <strong>${limite}</strong>${textoExtra}
                     </p>
                     <a href="https://elaba987.github.io/pagina_inventario/" target="_blank"
                        class="btn btn-primary btn-sm plan-upgrade">
