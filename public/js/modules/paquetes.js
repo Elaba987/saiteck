@@ -31,14 +31,23 @@ export const ACCION = { CREAR: 'crear', ACTUALIZAR: 'actualizar', OMITIR: 'omiti
 /**
  * Renglones editables a partir de la lista del paquete y del inventario actual.
  * Un renglón que ya existe empieza en "omitir": el cliente decide si lo actualiza.
+ * Lo que se cargó de este mismo paquete se reconoce por su renglón (B-04),
+ * aunque después le hayan cambiado el nombre o la clave. Si el paquete ya se
+ * había cargado, lo que no se reconoce empieza sin marcar: pudo cargarse con
+ * una versión anterior (sin renglón) y renombrarse.
  * @param {Array<object>} productosPaquete
  * @param {Array<object>} inventario
+ * @param {{ origen?: string|null, yaCargado?: boolean }} [opciones]
  */
-export function prepararRevision(productosPaquete, inventario) {
+export function prepararRevision(productosPaquete, inventario, { origen = null, yaCargado = false } = {}) {
+    const porRenglon = new Map(inventario
+        .filter(p => origen && p.origen === origen && Number.isInteger(p.origenRenglon))
+        .map(p => [p.origenRenglon, p]));
     const porClave = new Map(inventario.map(p => [Number(p.clave), p]));
     const porNombre = new Map(inventario.map(p => [sinAcentos(p.nombre), p]));
     return productosPaquete.map((p, i) => {
-        const existente = (p.clave !== undefined && p.clave !== null && porClave.get(Number(p.clave)))
+        const existente = porRenglon.get(i)
+            || (p.clave !== undefined && p.clave !== null && porClave.get(Number(p.clave)))
             || porNombre.get(sinAcentos(p.nombre)) || null;
         return {
             idx: i,
@@ -52,7 +61,7 @@ export function prepararRevision(productosPaquete, inventario) {
                 id: existente.id, clave: existente.clave, nombre: existente.nombre,
                 precioCompra: existente.precioCompra, precioVenta: existente.precioVenta, stock: existente.stock
             } : null,
-            accion: existente ? ACCION.OMITIR : ACCION.CREAR
+            accion: existente || yaCargado ? ACCION.OMITIR : ACCION.CREAR
         };
     });
 }
@@ -63,7 +72,7 @@ export function filasParaImportar(renglones) {
         ? { accion: ACCION.ACTUALIZAR, productoId: r.existente.id, nombre: r.nombre,
             precioCompra: r.precioCompra, precioVenta: r.precioVenta }
         : { accion: ACCION.CREAR, clave: r.clave, nombre: r.nombre, precioCompra: r.precioCompra,
-            precioVenta: r.precioVenta, stock: r.stock, esGranel: r.esGranel });
+            precioVenta: r.precioVenta, stock: r.stock, esGranel: r.esGranel, renglon: r.idx });
 }
 
 /** Clave escrita por el cliente con el formato de pantalla: SAI-XXXX-XXXX-XXXX-XXXX */
@@ -73,6 +82,9 @@ export function formatearClaveEscrita(texto) {
     s = s.slice(0, 16);
     return s ? ['SAI', ...s.match(/.{1,4}/g)].join('-') : '';
 }
+
+/** Marca que llevan los productos cargados desde un paquete canjeado */
+const origenDe = canjeId => `paquete:${canjeId.slice(0, 8)}`;
 
 export class PaquetesManager {
     constructor(productosManager, usuariosManager, auditoriaManager = null) {
@@ -137,7 +149,8 @@ export class PaquetesManager {
     }
 
     revisar(canje) {
-        return prepararRevision(canje.productos || [], this.productos.obtenerTodos());
+        return prepararRevision(canje.productos || [], this.productos.obtenerTodos(),
+            { origen: origenDe(canje.id), yaCargado: canje.estado === 'importado' });
     }
 
     /**
@@ -148,7 +161,10 @@ export class PaquetesManager {
         const filas = filasParaImportar(renglones);
         const omitidos = renglones.length - filas.length;
         if (filas.length === 0) return { success: false, message: 'Selecciona al menos un producto para cargar' };
-        const r = await this.productos.importarLote(filas, { origen: `paquete:${canjeId.slice(0, 8)}`, alAvanzar });
+        // Las reglas exigen administrador para marcar el paquete como cargado
+        const auth = await this.usuarios.asegurarAdministrador('cargar un paquete de productos');
+        if (!auth.ok) return { success: false, message: auth.message };
+        const r = await this.productos.importarLote(filas, { origen: origenDe(canjeId), alAvanzar });
         if (r.success) {
             try {
                 await StorageManager.getDocRef(COLECCION_CANJES, canjeId).update({

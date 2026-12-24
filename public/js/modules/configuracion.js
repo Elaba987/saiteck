@@ -2,6 +2,7 @@
 import { COLORES_DEFAULT, aplicarTema, normalizarTema } from './tema.js';
 import { dialogos } from './dialogos.js';
 import { mensajeDeError, codigoCompleto, conCodigo } from './errores.js';
+import { VERSION, FECHA_VERSION } from './version.js';
 
 // Cada color configurable y el id de su selector (el texto hex usa id + "Text")
 const SELECTORES_COLOR = Object.freeze({
@@ -216,7 +217,7 @@ export class ConfiguracionManager {
     async guardarMetaVentasDiaria(meta) {
         if (!window.currentUser) return false;
         const valor = parseFloat(meta) || 0;
-        if (valor < 0) return false;
+        if (valor < 0 || valor > 99999999) return false;
 
         try {
             await window.db
@@ -317,17 +318,27 @@ export class ConfiguracionManager {
         return this.ventaSinExistencias;
     }
 
-    /** Guarda un ajuste de venta (campo del documento) si quien lo pide es administrador */
-    async _guardarAjusteVenta(campo, valor) {
+    /**
+     * Guarda un ajuste de venta y su registro de auditoría en la misma
+     * escritura. firestore.rules exige un administrador con NIP vigente (B-02):
+     * si su sesión caducó, se le pide el NIP.
+     */
+    async _guardarAjusteVenta(campo, valor, tipoAuditoria, accion) {
+        this._motivoUltimoError = null;
         if (!window.currentUser) return false;
         if (!this._esAdministrador()) return false;
+        const auth = await window.appInstance?.usuariosManager?.asegurarAdministrador?.('cambiar los ajustes de venta');
+        if (auth && !auth.ok) { this._motivoUltimoError = auth.message; return false; }
         try {
-            await window.db
+            const lote = window.db.batch();
+            lote.set(window.db
                 .collection('users')
                 .doc(window.currentUser.uid)
                 .collection('configuracion')
-                .doc('ventas')
-                .set({ [campo]: valor, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+                .doc('ventas'),
+            { [campo]: valor, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+            this._auditoria?.registrarEn(lote, tipoAuditoria, { accion });
+            await lote.commit();
             return true;
         } catch (error) {
             this._codigoUltimoError = codigoCompleto('CFG-001', error);
@@ -338,35 +349,29 @@ export class ConfiguracionManager {
 
     async guardarPermitirVentaSinExistencias(permitir) {
         const valor = permitir === true;
-        if (!await this._guardarAjusteVenta('permitirSinExistencias', valor)) return false;
+        if (!await this._guardarAjusteVenta('permitirSinExistencias', valor, 'CONFIG_VENTA_SIN_EXISTENCIAS',
+            valor ? 'Se permite vender sin existencias' : 'Se bloquea vender sin existencias')) return false;
         this.ventaSinExistencias = valor;
         this._guardarAjustesLocal();
-        this._auditoria?.registrar('CONFIG_VENTA_SIN_EXISTENCIAS', {
-            accion: valor ? 'Se permite vender sin existencias' : 'Se bloquea vender sin existencias'
-        });
         return true;
     }
 
     async guardarFiadoActivo(activo) {
         const valor = activo === true;
-        if (!await this._guardarAjusteVenta('fiadoActivo', valor)) return false;
+        if (!await this._guardarAjusteVenta('fiadoActivo', valor, 'CONFIG_FIADO',
+            valor ? 'Se activó la venta a fiado' : 'Se desactivó la venta a fiado')) return false;
         this.fiadoActivo = valor;
         this._guardarAjustesLocal();
-        this._auditoria?.registrar('CONFIG_FIADO', {
-            accion: valor ? 'Se activó la venta a fiado' : 'Se desactivó la venta a fiado'
-        });
         window.appInstance?.alCambiarAjusteFiado?.();
         return true;
     }
 
     async guardarExigirCajaAbierta(exigir) {
         const valor = exigir === true;
-        if (!await this._guardarAjusteVenta('exigirCajaAbierta', valor)) return false;
+        if (!await this._guardarAjusteVenta('exigirCajaAbierta', valor, 'CONFIG_EXIGIR_CAJA',
+            valor ? 'Se exige caja abierta para cobrar' : 'Se permite cobrar sin caja abierta')) return false;
         this.exigirCaja = valor;
         this._guardarAjustesLocal();
-        this._auditoria?.registrar('CONFIG_EXIGIR_CAJA', {
-            accion: valor ? 'Se exige caja abierta para cobrar' : 'Se permite cobrar sin caja abierta'
-        });
         return true;
     }
 
@@ -517,6 +522,7 @@ export class ConfiguracionManager {
                 const ok = await guardar(deseado);
                 if (!ok) {
                     casilla.checked = valorActual();      // se deshace en pantalla
+                    if (this._motivoUltimoError) { dialogos.advertencia(this._motivoUltimoError); return; }
                     const texto = 'No se pudo guardar el ajuste. Solo un administrador con conexión puede cambiarlo.';
                     dialogos.error(this._codigoUltimoError ? conCodigo(texto, this._codigoUltimoError) : texto);
                     return;
@@ -536,6 +542,10 @@ export class ConfiguracionManager {
             v => this.guardarExigirCajaAbierta(v), () => this.exigirCaja,
             'Listo: para cobrar, cada perfil (también los administradores) debe tener su caja abierta.',
             'Ya se puede cobrar sin caja abierta.');
+
+        // Nota de la versión publicada (el nombre del commit)
+        const version = document.getElementById('notaVersion');
+        if (version) version.textContent = `SaiTeck ${VERSION} · ${FECHA_VERSION}`;
 
         // Actualizar email del usuario en configuración
         if (window.currentUser) {

@@ -57,7 +57,8 @@ export class CierreManager {
 
         // Caja: cada turno del día, con su esperado (el cerrado conserva el suyo)
         const turnos = (caja?.turnos || [])
-            .filter(t => mismoDia(t.apertura, fecha))
+            .filter(t => mismoDia(t.apertura, fecha) && !t.duplicadoDe)
+            .filter(t => t.estado !== 'abierto' || caja.turnosAbiertos().some(a => a.id === t.id))   // sin repetidos (A-11)
             .sort((a, b) => new Date(a.apertura) - new Date(b.apertura))
             .map(t => {
                 const cerrado = t.estado === 'cerrado';

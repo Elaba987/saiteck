@@ -30,6 +30,9 @@ const URL_FUNCIONES = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net'
 /** Estados en los que la order ya no puede cobrar */
 export const ESTADOS_FINALES_MP = ['processed', 'canceled', 'expired', 'failed', 'refunded'];
 
+// Una order expira a los 15 min (expiration_time); un poco menos para no repetir una vencida
+const VIGENCIA_ORDER_MS = 14 * 60 * 1000;
+
 // Consulta de respaldo: rápida si el tiempo real falla, lenta si funciona
 const RESPALDO_SIN_TIEMPO_REAL_MS = 4000;
 const RESPALDO_CON_TIEMPO_REAL_MS = 30000;   // el webhook ya avisa; esto es solo respaldo (cada consulta es una invocación de Functions)
@@ -44,6 +47,7 @@ export class MercadoPagoManager {
         this._generacionPolling = 0;  // invalida respuestas de consultas anteriores
         this._onEstadoCambia = null;
         this._detenerEscuchaOrder = null;
+        this._intentoSinRespuesta = null;   // A-13: { huella, clave, externalRef, en }
     }
 
     // ─── CONFIGURACIÓN ────────────────────────────────────────────────────────
@@ -114,14 +118,30 @@ export class MercadoPagoManager {
      * @param {string} terminalId   - ID de la terminal (campo id del listado)
      * @param {number} monto        - Monto en pesos MXN (ej: 150.50)
      * @param {string} descripcion  - Descripción del pago (máx 60 chars)
+     * @param {{referencia?: string|null}} [opciones]  venta que se cobra
+     *   (ventas.referenciaCobro). Si la respuesta de Mercado Pago se pierde,
+     *   reintentar la MISMA venta repite la misma solicitud (misma llave de
+     *   idempotencia): Mercado Pago devuelve el cobro que ya creó en lugar de
+     *   enviar otro a la terminal (auditoría A-13).
      * @returns {Object} { success, orderId, paymentId, estado, mensaje }
      */
-    async crearOrder(terminalId, monto, descripcion = 'Venta') {
+    async crearOrder(terminalId, monto, descripcion = 'Venta', { referencia = null } = {}) {
         if (!terminalId) return { success: false, mensaje: 'Terminal ID requerido' };
         if (!monto || monto <= 0) return { success: false, mensaje: 'Monto inválido' };
 
-        const externalRef = `SAITECK_${Date.now()}`;
-        const montoStr    = monto.toFixed(2);
+        const montoStr = monto.toFixed(2);
+        const huella   = JSON.stringify([referencia, terminalId, montoStr, this._limpiarDescripcion(descripcion)]);
+        const previo   = this._intentoSinRespuesta;
+        // Pasada la vigencia de la order ya no hay nada que recuperar: se crea otra
+        const repetir  = referencia && previo?.huella === huella && Date.now() - previo.en < VIGENCIA_ORDER_MS;
+        const intento  = repetir ? previo : {
+            huella,
+            clave:       `SAITECK_ORD_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+            externalRef: `SAITECK_${Date.now()}`,
+            en:          Date.now()
+        };
+        const { externalRef, clave: idempotencyKey } = intento;
+        this._intentoSinRespuesta = intento;
 
         const body = {
             type:               'point',
@@ -141,10 +161,9 @@ export class MercadoPagoManager {
             description: this._limpiarDescripcion(descripcion)
         };
 
-        const idempotencyKey = `SAITECK_ORD_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-
         try {
             const resp = await this._mp('POST', '/v1/orders', body, idempotencyKey);
+            this._intentoSinRespuesta = null;
 
             if (resp?.id) {
                 const paymentId = resp?.transactions?.payments?.[0]?.id || null;
@@ -172,6 +191,11 @@ export class MercadoPagoManager {
                 this._parsearError(resp) || 'Mercado Pago no confirmó el cobro. Revisa la terminal e intenta de nuevo.', resp) };
 
         } catch (err) {
+            // Un rechazo claro (4xx) significa que no se creó nada. Sin respuesta, con
+            // error del servidor o con la misma solicitud aún en proceso (409) no se
+            // sabe: se conserva el intento para repetirlo igual.
+            const enProceso = err?.status === 409 && this._codigoError(err.data) !== 'already_queued_order_for_terminal';
+            if (err?.status >= 400 && err.status < 500 && !enProceso) this._intentoSinRespuesta = null;
             return { success: false, mensaje: this._mensajeAmigable(err, 'MP-008') };
         }
     }

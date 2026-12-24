@@ -81,6 +81,41 @@ export class ClientesManager {
         return ventas.filter(v => v.metodoPago === 'fiado' && v.cliente?.id === clienteId);
     }
 
+    /**
+     * Saldo de cada persona con movimientos, a partir de las ventas a fiado y
+     * los abonos, NO de la lista de clientes (A-14): un fiado hecho sin conexión
+     * puede llegar después de que otro equipo borró al cliente, y esa deuda
+     * también se cobra.
+     * @returns {Map<string, {saldo: number, nombre: string}>}
+     */
+    _saldos() {
+        const saldos = new Map();
+        const sumar = (id, monto, nombre) => {
+            if (!id) return;
+            const s = saldos.get(id) || { saldo: 0, nombre: '' };
+            s.saldo += Number(monto) || 0;
+            if (nombre) s.nombre = nombre;
+            saldos.set(id, s);
+        };
+        const ventas = this._ventasManager?.obtenerFiado?.() || this._ventasManager?.obtenerTodas?.() || [];
+        for (const v of ventas) if (v.metodoPago === 'fiado') sumar(v.cliente?.id, v.total, v.cliente?.nombre);
+        for (const a of this.abonos) if (!a.anulado) sumar(a.clienteId, -(Number(a.monto) || 0), a.clienteNombre);
+        for (const s of saldos.values()) s.saldo = redondearMoneda(s.saldo);
+        return saldos;
+    }
+
+    /** Clientes borrados que todavía deben (o tienen saldo a favor) */
+    _eliminadosConSaldo(saldos = this._saldos()) {
+        const vivos = new Set(this.clientes.map(c => c.id));
+        return [...saldos].filter(([id, s]) => !vivos.has(id) && s.saldo !== 0)
+            .map(([id, s]) => ({ id, nombre: `${s.nombre || 'Cliente'} (cliente eliminado)`, saldo: s.saldo, eliminado: true }));
+    }
+
+    /** Cliente de la lista o, si ya se borró, el que aún tiene saldo */
+    obtenerConCuenta(id) {
+        return this.obtenerPorId(id) || this._eliminadosConSaldo().find(c => c.id === id) || null;
+    }
+
     _abonosVigentesDe(clienteId) {
         return this.abonos.filter(a => a.clienteId === clienteId && !a.anulado);
     }
@@ -105,10 +140,12 @@ export class ClientesManager {
         return yaContada ? saldo : redondearMoneda(saldo + (Number(venta.total) || 0));
     }
 
-    /** Clientes con su saldo, primero los que más deben */
+    /** Clientes con su saldo, primero los que más deben (incluye borrados con saldo) */
     obtenerConSaldo() {
+        const saldos = this._saldos();
         return this.clientes
-            .map(c => ({ ...c, saldo: this.saldoDe(c.id) }))
+            .map(c => ({ ...c, saldo: saldos.get(c.id)?.saldo ?? 0 }))
+            .concat(this._eliminadosConSaldo(saldos))
             .sort((a, b) => (b.saldo - a.saldo) || a.nombre.localeCompare(b.nombre, 'es'));
     }
 
@@ -122,10 +159,9 @@ export class ClientesManager {
 
     /** Total que los clientes deben (solo saldos positivos) */
     totalPorCobrar() {
-        return redondearMoneda(this.clientes
-            .map(c => this.saldoDe(c.id))
-            .filter(s => s > 0)
-            .reduce((s, x) => s + x, 0));
+        return redondearMoneda([...this._saldos().values()]
+            .filter(c => c.saldo > 0)
+            .reduce((s, c) => s + c.saldo, 0));
     }
 
     clientesConDeuda() {
@@ -306,7 +342,10 @@ export class ClientesManager {
     }
 
     /**
-     * Registra un abono. No puede ser mayor que lo que el cliente debe.
+     * Registra un abono. No puede ser mayor que lo que el cliente debe según
+     * este equipo. Si dos equipos abonan a la vez y entre ambos se pasan (A-15),
+     * los dos abonos son dinero recibido y se conservan: el excedente queda como
+     * saldo a favor, visible en la ficha, y se descuenta del siguiente fiado.
      * @param {string} clienteId
      * @param {number|string} monto
      * @param {'efectivo'|'otro'} [metodo]
@@ -318,7 +357,7 @@ export class ClientesManager {
         }
         this._enCurso.add(llave);
         try {
-            const cliente = this.obtenerPorId(clienteId);
+            const cliente = this.obtenerConCuenta(clienteId);
             if (!cliente) throw errorNegocio('Cliente no encontrado');
             if (!Object.keys(METODOS_ABONO).includes(metodo)) throw errorNegocio('Medio de pago no válido');
             const importe = leerMonto(monto);

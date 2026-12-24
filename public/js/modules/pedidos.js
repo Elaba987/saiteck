@@ -31,6 +31,8 @@ export class PedidosManager {
      */
     iniciarEscucha(callback) {
         let pendientes = [], recibidos = [];
+        const clavePendientes = 'pedidos:pendientes', claveRecibidos = `pedidos:recibidos${VENTANA_COMPRAS_DIAS}`;
+        const grupo = { nombre: 'pedidos', claves: [clavePendientes, claveRecibidos] };   // B-06: una sola lectura de cambios
         const combinar = () => {
             const porId = new Map();
             for (const p of [...recibidos, ...pendientes]) porId.set(p.id, p);
@@ -39,10 +41,10 @@ export class PedidosManager {
             if (callback) callback(this.pedidos);
         };
         const alPend = StorageManager.escuchar(STORAGE_KEYS.PEDIDOS, (lista) => { pendientes = lista; combinar(); },
-            { donde: [['completado', '==', false]], orden: null, incremental: 'pedidos:pendientes', borrables: true });
+            { donde: [['completado', '==', false]], orden: null, incremental: clavePendientes, borrables: true, grupo });
         const alRecib = StorageManager.escuchar(STORAGE_KEYS.PEDIDOS, (lista) => { recibidos = lista; combinar(); },
             { donde: [['fechaCompletado', '>=', inicioDeVentanaISO(new Date(), VENTANA_COMPRAS_DIAS)]],
-              orden: ['fechaCompletado', 'desc'], incremental: `pedidos:recibidos${VENTANA_COMPRAS_DIAS}`, borrables: true });
+              orden: ['fechaCompletado', 'desc'], incremental: claveRecibidos, borrables: true, grupo });
         this.unsubscribe = () => { alPend.detener(); alRecib.detener(); };
         return Promise.all([alPend.primera, alRecib.primera]).then(() => this.pedidos);
     }
@@ -148,6 +150,25 @@ export class PedidosManager {
         return preparados;
     }
 
+    // A-12: un pedido que se crea mientras otro equipo borra uno de sus productos.
+    // El pedido comprueba que el producto exista y lo «toca» (updatedAt) en la
+    // misma transacción; productos.eliminar nota el cambio y vuelve a revisar.
+    async _leerProductosDelPedido(tx, items) {
+        const ids = [...new Set(items.map(i => i.productoId).filter(Boolean))];
+        const refs = ids.map(id => StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, id));
+        const snaps = await Promise.all(refs.map(r => tx.get(r)));
+        snaps.forEach((s, i) => {
+            if (s.exists) return;
+            const nombre = items.find(x => x.productoId === ids[i])?.productoNombre;
+            throw errorNegocio(`"${nombre || 'Un producto'}" ya no existe en tu inventario. Quítalo del pedido.`);
+        });
+        return refs;
+    }
+
+    _tocarProductos(tx, refs) {
+        refs.forEach(ref => tx.update(ref, { updatedAt: StorageManager.marcaServidor() }));
+    }
+
     async crearPedido(proveedorId, proveedorNombre, items = []) {
         return sinDuplicar(this._enCurso, `crear:${proveedorId}`, async () => {
             try {
@@ -171,6 +192,7 @@ export class PedidosManager {
                 await StorageManager.runTransaction(async tx => {
                     const proveedor = await tx.get(proveedorRef);
                     if (!proveedor.exists) throw errorNegocio('El proveedor ya no existe');
+                    const productos = await this._leerProductosDelPedido(tx, itemsValidos);
                     tx.set(ref, {
                         ...nuevoPedido,
                         createdAt: StorageManager.marcaServidor(),
@@ -179,6 +201,7 @@ export class PedidosManager {
                     // Tocar al proveedor hace que una eliminación simultánea se
                     // repita y detecte este pedido (ver proveedores.eliminar).
                     tx.update(proveedorRef, { ultimoPedidoEn: StorageManager.marcaServidor() });
+                    this._tocarProductos(tx, productos);
 
                     // ── Auditoría: dentro de la MISMA transacción (K-06) ──
                     this._auditoria?.registrarEn(tx, 'PEDIDO_CREAR', {
@@ -227,11 +250,15 @@ export class PedidosManager {
                     if (itemsAlAbrir && !this._mismoContenido(snap.data().items, itemsAlAbrir)) {
                         throw errorNegocio('El pedido cambió mientras lo editabas. Ciérralo y vuelve a abrirlo.');
                     }
+                    // Solo importan los productos que se AGREGAN: los que ya estaban impiden borrar el producto
+                    const previos = new Set((snap.data().items || []).map(i => i.productoId));
+                    const productos = await this._leerProductosDelPedido(tx, items.filter(i => !previos.has(i.productoId)));
                     tx.update(ref, {
                         items, total,
                         fechaModificacion: new Date().toISOString(),
                         updatedAt:         StorageManager.marcaServidor()
                     });
+                    this._tocarProductos(tx, productos);
                     this._auditoria?.registrarEn(tx, 'PEDIDO_EDITAR', {
                         proveedor: pedido.proveedorNombre,
                         productos: items.length,

@@ -153,6 +153,7 @@ export class VentasManager {
         this._ventaPendienteId = null;  // id reservado para el carrito actual
         this._carritoRehecho   = false; // se vació con un id aún sin confirmar
         this._cobroTarjeta     = null;  // A-01: { orderId, terminal, total, iniciadoEn }
+        this._referenciaCobro  = null;  // A-13: identifica a este carrito ante Mercado Pago
 
         // Estado de sincronización de la escucha en tiempo real
         this.estadoSync = { pendientes: 0, desdeCache: false };
@@ -174,6 +175,9 @@ export class VentasManager {
      * @param {(ventas, estado) => void} callback  estado = { pendientes, idsPendientes, desdeCache }
      */
     iniciarEscucha(callback) {
+        const claveVentana = `ventas:ventana${VENTANA_VENTAS_DIAS}`, claveFiado = 'ventas:fiado';
+        // B-06: las dos escuchas piden los mismos cambios; en grupo se cobran una sola vez
+        const grupo = { nombre: 'ventas', claves: [claveVentana, claveFiado] };
         this.primerDia = primerDiaDeVentana(Reloj.ahora());
         const recientes = StorageManager.escuchar(STORAGE_KEYS.VENTAS, (ventas, estado) => {
             this.ventas     = ventas;
@@ -183,12 +187,13 @@ export class VentasManager {
             metadata: true,
             donde: [['fecha', '>=', inicioDeVentanaISO(Reloj.ahora())]],
             orden: ['fecha', 'desc'],
-            incremental: `ventas:ventana${VENTANA_VENTAS_DIAS}`   // solo se cobra lo nuevo (las ventas no se modifican ni se borran)
+            grupo,
+            incremental: claveVentana   // solo se cobra lo nuevo (las ventas no se modifican ni se borran)
         });
         const fiado = StorageManager.escuchar(STORAGE_KEYS.VENTAS, (ventas) => {
             this.ventasFiado = ventas;
             if (callback) callback(this.ventas, this.estadoSync);
-        }, { donde: [['metodoPago', '==', 'fiado']], orden: null, incremental: 'ventas:fiado' });
+        }, { donde: [['metodoPago', '==', 'fiado']], orden: null, incremental: claveFiado, grupo });
 
         this.unsubscribe = () => { recientes.detener(); fiado.detener(); };
         return Promise.all([recientes.primera, fiado.primera]).then(() => this.ventas);
@@ -284,7 +289,18 @@ export class VentasManager {
 
     // ── Persistencia del carrito en el dispositivo (K-01, fase 1) ──
 
+    /**
+     * Identificador de la venta en curso para reintentar un cobro con tarjeta
+     * sin crear dos (A-13). Es el mismo mientras el carrito sea del mismo
+     * cliente; vaciarlo, apartarlo o cambiarlo por otro lo renueva.
+     */
+    referenciaCobro() {
+        if (!this._referenciaCobro) this._referenciaCobro = StorageManager.getDocRef(STORAGE_KEYS.VENTAS).id;
+        return this._referenciaCobro;
+    }
+
     _persistirCarrito() {
+        if (this.ventaActual.length === 0) this._referenciaCobro = null;
         const uid = window.currentUser?.uid;
         if (!uid) return;
         if (this.ventaActual.length === 0 && !this._ventaPendienteId && !this._cobroTarjeta) {
@@ -480,6 +496,7 @@ export class VentasManager {
             this.ventasEnEspera.splice(indice, 1);
         }
         this.ventaActual = elegida.items;
+        this._referenciaCobro = null;
         this._persistirEspera();
         this._persistirCarrito();
         return { success: true };
@@ -545,7 +562,9 @@ export class VentasManager {
     }
 
     /**
-     * Agrega un producto a granel.
+     * Agrega un producto a granel. Si ya está en la venta con el mismo precio
+     * por kilo, se suma a ese renglón (gramos, importe y costo) en lugar de
+     * repetirlo, igual que los productos por pieza.
      * costoGranel = costo proporcional a los gramos vendidos.
      */
     agregarItemGranel(producto, gramos, precio) {
@@ -559,6 +578,20 @@ export class VentasManager {
 
         const costoKilo         = producto.precioCompra || 0;
         const costoProporcional = costoKilo * (gramosNum / 1000);
+
+        const existente = this.ventaActual.find(i =>
+            i.esGranel &&
+            i.producto.clave === producto.clave &&
+            i.producto.id === (producto.id || null) &&
+            i.producto.precioVenta === producto.precioVenta
+        );
+        if (existente) {
+            existente.gramos      = redondearCantidad(existente.gramos + gramosNum);
+            existente.subtotal    = redondearMoneda(existente.subtotal + subtotal);
+            existente.costoGranel = parseFloat(((Number(existente.costoGranel) || 0) + costoProporcional).toFixed(4));
+            this._persistirCarrito();
+            return { success: true, item: existente, agrupado: true };
+        }
 
         const item = {
             producto:    this._copiaProducto(producto, true),
@@ -812,6 +845,14 @@ export class VentasManager {
 
         const metodoPago = opcionesPago.metodoPago || 'efectivo';
         if (!METODOS_PAGO.includes(metodoPago)) return { success: false, message: 'Método de pago inválido' };
+
+        // B-03: «Exigir caja abierta» se cumple en toda ruta de cobro, no solo en la
+        // pantalla. Un pago que la terminal YA cobró se registra siempre.
+        if (window.configuracionManager?.exigirCajaAbierta?.() === true &&
+            !(metodoPago === 'tarjeta' && opcionesPago.cobroConfirmado === true) &&
+            !window.appInstance?.cajaManager?.turnoAbiertoActual?.()) {
+            return { success: false, cajaCerrada: true, message: 'Abre tu caja antes de cobrar (botón Caja en el Inicio).' };
+        }
 
         // Fiado: necesita un cliente y que el perfil pueda llevar clientes
         let cliente = null;

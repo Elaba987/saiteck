@@ -10,6 +10,7 @@ import {
     leerNumero, leerClave, redondearCantidad, redondearMoneda, errorNegocio, resultadoError, sinDuplicar, stockVisible,
     exigirAutorizacion, aCSV, perfilActual, mismoDia
 } from './util.js';
+import { LIMITES, exigirLargo, exigirTope } from './limites.js';
 
 // Colección índice: clavesProducto/{clave} → { productoId }. Permite validar
 // dentro de una transacción que dos dispositivos no registren la misma clave.
@@ -57,7 +58,9 @@ function convertirCampos(datos) {
     const campos = {};
     if (datos.clave !== undefined) {
         const clave = leerClave(datos.clave);
-        if (clave === null) throw errorNegocio('La clave debe ser un número entero (máximo 15 dígitos)');
+        if (clave === null || String(clave).length > LIMITES.digitosClave) {
+            throw errorNegocio(`La clave debe ser un número entero (máximo ${LIMITES.digitosClave} dígitos)`);
+        }
         campos.clave = clave;
     }
     if (datos.nombre !== undefined) campos.nombre = String(datos.nombre).trim();
@@ -77,7 +80,14 @@ function convertirCampos(datos) {
  * validan los modificados, para no bloquear la corrección de registros antiguos.
  */
 function validarProducto(p, revisar) {
-    if (revisar.includes('nombre') && !p.nombre) throw errorNegocio('El nombre es obligatorio');
+    if (revisar.includes('nombre')) {
+        if (!p.nombre) throw errorNegocio('El nombre es obligatorio');
+        exigirLargo(p.nombre, LIMITES.nombreProducto, 'El nombre');
+    }
+    if (revisar.includes('precioCompra')) exigirTope(p.precioCompra, LIMITES.precio, 'El precio de compra');
+    if (revisar.includes('precioVenta'))  exigirTope(p.precioVenta, LIMITES.precio, 'El precio de venta');
+    if (revisar.includes('stock'))        exigirTope(p.stock, LIMITES.cantidad, 'El stock');
+    if (revisar.includes('stockMinimo'))  exigirTope(p.stockMinimo, LIMITES.cantidad, 'El mínimo');
     if (revisar.includes('precioCompra') && !(p.precioCompra >= 0)) {
         throw errorNegocio('El precio de compra debe ser un número mayor o igual a 0');
     }
@@ -169,13 +179,20 @@ export class ProductosManager {
         return this.productos.some(p => p.clave === n && p.id !== excluirId);
     }
 
+    /** Aviso de clave repetida: dice QUÉ producto la usa, para encontrarlo */
+    _mensajeClaveEnUso(clave, nombre) {
+        return `La clave ${clave} ya la usa "${nombre}". Escribe otra clave o déjala vacía para que se asigne una.`;
+    }
+
     /** Dentro de una transacción: falla si otro producto existente ya usa la clave */
     async _comprobarClaveLibre(tx, clave, productoId) {
         const indiceRef  = StorageManager.getDocRef(INDICE_CLAVES, clave);
         const indiceSnap = await tx.get(indiceRef);
         if (indiceSnap.exists && indiceSnap.data().productoId !== productoId) {
             const otro = await tx.get(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, indiceSnap.data().productoId));
-            if (otro.exists && otro.data().clave === clave) throw errorNegocio('Clave en uso');
+            if (otro.exists && otro.data().clave === clave) {
+                throw errorNegocio(this._mensajeClaveEnUso(clave, otro.data().nombre), { claveEnUso: true });
+            }
         }
         return indiceRef;
     }
@@ -290,7 +307,8 @@ export class ProductosManager {
 
         const claveAutomatica = nuevoProducto.clave === undefined;
         if (!claveAutomatica && this.existeClave(nuevoProducto.clave)) {
-            return { success: false, message: 'Clave en uso' };
+            const otro = this.obtenerPorClave(nuevoProducto.clave);
+            return { success: false, claveEnUso: true, message: this._mensajeClaveEnUso(otro.clave, otro.nombre) };
         }
 
         const esGranel = nuevoProducto.esGranel;
@@ -337,6 +355,7 @@ export class ProductosManager {
                     id: ref.id, clave: claveFinal, claveAutomatica
                 };
             } catch (error) {
+                if (error?.claveEnUso) return { success: false, claveEnUso: true, message: error.message };
                 return resultadoError(error, 'Error al registrar producto', 'PRD-002');
             }
         });
@@ -373,7 +392,8 @@ export class ProductosManager {
 
         const claveNueva = cambiosPedidos.clave;
         if (claveNueva !== undefined && this.existeClave(claveNueva, productoId)) {
-            return { success: false, message: 'La nueva clave ya está en uso por otro producto' };
+            const otro = this.obtenerPorClave(claveNueva);
+            return { success: false, claveEnUso: true, message: `La clave ${claveNueva} ya la usa "${otro.nombre}". Escribe otra.` };
         }
 
         // Cambiar un precio exige la autorización del servidor (también lo exigen las reglas)
@@ -544,6 +564,7 @@ export class ProductosManager {
                 if (!producto) throw errorNegocio('Un producto de la lista ya no existe');
                 const cantidad = leerNumero(l.cantidad);
                 if (!(cantidad > 0)) throw errorNegocio(`La cantidad de "${producto.nombre}" debe ser mayor a 0`);
+                exigirTope(cantidad, LIMITES.cantidad, `La cantidad de "${producto.nombre}"`);
                 if (!producto.esGranel && !Number.isInteger(cantidad)) {
                     throw errorNegocio(`"${producto.nombre}" se cuenta por piezas: la cantidad debe ser un número entero`);
                 }
@@ -551,6 +572,7 @@ export class ProductosManager {
                 if (costoTexto !== null && !(costoTexto >= 0)) {
                     throw errorNegocio(`El costo de "${producto.nombre}" debe ser un número mayor o igual a 0`);
                 }
+                if (costoTexto !== null) exigirTope(costoTexto, LIMITES.precio, `El costo de "${producto.nombre}"`);
                 const previo = porProducto.get(producto.id);
                 if (previo) {
                     previo.cantidad += cantidad;
@@ -648,7 +670,10 @@ export class ProductosManager {
 
     /**
      * Carga muchos productos de una vez (paquete canjeado con clave). Cada fila:
-     *   { accion: 'crear',      clave?, nombre, precioCompra, precioVenta, stock, esGranel }
+     *   { accion: 'crear',      clave?, nombre, precioCompra, precioVenta, stock, esGranel, renglon? }
+     *     renglon: posición en el paquete. Con ella el producto recibe un id fijo
+     *     (B-04): cargar el mismo paquete dos veces, o desde dos equipos a la
+     *     vez, no puede duplicarlo; lo que ya existe se salta.
      *   { accion: 'actualizar', productoId, nombre, precioCompra, precioVenta }
      * Al actualizar se conservan el stock, la clave y el tipo del producto.
      * Se guarda en tandas atómicas: si una falla, las anteriores ya quedaron y
@@ -656,7 +681,7 @@ export class ProductosManager {
      *
      * @param {Array<object>} filas
      * @param {{ origen?: string, alAvanzar?: (hechos:number, total:number) => void }} [opciones]
-     * @returns {Promise<{success:boolean, message:string, creados?:number, actualizados?:number}>}
+     * @returns {Promise<{success:boolean, message:string, creados?:number, actualizados?:number, repetidos?:number}>}
      */
     async importarLote(filas, { origen = 'paquete', alAvanzar = null } = {}) {
         if (!Array.isArray(filas) || filas.length === 0) return { success: false, message: 'No hay productos que cargar' };
@@ -690,6 +715,7 @@ export class ProductosManager {
                 }
                 p.stock = redondearCantidad(p.stock);
                 if (p.esGranel) p.precioKilo = p.precioVenta;
+                if (Number.isInteger(f.renglon)) p.origenRenglon = f.renglon;
                 crear.push(p);
             } catch (error) {
                 errores.push(`${etiqueta}: ${error.esNegocio ? error.message : 'datos no válidos'}`);
@@ -709,23 +735,25 @@ export class ProductosManager {
         return sinDuplicar(this._enCurso, 'importar-lote', async () => {
             const TANDA = 120;   // 2 escrituras por producto + contador + auditoría < 500
             const total = crear.length + actualizar.length;
-            let creados = 0, actualizados = 0;
+            let creados = 0, actualizados = 0, repetidos = 0;
             try {
                 for (let i = 0; i < crear.length; i += TANDA) {
                     const tanda = crear.slice(i, i + TANDA);
-                    await this._crearTanda(tanda, origen);
-                    creados += tanda.length;
-                    alAvanzar?.(creados, total);
+                    const nuevos = await this._crearTanda(tanda, origen);
+                    creados += nuevos;
+                    repetidos += tanda.length - nuevos;
+                    alAvanzar?.(creados + repetidos, total);
                 }
                 for (let i = 0; i < actualizar.length; i += TANDA * 2) {
                     const tanda = actualizar.slice(i, i + TANDA * 2);
                     await this._actualizarTanda(tanda, origen);
                     actualizados += tanda.length;
-                    alAvanzar?.(creados + actualizados, total);
+                    alAvanzar?.(creados + repetidos + actualizados, total);
                 }
                 return {
-                    success: true, creados, actualizados,
+                    success: true, creados, actualizados, repetidos,
                     message: `Listo: ${creados} producto(s) nuevos${actualizados ? ` y ${actualizados} actualizado(s)` : ''}`
+                        + (repetidos ? `. ${repetidos} ya estaban cargados y no se repitieron` : '')
                 };
             } catch (error) {
                 const r = resultadoError(error, 'Error al cargar los productos', 'PRD-005');
@@ -738,9 +766,18 @@ export class ProductosManager {
     }
 
     /** Una tanda de altas en una transacción: primero todas las lecturas, luego las escrituras */
-    async _crearTanda(tanda, origen) {
-        await StorageManager.runTransaction(async tx => {
+    async _crearTanda(tandaCompleta, origen) {
+        const refDe = p => p.origenRenglon === undefined
+            ? StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS)
+            : StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, `${origen.replace(/[^A-Za-z0-9]/g, '-')}-${p.origenRenglon}`);
+        return StorageManager.runTransaction(async tx => {
             // ── Lecturas ──
+            // Lo que otro equipo (o un intento anterior) ya cargó de este paquete se salta
+            const refs = new Map(tandaCompleta.map(p => [p, refDe(p)]));
+            const previos = await Promise.all(tandaCompleta.map(p =>
+                p.origenRenglon === undefined ? null : tx.get(refs.get(p))));
+            const tanda = tandaCompleta.filter((_, i) => !previos[i]?.exists);
+            if (tanda.length === 0) return 0;
             const conClave = tanda.filter(p => p.clave !== undefined);
             const indices = await Promise.all(conClave.map(async p => {
                 const ref = StorageManager.getDocRef(INDICE_CLAVES, p.clave);
@@ -778,7 +815,7 @@ export class ProductosManager {
             if (contadorRef) tx.set(contadorRef, { siguiente });
             let a = 0;
             for (const p of tanda) {
-                const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS);
+                const ref = refs.get(p);
                 let clave = p.clave, indiceRef = indicePorClave.get(p.clave);
                 if (clave === undefined) ({ clave, ref: indiceRef } = automaticas[a++]);
                 tx.set(ref, {
@@ -792,6 +829,7 @@ export class ProductosManager {
                 origen, cantidad: tanda.length,
                 primero: tanda[0].nombre, ultimo: tanda[tanda.length - 1].nombre
             });
+            return tanda.length;
         });
     }
 
@@ -821,6 +859,12 @@ export class ProductosManager {
 
         return sinDuplicar(this._enCurso, `eliminar:${productoId}`, async () => {
             try {
+                // A-12: los pedidos se consultan fuera de la transacción (Firestore no deja
+                // consultar dentro). Un pedido nuevo «toca» el producto: si cambió desde
+                // antes de consultar, se vuelve a revisar en lugar de borrar.
+                const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
+                const version = snap => snap.data()?.updatedAt?.valueOf?.() ?? null;
+                const antes = version(await ref.get({ source: 'server' }));
                 const dependencias = await this._buscarDependencias(producto);
                 if (dependencias.pedidos.length > 0) {
                     const nombres = [...new Set(dependencias.pedidos.map(p => p.proveedorNombre))].join(', ');
@@ -830,10 +874,12 @@ export class ProductosManager {
                     };
                 }
 
-                const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
                 await StorageManager.runTransaction(async tx => {
                     const snap = await tx.get(ref);
                     if (!snap.exists) throw errorNegocio('El producto ya había sido eliminado');
+                    if (version(snap) !== antes) {
+                        throw errorNegocio(`"${producto.nombre}" cambió en este momento (una venta o un pedido). Inténtalo de nuevo.`);
+                    }
                     const actual = { ...snap.data(), id: productoId };
 
                     const indiceRef  = StorageManager.getDocRef(INDICE_CLAVES, actual.clave);

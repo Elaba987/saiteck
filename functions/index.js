@@ -617,16 +617,17 @@ exports.nipPerfil = onRequest(
                 return;
             }
 
-            // NIP correcto: el token de la cuenta pasa a llevar el rol y permisos del perfil
+            // NIP correcto: este dispositivo recibe una sesión con el rol y permisos del perfil
             const raiz = await base.get();
             const accesoTotal = raiz.exists && raiz.data().accesoTotal === true;
             const claims = nip.calcularClaims(perfilId, resultado.perfil, accesoTotal, Date.now());
-            await admin.auth().setCustomUserClaims(uid, claims);
+            const tokenPerfil = await nip.emitirSesionPerfil(admin.auth(), uid, claims);
 
             res.status(200).json({
                 ok: true,
                 perfil: datosPublicosPerfil(perfilId, resultado.perfil),
-                vigenteHasta: claims.perfilHasta
+                vigenteHasta: claims.perfilHasta,
+                ...(tokenPerfil && { tokenPerfil })
             });
         } catch (err) {
             console.error('[nipPerfil] Error:', err);
@@ -684,6 +685,11 @@ async function canjearClavePaquete(db, uid, clave) {
         const paqueteSnap = await tx.get(db.collection('paquetesProductos').doc(c.paqueteId));
         if (!paqueteSnap.exists) return { ok: false, codigo: 'paquete-inexistente', error: 'El paquete de esta clave ya no existe. Contacta a SaiTeck.' };
         const p = paqueteSnap.data();
+        // B-05: desactivar un paquete también detiene sus claves ya vendidas. La
+        // clave NO se gasta ni cuenta como intento: al reactivarlo vuelve a servir.
+        if (p.activo === false) {
+            return { ok: false, codigo: 'paquete-desactivado', error: 'Este paquete está en pausa por el momento. Tu clave sigue siendo válida: inténtalo más tarde o contacta a SaiTeck.' };
+        }
 
         tx.update(claveRef, { estado: 'canjeada', canjeadaPor: uid, canjeadaEn: marca() });
         tx.set(canjeRef, {

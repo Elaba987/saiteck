@@ -49,10 +49,9 @@ service cloud.firestore {
       }
 
       // ── Perfil activo (K-05) ──
-      // La Cloud Function nipPerfil, tras verificar el NIP, escribe en el token
-      // de la cuenta el rol y los permisos sensibles del perfil. Caducan a las
-      // 8 h. Reflejan al ÚLTIMO perfil verificado en cualquier dispositivo de
-      // la cuenta (los claims son por cuenta, no por dispositivo).
+      // La Cloud Function nipPerfil, tras verificar el NIP, entrega a ESE
+      // dispositivo una sesión con el rol y los permisos sensibles del perfil.
+      // Caducan a las 8 h y no se comparten con los demás equipos (A-07).
       function perfilVigente() {
         return esDueno() && request.auth.token.get('perfilHasta', 0) > request.time.toMillis();
       }
@@ -61,6 +60,17 @@ service cloud.firestore {
       }
       function perfilPuede(claim) {
         return perfilVigente() && request.auth.token.get(claim, false) == true;
+      }
+
+      // ── Tamaño de los textos ──
+      // Las pantallas ya limitan lo que se escribe (public/js/modules/limites.js);
+      // estos topes son más holgados y frenan a quien se salte la pantalla. Un
+      // texto que no cambia no se revisa: los registros antiguos siguen sirviendo.
+      function textoCorto(campo, maximo) {
+        let nuevo = request.resource.data;
+        return !(campo in nuevo)
+          || (resource != null && nuevo[campo] == resource.data.get(campo, null))
+          || (nuevo[campo] is string && nuevo[campo].size() <= maximo);
       }
 
       // ── Registros históricos: se agregan, nunca se alteran ni se borran ──
@@ -138,7 +148,8 @@ service cloud.firestore {
 
       // ── Clientes (A-06): eliminar pide el mismo permiso que anular un abono ──
       match /clientes/{id} {
-        allow read, create, update: if esDueno();
+        allow read: if esDueno();
+        allow create, update: if esDueno() && textoCorto('nombre', 120) && textoCorto('telefono', 40);
         allow delete: if perfilPuede('pEliminar');
       }
       match /auditoria/{id} {
@@ -149,6 +160,14 @@ service cloud.firestore {
       // Al borrar un producto, cliente, proveedor o pedido se deja aquí su
       // marca con la hora del servidor, para que los otros dispositivos lo
       // quiten de su caché. Las marcas no se borran.
+      // B-01: solo se marca lo que de verdad ya no existe al terminar la misma
+      // escritura, y con el permiso que exige borrarlo. Antes una marca falsa
+      // ocultaba productos o clientes vivos en los demás equipos.
+      function puedeMarcarBorrado(coleccion) {
+        return coleccion in ['productos', 'clientes'] ? perfilPuede('pEliminar')
+          : coleccion == 'proveedores' ? perfilPuede('pProveedores')
+          : esDueno();
+      }
       match /eliminados/{id} {
         allow read: if esDueno();
         allow create, update: if esDueno()
@@ -156,7 +175,19 @@ service cloud.firestore {
           && request.resource.data.coleccion in ['productos', 'clientes', 'proveedores', 'pedidos', 'terminales']
           && request.resource.data.docId is string
           && id == request.resource.data.coleccion + '__' + request.resource.data.docId
-          && request.resource.data.updatedAt == request.time;
+          && request.resource.data.updatedAt == request.time
+          && puedeMarcarBorrado(request.resource.data.coleccion)
+          && !existsAfter(/databases/$(database)/documents/users/$(uid)/$(request.resource.data.coleccion)/$(request.resource.data.docId));
+      }
+
+      // ── Configuración ──
+      // B-02: los ajustes de venta (exigir caja, fiado, vender sin existencias)
+      // son controles del dueño: solo los cambia un administrador con su NIP
+      // vigente. Colores y meta diaria siguen como estaban.
+      match /configuracion/{documento} {
+        allow read: if esDueno();
+        allow create, update: if esDueno() && (documento != 'ventas' || perfilAdmin());
+        allow delete: if esDueno() && documento != 'ventas';
       }
       match /visitasProveedor/{id} {
         allow read: if esDueno();
@@ -199,8 +230,9 @@ service cloud.firestore {
       // Vender (descontar stock) lo puede hacer cualquier perfil; cambiar
       // precios y borrar exigen que el perfil verificado tenga ese permiso.
       match /productos/{id} {
-        allow read, create: if esDueno();
-        allow update: if esDueno() && (
+        allow read: if esDueno();
+        allow create: if esDueno() && textoCorto('nombre', 120);
+        allow update: if esDueno() && textoCorto('nombre', 120) && (
           !request.resource.data.diff(resource.data).affectedKeys()
             .hasAny(['precioCompra', 'precioVenta', 'precioKilo'])
           || perfilPuede('pEditar')
@@ -210,9 +242,14 @@ service cloud.firestore {
 
       // ── Proveedores: borrar exige el permiso del perfil verificado ──
       match /proveedores/{id} {
-        allow read, update: if esDueno();
-        allow create: if esDueno() && planPro();
+        allow read: if esDueno();
+        allow update: if esDueno() && proveedorCorto();
+        allow create: if esDueno() && planPro() && proveedorCorto();
         allow delete: if perfilPuede('pProveedores');
+      }
+
+      function proveedorCorto() {
+        return textoCorto('nombre', 120) && textoCorto('telefono', 40) && textoCorto('email', 254);
       }
 
       // ── Perfiles ──
@@ -234,11 +271,12 @@ service cloud.firestore {
       // ── Paquetes canjeados (V 1.1) ──
       // Los crea el servidor al canjear la clave. La app solo marca si ya se
       // cargó al inventario; la lista comprada no se altera ni se borra.
+      // B-04: solo un administrador con NIP vigente, y nunca regresa a pendiente.
       match /paquetesCanjeados/{id} {
         allow read: if esDueno();
-        allow update: if esDueno()
+        allow update: if perfilAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'importadoEn', 'resumen'])
-          && request.resource.data.estado in ['pendiente', 'importado'];
+          && request.resource.data.estado == 'importado';
         allow create, delete: if false;
       }
 
@@ -266,7 +304,7 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // ── Resto de colecciones (configuración, terminales, clavesProducto…) ──
+      // ── Resto de colecciones (terminales, clavesProducto…) ──
       // Las reglas se SUMAN (basta que una permita), por eso este comodín
       // excluye expresamente las colecciones que tienen reglas propias.
       match /{coleccion}/{documento=**} {
@@ -276,7 +314,7 @@ service cloud.firestore {
                              'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
                              'totalesDiarios', 'mercadoPago', 'mpRegistro',
                              'devolucionesVenta', 'turnosCaja', 'contadores', 'clientes',
-                             'paquetesCanjeados', 'eliminados']);
+                             'paquetesCanjeados', 'eliminados', 'configuracion']);
       }
     }
   }
