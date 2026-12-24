@@ -12,7 +12,7 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saiteck-v18';
+const VERSION = 'saiteck-v19';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
 const ESPERA_RED_MS = 3000;
@@ -143,6 +143,9 @@ self.addEventListener('fetch', (evento) => {
 
     // El regreso de OAuth lo atiende una Cloud Function: nunca desde la copia guardada
     if (url.origin === self.location.origin && url.pathname.startsWith('/mp/')) return;
+
+    // La página de ventas (/home) es pública y aparte de la app: nunca desde la copia guardada
+    if (url.origin === self.location.origin && (url.pathname === '/home' || url.pathname.startsWith('/home/'))) return;
 
     if (url.origin === self.location.origin) {
         evento.respondWith(redPrimero(solicitud, solicitud.mode === 'navigate'));
