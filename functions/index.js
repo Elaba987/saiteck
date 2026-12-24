@@ -470,13 +470,14 @@ async function evaluarNip(seguridad, perfil, intento, ahora) {
 
 /**
  * ¿El plan de la cuenta deja usar este perfil? Básico: principal + 1 usuario
- * adicional; Pro: principal + 3. Cuenta los perfiles reales, así que también
+ * adicional; Pro: principal + 3; Licencia completa: principal + 5;
+ * más los usuariosExtra de la cuenta. Cuenta los perfiles reales, así que también
  * frena altas que se salten la pantalla. Lee dentro de la transacción.
  */
 async function perfilFueraDePlan(tx, base, perfilId, perfil) {
     if (perfilId === nip.ID_PRINCIPAL || perfil.esPrincipal === true) return false;
     const [raiz, perfilesSnap] = await Promise.all([tx.get(base), tx.get(base.collection('perfiles'))]);
-    const plan = planes.planDeCuenta(raiz.exists && raiz.data().accesoTotal === true);
+    const plan = planes.planDeDocumento(raiz);
     const perfiles = perfilesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     return !planes.perfilesHabilitados(perfiles, plan).has(perfilId);
 }
@@ -541,7 +542,7 @@ exports.nipPerfil = onRequest(
 
                 if (await perfilFueraDePlan(tx, base, perfilId, perfil)) {
                     return { ok: false, codigo: 'fuera-de-plan',
-                        error: 'Tu plan no incluye más usuarios. Actualiza a Pro o elimina otro usuario.' };
+                        error: 'Tu plan no incluye más usuarios. Mejora tu plan o elimina otro usuario.' };
                 }
 
                 if (accion === 'verificar') {
@@ -619,8 +620,7 @@ exports.nipPerfil = onRequest(
 
             // NIP correcto: el token de la cuenta pasa a llevar el rol y permisos del perfil
             const raiz = await base.get();
-            const accesoTotal = raiz.exists && raiz.data().accesoTotal === true;
-            const claims = nip.calcularClaims(perfilId, resultado.perfil, accesoTotal, Date.now());
+            const claims = nip.calcularClaims(perfilId, resultado.perfil, planes.planDeDocumento(raiz), Date.now());
             await admin.auth().setCustomUserClaims(uid, claims);
 
             res.status(200).json({

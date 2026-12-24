@@ -29,8 +29,12 @@ test('la app solo crea la cuenta como Básico y no puede subirse a Pro', async (
     const uid = uidNuevo();
     const db = usarCuenta(entorno, uid);
     await assertFails(db.doc(`users/${uid}`).set({ accesoTotal: true }));
+    await assertFails(db.doc(`users/${uid}`).set({ accesoTotal: false, licenciaCompleta: true }));
+    await assertFails(db.doc(`users/${uid}`).set({ accesoTotal: false, usuariosExtra: 5 }));
     await assertSucceeds(db.doc(`users/${uid}`).set({ accesoTotal: false, creadoEn: marca() }));
     await assertFails(db.doc(`users/${uid}`).update({ accesoTotal: true }));
+    await assertFails(db.doc(`users/${uid}`).update({ licenciaCompleta: true }));
+    await assertFails(db.doc(`users/${uid}`).update({ usuariosExtra: 5 }));
     await assertFails(db.doc(`users/${uid}`).delete());
 });
 
@@ -108,6 +112,16 @@ test('totales diarios: se crean con su día; corregirlos es del administrador', 
     await assertFails(emp.doc(`users/${uid}/totalesDiarios/2026-01-01`).set({ dia: '2026-01-01', totalVentas: 0 }));
     const admin = usarCuenta(entorno, uid, claimsDe());
     await assertSucceeds(admin.doc(`users/${uid}/totalesDiarios/2026-01-01`).set({ dia: '2026-01-01', totalVentas: 11 }));
+});
+
+test('Licencia completa: crea pedidos y proveedores aunque accesoTotal sea false', async () => {
+    const uid = uidNuevo();
+    await sembrar(entorno, d => d.doc(`users/${uid}`).set({ accesoTotal: false, licenciaCompleta: true }));
+    const db = usarCuenta(entorno, uid, claimsDe());
+    await assertSucceeds(db.doc(`users/${uid}/pedidos/x`).set({ completado: false }));
+    await assertSucceeds(db.doc(`users/${uid}/proveedores/p`).set({ nombre: 'Bimbo' }));
+    await sembrar(entorno, d => d.doc(`users/${uid}`).set({ accesoTotal: false, licenciaCompleta: false }));
+    await assertFails(db.doc(`users/${uid}/pedidos/y`).set({ completado: false }));
 });
 
 // ─── Pedidos ─────────────────────────────────────────────────────────────

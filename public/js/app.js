@@ -4804,17 +4804,18 @@ class TiendaApp {
             const esPlanTotal = this.usuariosManager.cuentaTieneAccesoTotal();
             const plan        = this.usuariosManager.obtenerPlan();
             const limite      = plan.usuariosAdicionales;
+            const textoExtra  = plan.usuariosExtra ? ` (${limite - plan.usuariosExtra} del plan + ${plan.usuariosExtra} extra)` : '';
             if (esPlanTotal) {
                 configPlanBadge.innerHTML = `
-                    <span class="acceso-badge total">🟢 Plan ${plan.nombre} — Acceso Total</span>
+                    <span class="acceso-badge total">🟢 ${plan.id === 'completa' ? `${plan.nombre} — Acceso total permanente` : `Plan ${plan.nombre} — Acceso Total`}</span>
                     <p class="plan-note">
-                        Usuarios adicionales incluidos: <strong>${limite}</strong>
+                        Usuarios adicionales incluidos: <strong>${limite}</strong>${textoExtra}
                     </p>`;
             } else {
                 configPlanBadge.innerHTML = `
                     <span class="acceso-badge basico">🔵 Plan ${plan.nombre} — ${plan.resumen}</span>
                     <p class="plan-note">
-                        Usuarios adicionales incluidos: <strong>${limite}</strong>
+                        Usuarios adicionales incluidos: <strong>${limite}</strong>${textoExtra}
                     </p>
                     <a href="https://elaba987.github.io/pagina_inventario/" target="_blank"
                        class="btn btn-primary btn-sm plan-upgrade">
@@ -5120,7 +5121,7 @@ class TiendaApp {
 
             let permisosHtml = '';
             if (esAdmin) {
-                permisosHtml = `<span class="text-success text-sm">✅ Acceso completo al plan ${this.usuariosManager.obtenerPlan().nombre}</span>`;
+                permisosHtml = `<span class="text-success text-sm">✅ Acceso completo (${this.usuariosManager.obtenerPlan().nombre})</span>`;
             } else if (efectivos.length === 0) {
                 permisosHtml = '<span class="text-danger text-sm">Sin permisos asignados</span>';
             } else {
@@ -5147,7 +5148,7 @@ class TiendaApp {
                     </div>
                     ${this.usuariosManager.perfilHabilitado(usuario.id) ? '' : `
                     <div class="user-card-nip text-warning">
-                        ⏸️ Pausado: tu plan incluye ${this.usuariosManager.obtenerLimiteUsuarios()} usuario(s) adicional(es). Actualiza a Pro o elimina otro usuario para reactivarlo.
+                        ⏸️ Pausado: tu plan incluye ${this.usuariosManager.obtenerLimiteUsuarios()} usuario(s) adicional(es). ${this.usuariosManager.consejoLimiteUsuarios()} para reactivarlo.
                     </div>`}
                 </div>
             `;

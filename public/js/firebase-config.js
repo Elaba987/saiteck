@@ -41,6 +41,8 @@ window.persistenciaLista = window.db.enablePersistence({ synchronizeTabs: true }
 // ─────────────────────────────────────────────────────────────
 window.currentUser       = null;
 window.cuentaAccesoTotal = false;   // Techo máximo de la cuenta
+window.cuentaLicenciaCompleta = false;   // Licencia completa (pago único)
+window.cuentaUsuariosExtra = 0;          // Usuarios comprados aparte del plan
 
 // ─────────────────────────────────────────────────────────────
 // Lee el documento raíz de la cuenta y extrae el plan de suscripción.
@@ -53,9 +55,11 @@ async function cargarSuscripcionCuenta(uid) {
 
     if (docSnap.exists) {
       const data = docSnap.data();
-      // Plan Básico = false | Plan Pro = true. Lo que incluye cada plan
-      // (módulos y usuarios adicionales) está en js/modules/planes.js.
-      window.cuentaAccesoTotal = data.accesoTotal === true;
+      // accesoTotal: Básico = false | Pro = true. licenciaCompleta = true también
+      // da acceso total. Lo que incluye cada plan está en js/modules/planes.js.
+      window.cuentaLicenciaCompleta = data.licenciaCompleta === true;
+      window.cuentaUsuariosExtra = data.usuariosExtra ?? 0;
+      window.cuentaAccesoTotal = data.accesoTotal === true || window.cuentaLicenciaCompleta;
     } else {
       // Documento aún no creado → se crea con el plan Básico
       await window.db.collection('users').doc(uid).set({
@@ -63,12 +67,16 @@ async function cargarSuscripcionCuenta(uid) {
         creadoEn:    firebase.firestore.FieldValue.serverTimestamp()
       });
       window.cuentaAccesoTotal = false;
+      window.cuentaLicenciaCompleta = false;
+      window.cuentaUsuariosExtra = 0;
     }
 
     // Copia local: sin conexión y sin lectura previa, una cuenta Pro bajaría a Básico
     try {
       localStorage.setItem(CLAVE_PLAN(uid), JSON.stringify({
-        accesoTotal: window.cuentaAccesoTotal
+        accesoTotal: window.cuentaAccesoTotal,
+        licenciaCompleta: window.cuentaLicenciaCompleta,
+        usuariosExtra: window.cuentaUsuariosExtra
       }));
     } catch (_) { /* almacenamiento lleno o bloqueado: no es crítico */ }
 
@@ -78,6 +86,8 @@ async function cargarSuscripcionCuenta(uid) {
     let guardado = null;
     try { guardado = JSON.parse(localStorage.getItem(CLAVE_PLAN(uid)) || 'null'); } catch (_) { /* dato dañado */ }
     window.cuentaAccesoTotal = guardado?.accesoTotal === true;
+    window.cuentaLicenciaCompleta = guardado?.licenciaCompleta === true;
+    window.cuentaUsuariosExtra = guardado?.usuariosExtra ?? 0;
   }
 }
 
@@ -128,6 +138,8 @@ window.auth.onAuthStateChanged(async (user) => {
     mostrarSeleccionPerfil();
   } else {
     window.cuentaAccesoTotal = false;
+    window.cuentaLicenciaCompleta = false;
+    window.cuentaUsuariosExtra = 0;
     mostrarAuth();
   }
 });
