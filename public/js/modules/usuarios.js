@@ -29,9 +29,8 @@ const CAMPOS_EDITABLES   = ['nombre', 'rol', 'permisos'];   // el NIP va por el 
 // El NIP ya NO se guarda ni se lee en el navegador: el hash (PBKDF2 + sal)
 // vive en users/{uid}/seguridad/{perfilId}, cerrado por firestore.rules, y la
 // Cloud Function `nipPerfil` es quien lo compara, aplica el bloqueo por
-// intentos y entrega a ESTE dispositivo una sesión con el rol y los permisos
-// sensibles (claims) que las reglas exigen para borrar y cambiar precios. Los
-// demás equipos de la cuenta no los heredan (auditoría A-07).
+// intentos y emite en el token de la cuenta el rol y los permisos sensibles
+// (claims) que las reglas exigen para borrar y cambiar precios.
 //
 // Sin conexión (caja): el perfil entra con un verificador LOCAL del
 // dispositivo, creado la última vez que su NIP se validó con internet. Ese
@@ -374,19 +373,7 @@ export class UsuariosManager {
         const r = await this._llamarServidorNIP({ accion: 'verificar', perfilId, nip: String(nip) });
         this._recordarResultadoServidor(perfilId, r);
         if (r.ok) {
-            // A-07: los permisos llegan en una sesión propia de este dispositivo
-            // (misma cuenta). Sin ella (servidor anterior), van en el token de la cuenta.
-            if (r.tokenPerfil) {
-                try {
-                    const { user } = await window.auth.signInWithCustomToken(r.tokenPerfil);
-                    window.currentUser = user;
-                } catch (error) {
-                    if (/network|timeout/.test(String(error?.code))) throw { sinConexion: true };
-                    throw error;
-                }
-            } else {
-                await window.currentUser.getIdToken(true);
-            }
+            await window.currentUser.getIdToken(true);       // el token ya trae rol y permisos
             await this._guardarVerificadorLocal(perfilId, nip);
         }
         return r;
@@ -460,7 +447,7 @@ export class UsuariosManager {
     /**
      * Confirma, con el servidor, que el perfil en uso tiene vigente el permiso
      * que firestore.rules exigirá (claim). Si la sesión de seguridad caducó o
-     * en este equipo se verificó a otro perfil, pide el NIP otra vez
+     * otro dispositivo verificó a otro perfil, pide el NIP otra vez
      * (this.pedirNIP lo conecta app.js).
      */
     async _exigirSesionServidor(accion, comprobarClaims) {

@@ -108,9 +108,9 @@ function permisosEfectivos(perfil, accesoTotal) {
 }
 
 /**
- * Claims que firestore.rules exige para las acciones sensibles. Viajan en un
- * token de sesión del DISPOSITIVO donde se ingresó el NIP (emitirSesionPerfil)
- * y caducan a las 8 h.
+ * Claims que firestore.rules exige para las acciones sensibles. Viven en el
+ * token de la CUENTA: reflejan al último perfil verificado en cualquier
+ * dispositivo y caducan a las 8 h.
  */
 function calcularClaims(perfilId, perfil, accesoTotal, ahora) {
     const permisos = permisosEfectivos(perfil, accesoTotal);
@@ -125,41 +125,6 @@ function calcularClaims(perfilId, perfil, accesoTotal, ahora) {
     };
 }
 
-/**
- * Entrega los claims del perfil SOLO al dispositivo que verificó el NIP
- * (auditoría A-07). Antes se guardaban en la cuenta de Firebase, que comparten
- * todos los equipos: cuando el dueño ingresaba su NIP en uno, los demás
- * heredaban sus permisos hasta 8 horas.
- *
- * El token propio (createCustomToken) usa el MISMO uid, así que los datos no se
- * mueven; sus claims son de esa sesión y no se ven en otros dispositivos. Los
- * claims que la versión anterior dejó en la cuenta se borran.
- *
- * Firmarlo exige el permiso iam.serviceAccounts.signBlob en la cuenta de
- * servicio de las funciones (ver DESPLIEGUE.md).
- * Si falta, se usa el modo anterior para no dejar al dueño sin acceso, y queda
- * un error en los logs.
- *
- * @param {import('firebase-admin/auth').Auth} auth
- * @returns {Promise<string|null>} token para signInWithCustomToken, o null si se usó el modo anterior
- */
-async function emitirSesionPerfil(auth, uid, claims, registrar = console.error) {
-    let token;
-    try {
-        token = await auth.createCustomToken(uid, claims);
-    } catch (error) {
-        registrar('[nipPerfil] A-07: no se pudo firmar la sesión por dispositivo; los permisos quedan en la CUENTA. ' +
-            'Da el rol «Creador de tokens de cuenta de servicio» a la cuenta de servicio de las funciones.', error);
-        await auth.setCustomUserClaims(uid, claims);
-        return null;
-    }
-    const cuenta = await auth.getUser(uid);
-    if (cuenta.customClaims && Object.keys(cuenta.customClaims).length > 0) {
-        await auth.setCustomUserClaims(uid, null);
-    }
-    return token;
-}
-
 /** ¿Los claims del token corresponden a un administrador con sesión vigente? */
 function adminVigente(token, ahora) {
     return token?.perfilRol === 'administrador' && Number(token?.perfilHasta) > ahora;
@@ -168,5 +133,5 @@ function adminVigente(token, ahora) {
 module.exports = {
     ITERACIONES, MAX_INTENTOS, ID_PRINCIPAL, VIGENCIA_CLAIMS_MS,
     nipValido, validarSolicitudNip, hashearNIP, coincideConHash, coincideConTextoPlano,
-    segundosDeBloqueo, registrarFallo, permisosEfectivos, calcularClaims, emitirSesionPerfil, adminVigente
+    segundosDeBloqueo, registrarFallo, permisosEfectivos, calcularClaims, adminVigente
 };

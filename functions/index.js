@@ -617,17 +617,16 @@ exports.nipPerfil = onRequest(
                 return;
             }
 
-            // NIP correcto: este dispositivo recibe una sesión con el rol y permisos del perfil
+            // NIP correcto: el token de la cuenta pasa a llevar el rol y permisos del perfil
             const raiz = await base.get();
             const accesoTotal = raiz.exists && raiz.data().accesoTotal === true;
             const claims = nip.calcularClaims(perfilId, resultado.perfil, accesoTotal, Date.now());
-            const tokenPerfil = await nip.emitirSesionPerfil(admin.auth(), uid, claims);
+            await admin.auth().setCustomUserClaims(uid, claims);
 
             res.status(200).json({
                 ok: true,
                 perfil: datosPublicosPerfil(perfilId, resultado.perfil),
-                vigenteHasta: claims.perfilHasta,
-                ...(tokenPerfil && { tokenPerfil })
+                vigenteHasta: claims.perfilHasta
             });
         } catch (err) {
             console.error('[nipPerfil] Error:', err);

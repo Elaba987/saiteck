@@ -4,4 +4,4 @@
 // los dos datos de aquí y VERSION en sw.js.
 
 export const VERSION = 'V 1.5';
-export const FECHA_VERSION = '24 de diciembre de 2026';
+export const FECHA_VERSION = '23 de diciembre de 2026';

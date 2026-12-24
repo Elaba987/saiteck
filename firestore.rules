@@ -49,9 +49,10 @@ service cloud.firestore {
       }
 
       // ── Perfil activo (K-05) ──
-      // La Cloud Function nipPerfil, tras verificar el NIP, entrega a ESE
-      // dispositivo una sesión con el rol y los permisos sensibles del perfil.
-      // Caducan a las 8 h y no se comparten con los demás equipos (A-07).
+      // La Cloud Function nipPerfil, tras verificar el NIP, escribe en el token
+      // de la cuenta el rol y los permisos sensibles del perfil. Caducan a las
+      // 8 h. Reflejan al ÚLTIMO perfil verificado en cualquier dispositivo de
+      // la cuenta (los claims son por cuenta, no por dispositivo).
       function perfilVigente() {
         return esDueno() && request.auth.token.get('perfilHasta', 0) > request.time.toMillis();
       }
