@@ -369,6 +369,22 @@ test('A-09: un perfil sin permiso de precios puede renombrar un producto a grane
     assert.equal(guardado.precioKilo, 180, 'no se tocó ningún precio');
 });
 
+// ─── CFG-001: los ajustes de venta auditables tienen su tipo en el catálogo ──
+// Activar "Fiado a clientes" o "Exigir caja abierta" llamaba a la auditoría con
+// un tipo (CONFIG_FIADO / CONFIG_EXIGIR_CAJA) que no estaba en TIPOS_OPERACION:
+// prepararRegistro lanzaba y el guardado fallaba con CFG-001-E.
+test('CFG-001: los tipos de auditoría de fiado y exigir caja existen', () => {
+    const aud = new AuditoriaManager();
+    for (const tipo of ['CONFIG_FIADO', 'CONFIG_EXIGIR_CAJA', 'CONFIG_VENTA_SIN_EXISTENCIAS']) {
+        const r = aud.prepararRegistro(tipo, { accion: 'prueba' });
+        assert.equal(r.tipo, tipo);
+        assert.equal(r.categoria, 'Configuración');
+        assert.ok(r.label && r.label.length > 0, `falta label de ${tipo}`);
+    }
+    // El guardia sigue rechazando un tipo inventado.
+    assert.throws(() => aud.prepararRegistro('TIPO_INVENTADO'), /desconocido/);
+});
+
 // ─── V 1.4: editar granel en la venta, saldo tras fiar y códigos de error ──
 test('V 1.4: los gramos o el precio de un granel se corrigen sin quitarlo de la venta', async () => {
     const { catalogo, productosLocal } = await prepararCuenta({ productos: { queso: QUESO } });
