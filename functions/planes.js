@@ -1,7 +1,8 @@
 // planes.js - Planes de suscripción (servidor). Copia de
 // public/js/modules/planes.js: test/planes.test.js falla si dejan de coincidir.
 //
-// El plan de la cuenta lo marca users/{uid}.accesoTotal (false = Básico, true = Pro).
+// El plan de la cuenta lo marcan dos campos de users/{uid}: accesoTotal (false =
+// Básico, true = Pro) y licenciaCompleta (true = Licencia completa, basta por sí sola).
 
 const PERMISOS_BASICO = [
     'dashboard',
@@ -33,11 +34,20 @@ const PERMISOS_PRO = [
 
 const PLANES = {
     basico: { id: 'basico', nombre: 'Básico', usuariosAdicionales: 1, permisos: PERMISOS_BASICO },
-    pro:    { id: 'pro',    nombre: 'Pro',    usuariosAdicionales: 3, permisos: PERMISOS_PRO }
+    pro:    { id: 'pro',    nombre: 'Pro',    usuariosAdicionales: 3, permisos: PERMISOS_PRO },
+    // Todo lo del Pro; 5 usuarios adicionales: los 3 del Pro + 2 de regalo
+    completa: { id: 'completa', nombre: 'Licencia completa', usuariosAdicionales: 5, permisos: PERMISOS_PRO }
 };
 
-function planDeCuenta(accesoTotal) {
+function planDeCuenta(accesoTotal, licenciaCompleta = false) {
+    if (licenciaCompleta === true) return PLANES.completa;
     return accesoTotal === true ? PLANES.pro : PLANES.basico;
+}
+
+/** Plan según el documento users/{uid} (snapshot del Admin SDK; si no existe, Básico) */
+function planDeDocumento(raiz) {
+    const datos = raiz.exists ? raiz.data() : {};
+    return planDeCuenta(datos.accesoTotal, datos.licenciaCompleta);
 }
 
 function milisegundos(fecha) {
@@ -60,4 +70,4 @@ function perfilesHabilitados(perfiles, plan) {
     ]);
 }
 
-module.exports = { PERMISOS_BASICO, PERMISOS_PRO, PLANES, planDeCuenta, perfilesHabilitados };
+module.exports = { PERMISOS_BASICO, PERMISOS_PRO, PLANES, planDeCuenta, planDeDocumento, perfilesHabilitados };

@@ -1,8 +1,11 @@
-// planes.js - Planes de suscripción de SaiTeck (Básico y Pro)
+// planes.js - Planes de SaiTeck: Básico, Pro y Licencia completa
 //
-// Un solo lugar para lo que incluye cada plan. El plan de la cuenta lo marca
-// el campo `accesoTotal` de users/{uid} (false = Básico, true = Pro) y solo se
-// cambia desde la consola de Firebase o con el Admin SDK.
+// Un solo lugar para lo que incluye cada plan. El plan de la cuenta lo marcan
+// dos campos de users/{uid}, que solo se cambian desde la consola de Firebase o
+// con el Admin SDK:
+//   accesoTotal:      false = Básico, true = Pro
+//   licenciaCompleta: true  = Licencia completa (pago único, sin vencimiento).
+//                     Basta por sí sola, sea cual sea accesoTotal.
 //
 // Las mismas listas viven en functions/planes.js (servidor). Una prueba
 // (functions/test/planes.test.js) falla si dejan de coincidir.
@@ -51,11 +54,20 @@ export const PLANES = {
         usuariosAdicionales: 3,
         resumen: 'Acceso total: proveedores, pedidos, reportes avanzados y auditoría',
         permisos: PERMISOS_PRO
+    },
+    // Todo lo del Pro; 5 usuarios adicionales: los 3 del Pro + 2 de regalo
+    completa: {
+        id: 'completa',
+        nombre: 'Licencia completa',
+        usuariosAdicionales: 5,
+        resumen: 'Acceso total permanente: todo lo del plan Pro, sin mensualidad',
+        permisos: PERMISOS_PRO
     }
 };
 
-/** Plan de la cuenta a partir de `accesoTotal` (users/{uid}) */
-export function planDeCuenta(accesoTotal) {
+/** Plan de la cuenta a partir de `accesoTotal` y `licenciaCompleta` (users/{uid}) */
+export function planDeCuenta(accesoTotal, licenciaCompleta = false) {
+    if (licenciaCompleta === true) return PLANES.completa;
     return accesoTotal === true ? PLANES.pro : PLANES.basico;
 }
 

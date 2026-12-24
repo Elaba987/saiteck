@@ -14,6 +14,7 @@ import { LIMITES } from './limites.js';
 // Básico → Dashboard, Productos, Ventas, Reportes (tickets y reporte de
 //          ventas), Configuración. 1 usuario adicional.
 // Pro    → Todo el sistema. 3 usuarios adicionales.
+// Licencia completa → Todo el sistema, pago único. 5 usuarios adicionales.
 // ─────────────────────────────────────────────────────────────
 
 // Id fijo: dos dispositivos que entran por primera vez crean el MISMO documento
@@ -141,16 +142,17 @@ export class UsuariosManager {
     // ─────────────────────────────────────────────────────────
     // SUSCRIPCIÓN DE CUENTA
     // Devuelve los permisos máximos que permite el plan contratado.
-    // window.cuentaAccesoTotal lo carga firebase-config.js al autenticar.
-    // TÚ lo controlas en Firestore Console: users/{uid} → accesoTotal: true/false
+    // window.cuentaAccesoTotal y cuentaLicenciaCompleta los carga firebase-config.js
+    // al autenticar. TÚ los controlas en Firestore Console, en users/{uid}:
+    //   accesoTotal: true/false (Pro/Básico) · licenciaCompleta: true (Licencia completa)
     // ─────────────────────────────────────────────────────────
     _permisosMaximosCuenta() {
         return this.obtenerPlan().permisos;
     }
 
-    /** Plan de la cuenta: PLANES.basico o PLANES.pro (ver planes.js) */
+    /** Plan de la cuenta: PLANES.basico, PLANES.pro o PLANES.completa (ver planes.js) */
     obtenerPlan() {
-        return planDeCuenta(window.cuentaAccesoTotal);
+        return planDeCuenta(window.cuentaAccesoTotal, window.cuentaLicenciaCompleta);
     }
 
     /** ¿El plan contratado incluye este permiso? (para deshabilitarlo en pantalla) */
@@ -189,8 +191,8 @@ export class UsuariosManager {
     // ─────────────────────────────────────────────────────────
     // PANEL DE ADMINISTRACIÓN / AUDITORÍA
     // Es una función PREMIUM: solo visible para el administrador
-    // (rol 'administrador' o esPrincipal) de una cuenta con plan Pro
-    // (accesoTotal === true). Un empleado nunca lo ve, sin importar
+    // (rol 'administrador' o esPrincipal) de una cuenta con plan Pro o
+    // Licencia completa. Un empleado nunca lo ve, sin importar
     // sus permisos asignados, y un administrador de plan Básico tampoco.
     // ─────────────────────────────────────────────────────────
     puedeVerAdministracion() {
@@ -254,9 +256,14 @@ export class UsuariosManager {
         return window.cuentaAccesoTotal === true;
     }
 
-    /** Usuarios adicionales (además del principal) que incluye el plan: Básico 1, Pro 3 */
+    /** Usuarios adicionales (además del principal) que incluye el plan: Básico 1, Pro 3, Licencia completa 5 */
     obtenerLimiteUsuarios() {
         return this.obtenerPlan().usuariosAdicionales;
+    }
+
+    /** Qué hacer al llegar al límite: solo a Básico le sirve subir a Pro */
+    consejoLimiteUsuarios() {
+        return this.obtenerPlan().id === 'basico' ? 'Actualiza a Pro o elimina otro usuario' : 'Elimina otro usuario';
     }
 
     /**
@@ -451,7 +458,7 @@ export class UsuariosManager {
             case 'perfil-inexistente':
                 return 'El perfil ya no existe.';
             case 'fuera-de-plan':
-                return `Tu plan ${this.obtenerPlan().nombre} incluye ${this.obtenerLimiteUsuarios()} usuario(s) adicional(es): este perfil está pausado. Actualiza a Pro o elimina otro usuario.`;
+                return `Tu plan (${this.obtenerPlan().nombre}) incluye ${this.obtenerLimiteUsuarios()} usuario(s) adicional(es): este perfil está pausado. ${this.consejoLimiteUsuarios()}.`;
             default:
                 return 'No se pudo verificar el NIP.';
         }

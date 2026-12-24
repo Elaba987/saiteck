@@ -33,19 +33,22 @@ service cloud.firestore {
 
       // ── Documento raíz: plan contratado ──
       // accesoTotal: false = Básico, true = Pro (qué incluye cada uno:
-      // public/js/modules/planes.js). La app solo puede crearlo como Básico.
+      // public/js/modules/planes.js). licenciaCompleta: true = Licencia completa
+      // (pago único), equivale a Pro. La app solo puede crearlo como Básico.
       // Cambiar el plan se hace desde la consola de Firebase o con el Admin
       // SDK, que no pasan por estas reglas. maxUsuarios ya no se usa (el plan
-      // fija los usuarios adicionales: Básico 1, Pro 3; lo aplica nipPerfil).
+      // fija los usuarios adicionales: Básico 1, Pro 3, Licencia completa 5; lo
+      // aplica nipPerfil).
       allow read: if esDueno();
       allow create: if esDueno()
         && request.resource.data.keys().hasOnly(['accesoTotal', 'maxUsuarios', 'creadoEn'])
         && request.resource.data.accesoTotal == false;
 
-      // Plan Pro: proveedores, pedidos y visitas. En Básico no se pueden crear
+      // Plan Pro o Licencia completa: proveedores, pedidos y visitas. En Básico no se pueden crear
       // (leer y corregir lo que ya existía, p. ej. tras bajar de plan, sí).
       function planPro() {
-        return get(/databases/$(database)/documents/users/$(uid)).data.get('accesoTotal', false) == true;
+        let cuenta = get(/databases/$(database)/documents/users/$(uid)).data;
+        return cuenta.get('accesoTotal', false) == true || cuenta.get('licenciaCompleta', false) == true;
       }
 
       // ── Perfil activo (K-05) ──

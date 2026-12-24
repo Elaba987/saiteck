@@ -4806,7 +4806,7 @@ class TiendaApp {
             const limite      = plan.usuariosAdicionales;
             if (esPlanTotal) {
                 configPlanBadge.innerHTML = `
-                    <span class="acceso-badge total">🟢 Plan ${plan.nombre} — Acceso Total</span>
+                    <span class="acceso-badge total">🟢 ${plan.id === 'completa' ? `${plan.nombre} — Acceso total permanente` : `Plan ${plan.nombre} — Acceso Total`}</span>
                     <p class="plan-note">
                         Usuarios adicionales incluidos: <strong>${limite}</strong>
                     </p>`;
@@ -5120,7 +5120,7 @@ class TiendaApp {
 
             let permisosHtml = '';
             if (esAdmin) {
-                permisosHtml = `<span class="text-success text-sm">✅ Acceso completo al plan ${this.usuariosManager.obtenerPlan().nombre}</span>`;
+                permisosHtml = `<span class="text-success text-sm">✅ Acceso completo (${this.usuariosManager.obtenerPlan().nombre})</span>`;
             } else if (efectivos.length === 0) {
                 permisosHtml = '<span class="text-danger text-sm">Sin permisos asignados</span>';
             } else {
@@ -5147,7 +5147,7 @@ class TiendaApp {
                     </div>
                     ${this.usuariosManager.perfilHabilitado(usuario.id) ? '' : `
                     <div class="user-card-nip text-warning">
-                        ⏸️ Pausado: tu plan incluye ${this.usuariosManager.obtenerLimiteUsuarios()} usuario(s) adicional(es). Actualiza a Pro o elimina otro usuario para reactivarlo.
+                        ⏸️ Pausado: tu plan incluye ${this.usuariosManager.obtenerLimiteUsuarios()} usuario(s) adicional(es). ${this.usuariosManager.consejoLimiteUsuarios()} para reactivarlo.
                     </div>`}
                 </div>
             `;

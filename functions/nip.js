@@ -29,8 +29,8 @@ const ACCIONES = ['verificar', 'guardar', 'eliminar'];
 const ID_PRINCIPAL = 'principal';
 const ID_PERFIL = /^[A-Za-z0-9_-]{1,64}$/;
 
-// Techo de permisos de cada plan (Básico / Pro): ver planes.js
-const { PERMISOS_BASICO, PERMISOS_PRO, planDeCuenta } = require('./planes');
+// Techo de permisos de cada plan (Básico / Pro / Licencia completa): ver planes.js
+const { PERMISOS_BASICO, PERMISOS_PRO } = require('./planes');
 
 function nipValido(nip) {
     return typeof nip === 'string' && /^\d{4}$/.test(nip);
@@ -101,8 +101,8 @@ function registrarFallo(seguridad, ahora) {
 }
 
 /** Permisos efectivos del perfil: lo asignado, acotado al plan de la cuenta */
-function permisosEfectivos(perfil, accesoTotal) {
-    const techo = planDeCuenta(accesoTotal).permisos;
+function permisosEfectivos(perfil, plan) {
+    const techo = plan.permisos;
     if (perfil.rol === 'administrador' || perfil.esPrincipal) return techo;
     let asignados = [];
     if (Array.isArray(perfil.permisos) && perfil.permisos.length > 0) asignados = perfil.permisos;
@@ -117,8 +117,8 @@ function permisosEfectivos(perfil, accesoTotal) {
  * token de la CUENTA: reflejan al último perfil verificado en cualquier
  * dispositivo y caducan a las 8 h.
  */
-function calcularClaims(perfilId, perfil, accesoTotal, ahora) {
-    const permisos = permisosEfectivos(perfil, accesoTotal);
+function calcularClaims(perfilId, perfil, plan, ahora) {
+    const permisos = permisosEfectivos(perfil, plan);
     const esAdmin = perfil.rol === 'administrador' || perfil.esPrincipal === true;
     return {
         perfilId,

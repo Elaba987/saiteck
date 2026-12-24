@@ -348,6 +348,19 @@ Correcciones de la auditoría exhaustiva de V 1.5 (errores C-01..C-23 y vulnerab
 - Service worker v17.
 - Despliegue: reglas, functions y hosting juntos. No requiere cambios de IAM.
 
+V 1.6 - 24 de Diciembre de 2026
+Licencia completa (pago único)
+- Nuevo plan "Licencia completa": todo lo del Pro (incluye Mercado Pago), sin vencimiento, y 5
+  usuarios adicionales al administrador principal (los 3 del Pro + 2 de regalo).
+- Para activarla: Firebase Console → Firestore → users → documento de la cuenta → agregar el campo
+  licenciaCompleta (boolean) = true. No hace falta tocar accesoTotal. El cliente la ve al volver a
+  abrir o recargar SaiTeck. Para quitarla: licenciaCompleta = false.
+- La app no puede activarla por su cuenta (reglas de Firestore). El límite de usuarios lo aplican la
+  pantalla y nipPerfil.
+- Los avisos de límite de usuarios solo sugieren "Actualiza a Pro" a las cuentas del plan Básico.
+- Service worker v18.
+- Despliegue: reglas, functions y hosting juntos. No requiere cambios de IAM.
+
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
