@@ -1,6 +1,6 @@
 // ui.js - Módulo para manejo de la interfaz de usuario
 import { leerColor, mezclar } from './tema.js';
-import { escaparHTML as esc, fechaLocalDesdeISO, esFechaISOValida, redondearCantidad, stockVisible, stockFaltante } from './util.js';
+import { escaparHTML as esc, fechaLocalDesdeISO, esFechaISOValida, redondearCantidad, stockVisible, stockFaltante, cifraTarjeta } from './util.js';
 import { dialogos } from './dialogos.js';
 //
 // Todo dato capturado por usuarios se inserta con esc(): evita inyectar código
@@ -423,31 +423,31 @@ export class UIManager {
             <div class="stats-grid">
                 <div class="stat-card is-clickable" id="statTotalVentas" role="button" tabindex="0" aria-label="Ver tickets de ventas">
                     <h4>Total Ventas</h4>
-                    <div class="stat-value">${reporte.cantidadVentas}</div>
+                    ${cifraTarjeta(reporte.cantidadVentas)}
                 </div>
                 <div class="stat-card">
                     <h4>Ingresos Totales</h4>
-                    <div class="stat-value">$${reporte.totalVentas.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.totalVentas.toFixed(2)}`)}
                 </div>
                 <div class="stat-card">
                     <h4>Costos Proveedores</h4>
-                    <div class="stat-value">$${reporte.totalCostos.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.totalCostos.toFixed(2)}`)}
                 </div>
                 <div class="stat-card is-success">
                     <h4>Utilidad bruta</h4>
-                    <div class="stat-value">$${reporte.ganancia.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.ganancia.toFixed(2)}`)}
                     <small>${porcentajeGanancia}% de margen</small>
                 </div>
                 ${reporte.cantidadDevoluciones > 0 ? `
                 <div class="stat-card">
                     <h4>Devoluciones</h4>
-                    <div class="stat-value">${reporte.cantidadDevoluciones}</div>
+                    ${cifraTarjeta(reporte.cantidadDevoluciones)}
                     <small>−$${Math.abs(reporte.totalDevoluciones || 0).toFixed(2)} ya restado de los ingresos</small>
                 </div>` : ''}
                 ${reporte.totalFiado ? `
                 <div class="stat-card is-warning">
                     <h4>Vendido a fiado</h4>
-                    <div class="stat-value">$${reporte.totalFiado.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.totalFiado.toFixed(2)}`)}
                     <small>Parte de los ingresos que aún no se cobra</small>
                 </div>` : ''}
             </div>
@@ -1062,15 +1062,15 @@ export class UIManager {
             <div class="stats-grid">
                 <div class="stat-card">
                     <h4>Pedidos</h4>
-                    <div class="stat-value">${reporte.cantidadPedidos}</div>
+                    ${cifraTarjeta(reporte.cantidadPedidos)}
                 </div>
                 <div class="stat-card is-info">
                     <h4>Productos Comprados</h4>
-                    <div class="stat-value">${reporte.cantidadProductos}</div>
+                    ${cifraTarjeta(reporte.cantidadProductos)}
                 </div>
                 <div class="stat-card is-warning">
                     <h4>Total Gastado</h4>
-                    <div class="stat-value">$${reporte.totalCompras.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.totalCompras.toFixed(2)}`)}
                 </div>
             </div>
         `;
@@ -1124,25 +1124,25 @@ export class UIManager {
             <div class="stats-grid">
                 <div class="stat-card is-success">
                     <h4>🟢 Entradas (Ventas)</h4>
-                    <div class="stat-value">$${reporte.entradas.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.entradas.toFixed(2)}`)}
                     <small>${reporte.cantidadVentas} venta(s)</small>
                 </div>
                 <div class="stat-card is-danger">
                     <h4>🔴 Salidas (Proveedores)</h4>
-                    <div class="stat-value">$${reporte.salidasProveedor.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.salidasProveedor.toFixed(2)}`)}
                     <small>${reporte.cantidadCompras} compra(s)</small>
                 </div>
                 <div class="stat-card is-warning">
                     <h4>🔴 Salidas (Cambio a clientes)</h4>
-                    <div class="stat-value">$${reporte.salidasCambio.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.salidasCambio.toFixed(2)}`)}
                 </div>
                 <div class="stat-card is-danger">
                     <h4>🔴 Salidas (Gastos)</h4>
-                    <div class="stat-value">$${(reporte.salidasGastos || 0).toFixed(2)}</div>
+                    ${cifraTarjeta(`$${(reporte.salidasGastos || 0).toFixed(2)}`)}
                 </div>
                 <div class="stat-card ${netoPositivo ? 'is-success' : 'is-danger'}">
                     <h4>${reporte.neto >= 0 ? '📈' : '📉'} Flujo Neto (Caja)</h4>
-                    <div class="stat-value">$${reporte.neto.toFixed(2)}</div>
+                    ${cifraTarjeta(`$${reporte.neto.toFixed(2)}`)}
                 </div>
             </div>
 

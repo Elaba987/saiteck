@@ -14,6 +14,15 @@ export function escaparHTML(valor) {
     return String(valor ?? '').replace(/[&<>"']/g, c => ENTIDADES_HTML[c]);
 }
 
+/**
+ * Cifra grande de una tarjeta. Lleva su número de caracteres para que glass.css
+ * reduzca la letra cuando no cabe, en vez de partir el importe en dos renglones.
+ */
+export function cifraTarjeta(valor) {
+    const texto = String(valor ?? '');
+    return `<div class="stat-value" style="--cifras:${Math.max(1, texto.length)}">${escaparHTML(texto)}</div>`;
+}
+
 /** Convierte a número de forma estricta: '', null, '12abc' → NaN */
 export function leerNumero(valor) {
     if (typeof valor === 'number') return Number.isFinite(valor) ? valor : NaN;

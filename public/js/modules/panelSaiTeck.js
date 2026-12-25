@@ -10,7 +10,7 @@
 //   Solicitudes   formularios de la página de ventas
 //   Historial     quién cambió planes, cuentas y pagos, y quién generó claves
 
-import { escaparHTML as esc, aFechaISOLocal, fechaLocalDesdeISO, sumarDiasISO, sinAcentos } from './util.js';
+import { escaparHTML as esc, aFechaISOLocal, fechaLocalDesdeISO, sumarDiasISO, sinAcentos, cifraTarjeta } from './util.js';
 import { llamarFuncion, llamarComoAdministracion } from './servidor.js';
 import { descargarArchivoTexto } from './descargas.js';
 import { mensajeDeError } from './errores.js';
@@ -326,7 +326,7 @@ export class PanelSaiTeck {
         const hoy = this._hoy;
         const activos = this._clientes.filter(c => !c.archivado);
         const cuantos = e => activos.filter(c => estadoDePago(c, hoy) === e).length;
-        const dato = (titulo, valor, clase) => `<div class="stat-card ${clase}"><h4>${titulo}</h4><div class="stat-value">${valor}</div></div>`;
+        const dato = (titulo, valor, clase) => `<div class="stat-card ${clase}"><h4>${titulo}</h4>${cifraTarjeta(valor)}</div>`;
         $('stkResumen').innerHTML = dato('Vencidos', cuantos('vencido'), 'is-danger')
             + dato(`Vencen en ${DIAS_AVISO} días`, cuantos('porVencer'), 'is-warning')
             + dato('Al corriente', cuantos('alCorriente'), 'is-success')

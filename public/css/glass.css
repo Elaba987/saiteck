@@ -552,7 +552,11 @@ tr.is-dimmed td { opacity: 0.6; }
 .stat-card.is-warning { --stat-a: var(--color-advertencia-rgb); --stat-b: var(--color-advertencia-rgb); color: var(--color-on-advertencia); }
 .stat-card.is-info    { --stat-a: var(--color-secundario-rgb); --stat-b: var(--color-primario-rgb); }
 .stat-card h4 { font-size: 13px; letter-spacing: 0.02em; }
-.stat-card .stat-value { font-family: var(--font-display); font-weight: 800; font-size: 30px; overflow-wrap: anywhere; }
+/* El importe nunca se parte: si no cabe, la letra se reduce al ancho de la tarjeta.
+   --cifras (número de caracteres) la pone cifraTarjeta() en util.js. 0.71 = ancho
+   máximo por carácter (Sora) respecto al tamaño de la letra. */
+.stat-card { container-type: inline-size; }
+.stat-card .stat-value { --cifra-max: 30px; font-family: var(--font-display); font-weight: 800; font-size: var(--cifra-max); font-size: min(var(--cifra-max), calc(100cqi / (var(--cifras, 1) * 0.71))); white-space: nowrap; }
 
 /* ===================== ALERTAS Y PANELES INFORMATIVOS ===================== */
 .alert { border-radius: var(--radius-sm); border: 1px solid transparent; border-left-width: 4px; }
@@ -1450,4 +1454,4 @@ p.stk-notas { margin: 6px 0; }
 .stk-subtitulo { margin: 24px 0 10px; }
 #stkResumen { margin-bottom: 16px; }
 #modalStkContenido textarea { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--glass-line); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--ink); font: inherit; resize: vertical; }
-@media (max-width: 600px) { #stkResumen { grid-template-columns: 1fr 1fr; gap: 10px; } #stkResumen .stat-value { font-size: 22px; } }
+@media (max-width: 600px) { #stkResumen { grid-template-columns: 1fr 1fr; gap: 10px; } #stkResumen .stat-value { --cifra-max: 22px; } }

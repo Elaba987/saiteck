@@ -471,3 +471,15 @@ Panel SaiTeck: administración de clientes, licencias, claves de productos y sol
 ********************************************************************************************************
 ********************************************************************************************************
 
+V 1.7.2 - 25 de Diciembre de 2026
+Importes completos en las tarjetas
+- En el Dashboard, los Reportes y el Panel SaiTeck, los importes grandes ya no se parten en dos renglones:
+  la letra se reduce al ancho de la tarjeta. Los importes que ya cabían se ven igual o casi igual.
+- Service worker v25.
+- Despliegue: hosting.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+
