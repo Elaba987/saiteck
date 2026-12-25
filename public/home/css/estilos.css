@@ -675,3 +675,40 @@ footer{ background: var(--c-sidebar-2); color:#c4cad9; padding: 56px 0 26px; }
 }
 .contact-grid > *, .form-row > *{ min-width:0; }
 .field input, .field select, .field textarea{ width:100%; min-width:0; }
+
+/* Campo trampa contra bots (debe ir vacío) */
+.campo-trampa{ position:absolute !important; left:-9999px !important; width:1px; height:1px; opacity:0; }
+.contact-form{ position:relative; }
+
+/* ============================================================
+   VANESSA — conversación
+   ============================================================ */
+.vanessa-chat{ max-height: min(560px, calc(100vh - 60px)); width: 360px; }
+.vanessa-body{ display:flex; flex-direction:column; gap:10px; min-height:220px; max-height: 400px; }
+.vanessa-msg a{ color: var(--c-primario); font-weight:600; text-decoration:underline; }
+.vanessa-msg.yo{
+    align-self:flex-end; background: var(--grad-brand); color:#fff; border:none;
+    border-radius: 16px 4px 16px 16px;
+}
+.vanessa-msg.escribiendo{ display:flex; gap:5px; padding:14px 16px; width:auto; }
+.vanessa-msg.escribiendo span{ width:7px; height:7px; border-radius:50%; background: var(--ink-mute); animation: vpunto 1s infinite ease-in-out; }
+.vanessa-msg.escribiendo span:nth-child(2){ animation-delay:.15s; }
+.vanessa-msg.escribiendo span:nth-child(3){ animation-delay:.3s; }
+@keyframes vpunto{ 0%,80%,100%{ opacity:.3; transform:translateY(0);} 40%{ opacity:1; transform:translateY(-3px);} }
+.vanessa-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+.vanessa-chips button{
+    font-family: var(--font-body); font-size:12.5px; font-weight:600; color: var(--c-primario);
+    background:#fff; border:1.5px solid rgba(102,126,234,.35); border-radius:20px; padding:6px 11px; cursor:pointer;
+}
+.vanessa-chips button:hover{ background: var(--c-primario); color:#fff; }
+.vanessa-wa{
+    align-self:flex-start; background:#25d366; color:#fff; font-size:13px; font-weight:700;
+    padding:8px 14px; border-radius:20px;
+}
+.vanessa-input input{ color: var(--ink); background:#fff; }
+.vanessa-input input:focus{ outline:none; border-color: var(--c-primario); }
+.vanessa-input button{ cursor:pointer; opacity:1; }
+@media (max-width: 560px){
+    .vanessa-chat{ width: calc(100vw - 96px - 16px); }
+    .vanessa-body{ max-height: 55vh; }
+}
