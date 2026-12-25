@@ -387,3 +387,18 @@ Página de ventas en /home
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.6.2 - 24 de Diciembre de 2026
+Corrección: /home daba "demasiadas redirecciones"
+- Se quitó la redirección /home -> /home/ de firebase.json. Firebase la aplicaba también a /home/,
+  que se redirigía a sí misma sin fin (ERR_TOO_MANY_REDIRECTS).
+- Firebase ya agrega la diagonal por su cuenta al abrir /home, porque existe home/index.html.
+- Si un navegador guardó la redirección rota, hay que borrar su caché o abrir /home en una ventana
+  de incógnito.
+- Service worker v20.
+- Despliegue: hosting.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
