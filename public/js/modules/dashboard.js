@@ -1,6 +1,6 @@
 // dashboard.js - Panel de control con alertas de stock y próximas visitas
 
-import { escaparHTML, costoVenta, stockFaltante, redondearMoneda } from './util.js';
+import { escaparHTML, costoVenta, stockFaltante, redondearMoneda, cifraTarjeta } from './util.js';
 import { calcularPorPedir } from './reposicion.js';
 import { Reloj } from './reloj.js';
 
@@ -74,22 +74,22 @@ export class DashboardManager {
         contenedor.innerHTML = `
             <div class="stat-card is-clickable" data-section="reportes" role="button" tabindex="0" aria-label="Ver reportes de ventas">
                 <h4>Ventas Hoy</h4>
-                <div class="stat-value">$${stats.ventasHoy.toFixed(2)}</div>
+                ${cifraTarjeta(`$${stats.ventasHoy.toFixed(2)}`)}
             </div>
             ${this._tarjetaUtilidad(stats)}
             ${veProveedores ? `
             <div class="stat-card is-clickable" data-section="proveedores" role="button" tabindex="0" aria-label="Ver proveedores">
                 <h4>Proveedores Hoy</h4>
-                <div class="stat-value">${stats.proveedoresHoy}</div>
+                ${cifraTarjeta(stats.proveedoresHoy)}
             </div>` : ''}
             <div class="stat-card is-clickable" data-section="productos" role="button" tabindex="0" aria-label="Ver productos por pedir">
                 <h4>Por pedir</h4>
-                <div class="stat-value">${stats.productosPorPedir}</div>
+                ${cifraTarjeta(stats.productosPorPedir)}
             </div>
             ${stats.porCobrar === null ? '' : `
             <div class="stat-card is-clickable ${stats.porCobrar > 0 ? 'is-warning' : ''}" data-dashboard-accion="clientes">
                 <h4>Por cobrar (fiado)</h4>
-                <div class="stat-value">$${stats.porCobrar.toFixed(2)}</div>
+                ${cifraTarjeta(`$${stats.porCobrar.toFixed(2)}`)}
             </div>`}
         `;
 
@@ -110,14 +110,14 @@ export class DashboardManager {
             return `
             <div class="stat-card is-success">
                 <h4>Utilidad bruta hoy</h4>
-                <div class="stat-value">${dinero(stats.utilidadBruta)}</div>
+                ${cifraTarjeta(dinero(stats.utilidadBruta))}
                 <small class="text-muted">Ventas − costo de lo vendido</small>
             </div>`;
         }
         return `
             <div class="stat-card ${stats.utilidadEstimada >= 0 ? 'is-success' : 'is-danger'}">
                 <h4>Utilidad estimada del día</h4>
-                <div class="stat-value">${dinero(stats.utilidadEstimada)}</div>
+                ${cifraTarjeta(dinero(stats.utilidadEstimada))}
                 <details class="stat-detalle">
                     <summary>Ver detalle</summary>
                     <div>Utilidad bruta: ${dinero(stats.utilidadBruta)}</div>
