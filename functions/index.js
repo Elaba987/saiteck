@@ -14,6 +14,8 @@
 //   mpRenovarTokens      Renueva cada día los tokens que vencen en menos de 30 días
 //   nipPerfil            Verifica el NIP de un perfil y emite sus permisos
 //   paquetesProductos    Canje de claves de paquetes de productos y su administración (V 1.1)
+//   panelSaiTeck         Canje de licencias y panel de administración de SaiTeck (V 1.7)
+//   solicitudLanding     Recibe el formulario de la página de ventas (V 1.7)
 //
 // Secretos (Secret Manager):
 //   firebase functions:secrets:set MP_CLIENT_ID
@@ -38,6 +40,9 @@ const cuentas = require('./cuentasMP');
 const ordenes = require('./ordenesMP');
 const nip = require('./nip');
 const planes = require('./planes');
+const paquetes = require('./paquetes');
+const panelDatos = require('./panelDatos');
+const panel = require('./panel');
 const { registrar } = require('./registroMP');
 
 admin.initializeApp();
@@ -92,6 +97,32 @@ function resumenRespuesta(result, extra = {}) {
         ...(e ? { codigo: e.code || null, error: e.message || null, detalles: e.details || null } : {}),
         ...(!e && result.status >= 400 ? { error: b.message || b.error || null } : {})
     };
+}
+
+/** ¿La cuenta administra SaiTeck? (functions/.env: SAITECK_ADMIN_UIDS) */
+function esAdminSaiTeck(uid) {
+    return paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS).has(uid);
+}
+
+/** V 1.7: las cuentas que administran SaiTeck tienen el plan Pro sin activarlo a mano */
+async function asegurarPlanPro(cuentaRef) {
+    if (!planes.esAccesoTotal(await cuentaRef.get())) await cuentaRef.set({ accesoTotal: true }, { merge: true });
+}
+
+/**
+ * Panel y paquetes: la cuenta debe administrar SaiTeck y el perfil en uso ser
+ * administrador con NIP vigente (un empleado de esa cuenta no entra).
+ */
+function administracionAutorizada(usuario, res) {
+    if (!esAdminSaiTeck(usuario.uid)) {
+        res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Esta acción es solo para la administración de SaiTeck' });
+        return false;
+    }
+    if (!nip.adminVigente(usuario, Date.now())) {
+        res.status(403).json({ ok: false, codigo: 'nip-vencido', error: 'Verifica tu NIP de administrador para continuar' });
+        return false;
+    }
+    return true;
 }
 
 function soloPost(req, res) {
@@ -619,6 +650,8 @@ exports.nipPerfil = onRequest(
             }
 
             // NIP correcto: el token de la cuenta pasa a llevar el rol y permisos del perfil
+            const administraSaiTeck = esAdminSaiTeck(uid);
+            if (administraSaiTeck) await asegurarPlanPro(base);
             const raiz = await base.get();
             const claims = nip.calcularClaims(perfilId, resultado.perfil, planes.planDeDocumento(raiz), Date.now());
             await admin.auth().setCustomUserClaims(uid, claims);
@@ -626,7 +659,8 @@ exports.nipPerfil = onRequest(
             res.status(200).json({
                 ok: true,
                 perfil: datosPublicosPerfil(perfilId, resultado.perfil),
-                vigenteHasta: claims.perfilHasta
+                vigenteHasta: claims.perfilHasta,
+                ...(administraSaiTeck ? { administraSaiTeck: true } : {})
             });
         } catch (err) {
             console.error('[nipPerfil] Error:', err);
@@ -643,12 +677,12 @@ exports.nipPerfil = onRequest(
 //                    Marca la clave como usada y copia la lista a
 //                    users/{uid}/paquetesCanjeados/{huella}. Repetir el canje
 //                    con la misma cuenta devuelve la misma lista (no la gasta dos veces).
-//   soyAdmin         ¿La cuenta administra los paquetes de SaiTeck?
+//   soyAdmin         ¿La cuenta administra SaiTeck? Si es así asegura su plan Pro y
+//                    dice cuántas solicitudes y pagos hay pendientes.
 //   validarLista, crearPaquete, listarPaquetes, activarPaquete,
 //   generarClaves, listarClaves, anularClave
 //                    Solo cuentas en SAITECK_ADMIN_UIDS (functions/.env).
 // ═══════════════════════════════════════════════════════════════════════════════
-const paquetes = require('./paquetes');
 const { FieldValue } = require('firebase-admin/firestore');
 
 function milis(fecha) {
@@ -718,7 +752,6 @@ exports.paquetesProductos = onRequest(
         if (!s.ok) { res.status(400).json(s); return; }
 
         const db = admin.firestore();
-        const esAdminSaiTeck = paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS).has(uid);
         const marca = FieldValue.serverTimestamp;
 
         try {
@@ -732,12 +765,15 @@ exports.paquetesProductos = onRequest(
                 return;
             }
 
-            if (s.accion === 'soyAdmin') { res.status(200).json({ ok: true, admin: esAdminSaiTeck }); return; }
-
-            if (!esAdminSaiTeck) {
-                res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Esta acción es solo para la administración de SaiTeck' });
+            if (s.accion === 'soyAdmin') {
+                if (!esAdminSaiTeck(uid)) { res.status(200).json({ ok: true, admin: false }); return; }
+                // Aquí y no solo en nipPerfil: con un único perfil la app entra sin pedir el NIP
+                await asegurarPlanPro(db.collection('users').doc(uid));
+                res.status(200).json({ ok: true, admin: true, ...await panel.pendientes(db) });
                 return;
             }
+
+            if (!administracionAutorizada(usuario, res)) return;
 
             if (s.accion === 'validarLista') {
                 const r = paquetes.parsearLista(s.lista);
@@ -756,6 +792,7 @@ exports.paquetesProductos = onRequest(
                     nombre: s.nombre, descripcion: s.descripcion, productos: r.productos,
                     total: r.productos.length, activo: true, creadoPor: uid, creadoEn: marca()
                 });
+                await panel.anotar(db, usuario, `Creó el paquete «${s.nombre}» con ${r.productos.length} productos`);
                 res.status(200).json({ ok: true, id: ref.id, total: r.productos.length });
                 return;
             }
@@ -776,8 +813,10 @@ exports.paquetesProductos = onRequest(
 
             if (s.accion === 'activarPaquete') {
                 const ref = db.collection('paquetesProductos').doc(s.paqueteId);
-                if (!(await ref.get()).exists) { res.status(404).json({ ok: false, error: 'Paquete no encontrado' }); return; }
+                const paquete = await ref.get();
+                if (!paquete.exists) { res.status(404).json({ ok: false, error: 'Paquete no encontrado' }); return; }
                 await ref.update({ activo: s.activo });
+                await panel.anotar(db, usuario, `${s.activo ? 'Activó' : 'Desactivó'} el paquete «${paquete.data().nombre}»`);
                 res.status(200).json({ ok: true });
                 return;
             }
@@ -805,6 +844,7 @@ exports.paquetesProductos = onRequest(
                     claves.push(clave);
                 }
                 await lote.commit();
+                await panel.anotar(db, usuario, `Generó ${claves.length} clave(s) del paquete «${paqSnap.data().nombre}»${s.nota ? ` (${s.nota})` : ''}`);
                 res.status(200).json({ ok: true, claves, lote: loteId, paquete: paqSnap.data().nombre });
                 return;
             }
@@ -827,14 +867,78 @@ exports.paquetesProductos = onRequest(
                     if (!snap.exists) return { ok: false, error: 'Clave no encontrada' };
                     if (snap.data().estado !== 'disponible') return { ok: false, error: 'Solo se anulan claves sin usar' };
                     tx.update(ref, { estado: 'anulada', anuladaEn: marca() });
-                    return { ok: true };
+                    return { ok: true, clave: snap.data() };
                 });
+                if (r.ok) await panel.anotar(db, usuario, `Anuló la clave SAI-…-${r.clave.sufijo} del paquete «${r.clave.paqueteNombre}»`);
+                delete r.clave;
                 res.status(200).json(r);
                 return;
             }
         } catch (err) {
             console.error('[paquetesProductos] Error:', s.accion, err);
             res.status(500).json({ ok: false, error: 'Error interno. Intenta de nuevo.' });
+        }
+    }
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FUNCIÓN: panelSaiTeck (V 1.7)
+// Clientes, pagos, licencias permanentes y solicitudes de la página de ventas
+// (panel.js). Todo es solo para SAITECK_ADMIN_UIDS con NIP de administrador
+// vigente, salvo:
+//   canjearLicencia  { clave }  administrador de cualquier cuenta: activa su
+//                    licencia permanente con una clave de un solo uso.
+// ═══════════════════════════════════════════════════════════════════════════════
+exports.panelSaiTeck = onRequest(
+    { cors: true, region: 'us-central1' },
+    async (req, res) => {
+        if (!soloPost(req, res)) return;
+        const usuario = await usuarioAutenticado(req, res);
+        if (!usuario) return;
+
+        const s = panelDatos.validarPanel(req.body);
+        if (!s.ok) { res.status(400).json(s); return; }
+
+        if (s.accion === 'canjearLicencia') {
+            if (!nip.adminVigente(usuario, Date.now())) {
+                res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Solo un administrador puede activar la licencia. Verifica tu NIP.' });
+                return;
+            }
+        } else if (!administracionAutorizada(usuario, res)) return;
+
+        try {
+            const r = await panel.ejecutar({ db: admin.firestore(), auth: admin.auth() }, s, usuario,
+                paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS));
+            res.status(r.codigo === 'bloqueado' ? 429 : 200).json(r);
+        } catch (err) {
+            console.error('[panelSaiTeck] Error:', s.accion, err);
+            res.status(500).json({ ok: false, codigo: 'interno', error: 'Error interno. Intenta de nuevo.' });
+        }
+    }
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FUNCIÓN: solicitudLanding (V 1.7)
+// Formulario público de la página de ventas. firebase.json la publica en el
+// mismo sitio como /api/solicitud, por eso no necesita CORS. Pocas instancias y
+// un tope diario (panelDatos.js) limitan el costo de un ataque.
+// ═══════════════════════════════════════════════════════════════════════════════
+exports.solicitudLanding = onRequest(
+    { cors: false, region: 'us-central1', maxInstances: 2 },
+    async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        if (!soloPost(req, res)) return;
+        const s = panelDatos.validarFormulario(req.body);
+        if (!s.ok) { res.status(400).json(s); return; }
+        // Al bot se le responde igual que a una persona, para que no lo intente de otra forma
+        if (s.bot) { res.status(200).json({ ok: true }); return; }
+        try {
+            const ip = String(req.get('fastly-client-ip') || req.get('x-forwarded-for') || req.ip || '').split(',')[0].trim();
+            const r = await panel.recibirSolicitud({ db: admin.firestore() }, s, ip);
+            res.status(r.ok ? 200 : 429).json(r);
+        } catch (err) {
+            console.error('[solicitudLanding] Error:', err);
+            res.status(500).json({ ok: false, codigo: 'interno', error: 'No se pudo enviar. Intenta de nuevo o escríbenos por WhatsApp.' });
         }
     }
 );

@@ -12,15 +12,15 @@
 // decida si lo omite o le actualiza nombre y precios.
 //
 // La administración de SaiTeck (cuentas en SAITECK_ADMIN_UIDS del servidor)
-// crea los paquetes y genera las claves desde la misma app.
+// crea los paquetes y genera las claves en Panel SaiTeck → Claves de productos.
 
 import { StorageManager } from './storage.js';
 import { sinAcentos, sinDuplicar } from './util.js';
-import { mensajeDeError, codigoCompleto } from './errores.js';
+import { codigoCompleto } from './errores.js';
+import { llamarFuncion, llamarComoAdministracion } from './servidor.js';
 
-const URL_PAQUETES = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net/paquetesProductos';
+const FUNCION = 'paquetesProductos';
 const COLECCION_CANJES = 'paquetesCanjeados';
-const TIEMPO_SERVIDOR_MS = 30000;
 
 /** Orden de columnas de la plantilla (el mismo que la tabla de productos) */
 export const COLUMNAS_PLANTILLA = ['Clave', 'Nombre producto', 'Precio de compra', 'Precio de venta', 'Stock', 'Granel'];
@@ -92,36 +92,13 @@ export class PaquetesManager {
         this.usuarios = usuariosManager;
         this.auditoria = auditoriaManager;
         this._enCurso = new Set();
-        this._soyAdmin = null;
     }
 
     /** Llama a la Cloud Function. Devuelve siempre un objeto { ok, ... } */
-    async _llamar(cuerpo) {
-        if (!window.currentUser) return { ok: false, error: 'No hay sesión iniciada' };
-        if (!StorageManager.hayRed()) return { ok: false, error: 'Necesitas conexión a internet' };
-        const idToken = await window.currentUser.getIdToken();
-        const controlador = new AbortController();
-        const temporizador = setTimeout(() => controlador.abort(), TIEMPO_SERVIDOR_MS);
-        try {
-            const r = await fetch(URL_PAQUETES, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
-                body: JSON.stringify(cuerpo),
-                signal: controlador.signal
-            });
-            let datos = {};
-            try { datos = await r.json(); } catch (_) { /* sin cuerpo */ }
-            if (!r.ok && datos.ok === undefined) datos.ok = false;
-            if (!datos.ok && !datos.error) {
-                datos.error = mensajeDeError('PAQ-001', 'El servidor de paquetes no respondió bien. Intenta de nuevo en unos minutos.', { status: r.status });
-            }
-            return datos;
-        } catch (error) {
-            return { ok: false, error: mensajeDeError('PAQ-001', 'No se pudo contactar al servidor. Revisa tu conexión.', error?.name === 'AbortError' ? { sinConexion: true } : error) };
-        } finally {
-            clearTimeout(temporizador);
-        }
-    }
+    _llamar(cuerpo) { return llamarFuncion(FUNCION, cuerpo, 'PAQ-001'); }
+
+    /** Igual, para la administración de SaiTeck: pide el NIP si su sesión venció */
+    _administrar(cuerpo) { return llamarComoAdministracion(this.usuarios, FUNCION, cuerpo, 'PAQ-001'); }
 
     // ─── Cliente: canjear y cargar ──────────────────────────────────────────
 
@@ -181,22 +158,22 @@ export class PaquetesManager {
 
     // ─── Administración de SaiTeck ──────────────────────────────────────────
 
+    /** ¿La cuenta administra SaiTeck? El servidor le asegura el plan Pro y dice qué hay pendiente */
     async soyAdmin() {
-        if (this._soyAdmin !== null) return this._soyAdmin;
         const r = await this._llamar({ accion: 'soyAdmin' });
-        if (r.ok) this._soyAdmin = r.admin === true;
-        return r.admin === true;
+        return {
+            admin: r.ok && r.admin === true,
+            pendientes: { solicitudes: r.solicitudesNuevas || 0, vencidos: r.pagosVencidos || 0, porVencer: r.pagosPorVencer || 0 }
+        };
     }
 
-    olvidarSesion() { this._soyAdmin = null; }
-
-    validarLista(lista)                        { return this._llamar({ accion: 'validarLista', lista }); }
-    crearPaquete(nombre, descripcion, lista)   { return this._llamar({ accion: 'crearPaquete', nombre, descripcion, lista }); }
-    listarPaquetes()                           { return this._llamar({ accion: 'listarPaquetes' }); }
-    activarPaquete(paqueteId, activo)          { return this._llamar({ accion: 'activarPaquete', paqueteId, activo }); }
-    generarClaves(paqueteId, cantidad, nota)   { return this._llamar({ accion: 'generarClaves', paqueteId, cantidad, nota }); }
-    listarClaves(paqueteId)                    { return this._llamar({ accion: 'listarClaves', paqueteId }); }
-    anularClave(id)                            { return this._llamar({ accion: 'anularClave', id }); }
+    validarLista(lista)                        { return this._administrar({ accion: 'validarLista', lista }); }
+    crearPaquete(nombre, descripcion, lista)   { return this._administrar({ accion: 'crearPaquete', nombre, descripcion, lista }); }
+    listarPaquetes()                           { return this._administrar({ accion: 'listarPaquetes' }); }
+    activarPaquete(paqueteId, activo)          { return this._administrar({ accion: 'activarPaquete', paqueteId, activo }); }
+    generarClaves(paqueteId, cantidad, nota)   { return this._administrar({ accion: 'generarClaves', paqueteId, cantidad, nota }); }
+    listarClaves(paqueteId)                    { return this._administrar({ accion: 'listarClaves', paqueteId }); }
+    anularClave(id)                            { return this._administrar({ accion: 'anularClave', id }); }
 
     /** Plantilla CSV para preparar listas en Excel */
     static plantillaCSV() {

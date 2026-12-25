@@ -25,6 +25,7 @@ export const TIPOS_OPERACION = {
     PRODUCTOS_IMPORTAR:         { label: 'Cargó productos de un paquete',  icono: '📦📥', categoria: 'Productos' },
     PRODUCTOS_ACTUALIZAR_PAQUETE: { label: 'Actualizó precios con un paquete', icono: '📦💲', categoria: 'Productos' },
     PAQUETE_CANJEAR:            { label: 'Canjeó clave de paquete',        icono: '🔑📦', categoria: 'Productos' },
+    LICENCIA_ACTIVAR:           { label: 'Activó la licencia permanente',  icono: '🔑⭐', categoria: 'Configuración' },
     PRODUCTO_ELIMINAR:          { label: 'Eliminó producto',               icono: '📦🗑️', categoria: 'Productos' },
     PRODUCTO_STOCK_REDUCIDO:    { label: 'Stock reducido por venta',       icono: '📉',   categoria: 'Productos' },
     PRODUCTO_STOCK_REPUESTO:    { label: 'Stock repuesto por devolución',  icono: '📈',   categoria: 'Productos' },

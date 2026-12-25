@@ -117,6 +117,27 @@ async function limpiarCacheFirestoreAlSalir() {
   }
 }
 
+// Cuenta suspendida o eliminada con la app abierta: el SDK no cierra la sesión por
+// sí solo, así que se comprueba cada 15 min. Las ventas sin enviar se conservan
+// en el equipo (ver limpiarCacheFirestoreAlSalir).
+const CADA_CUANTO_REVISAR_CUENTA_MS = 15 * 60 * 1000;
+const CLAVE_CIERRE = 'saiteck.motivoCierre';
+
+async function revisarCuentaActiva() {
+  const user = window.auth.currentUser;
+  if (!user || !navigator.onLine) return;
+  try {
+    await user.getIdToken(true);
+  } catch (error) {
+    // Cualquier otra falla (red, servidor) no cierra la sesión
+    if (!['auth/user-disabled', 'auth/user-not-found'].includes(error?.code)) return;
+    sessionStorage.setItem(CLAVE_CIERRE, error.code);
+    await window.auth.signOut();
+  }
+}
+setInterval(revisarCuentaActiva, CADA_CUANTO_REVISAR_CUENTA_MS);
+window.revisarCuentaActiva = revisarCuentaActiva;
+
 window.auth.onAuthStateChanged(async (user) => {
   // Al cerrar sesión (o cambiar de cuenta) se recarga la página: así no quedan
   // en memoria datos, perfil activo ni escuchas en vivo de la cuenta anterior.
@@ -193,6 +214,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Formulario de login
   const loginForm = document.getElementById('loginForm');
   if (loginForm) {
+    const motivo = sessionStorage.getItem(CLAVE_CIERRE);
+    if (motivo) {
+      sessionStorage.removeItem(CLAVE_CIERRE);
+      document.getElementById('loginError').textContent = obtenerMensajeError({ code: motivo });
+    }
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email     = document.getElementById('loginEmail').value;
@@ -255,6 +281,7 @@ function obtenerMensajeError(error) {
     'auth/email-already-in-use':   'Este email ya está registrado',
     'auth/invalid-email':          'Email inválido',
     'auth/user-not-found':         'Usuario no encontrado',
+    'auth/user-disabled':          'Tu cuenta está suspendida. Tus datos siguen guardados: escríbenos por WhatsApp al 56 2774 4203 para reactivarla.',
     'auth/wrong-password':         'Contraseña incorrecta',
     'auth/weak-password':          'La contraseña es muy débil',
     'auth/too-many-requests':      'Demasiados intentos. Intenta más tarde',

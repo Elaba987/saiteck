@@ -31,7 +31,7 @@ export const CAUSAS = {
  *   GEN general · SES sesión · PER perfiles y NIP · VEN ventas · CAJ caja ·
  *   CLI clientes y fiado · GAS gastos · PRD productos e inventario ·
  *   PRV proveedores · PED pedidos · REP reportes · CFG configuración ·
- *   MP Mercado Pago · ESC escáner · PAQ paquetes de productos · SYN sincronización
+ *   MP Mercado Pago · ESC escáner · PAQ paquetes de productos · PNL Panel SaiTeck · LIC licencia · SYN sincronización
  */
 export const CODIGOS = {
     // ── General ──
@@ -147,6 +147,11 @@ export const CODIGOS = {
     'PAQ-001': 'No se pudo contactar al servidor de paquetes',
     'PAQ-002': 'No se pudo marcar el paquete como cargado',
     'PAQ-003': 'No se pudieron leer los paquetes de la cuenta',
+
+    // ── Panel SaiTeck y licencias ──
+    'PNL-001': 'No se pudo contactar al servidor del Panel SaiTeck',
+    'PNL-002': 'No se pudo enviar el correo para cambiar la contraseña',
+    'LIC-001': 'No se pudo activar la licencia permanente',
 
     // ── Sincronización ──
     'SYN-001': 'No se pudo activar el modo sin conexión en este navegador',

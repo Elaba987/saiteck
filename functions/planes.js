@@ -63,6 +63,11 @@ function planDeDocumento(raiz) {
     return planDeCuenta(datos.accesoTotal, datos.licenciaCompleta, datos.usuariosExtra);
 }
 
+/** ¿La cuenta ya tiene todas las funciones (Pro o Licencia completa)? */
+function esAccesoTotal(raiz) {
+    return planDeDocumento(raiz).id !== 'basico';
+}
+
 function milisegundos(fecha) {
     if (!fecha) return 0;
     if (typeof fecha.toMillis === 'function') return fecha.toMillis();
@@ -85,5 +90,5 @@ function perfilesHabilitados(perfiles, plan) {
 
 module.exports = {
     PERMISOS_BASICO, PERMISOS_PRO, PLANES, USUARIOS_EXTRA_MAXIMO,
-    planDeCuenta, planDeDocumento, perfilesHabilitados
+    planDeCuenta, planDeDocumento, esAccesoTotal, perfilesHabilitados
 };

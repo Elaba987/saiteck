@@ -447,3 +447,27 @@ Página de ventas: Vanessa contesta preguntas, contacto y limpieza
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.7 - 24 de Diciembre de 2026
+Panel SaiTeck: administración de clientes, licencias, claves de productos y solicitudes
+- Nueva sección "Panel SaiTeck" en el menú, solo para las cuentas de SAITECK_ADMIN_UIDS con un perfil
+  administrador y NIP vigente. Lo comprueba el servidor en cada acción. Esas cuentas tienen Pro automático.
+- Clientes: contacto, plan, usuarios extra, cuota, fecha del próximo pago, historial de pagos y
+  recordatorio por WhatsApp. También muestra las cuentas de SaiTeck que aún no tienen ficha.
+- Licencias: claves LIC-XXXX-XXXX-XXXX-XXXX de un solo uso. El cliente la escribe en Configuración → Cuenta
+  y su licencia permanente queda activa.
+- Claves de productos: el panel de paquetes se movió de Productos a esta sección y ahora pide NIP vigente.
+- Solicitudes: el formulario de la página de ventas llega aquí (/api/solicitud), con freno de spam, y se
+  convierte en cliente con un botón.
+- Cuentas: crear la del cliente desde su ficha (contraseña temporal que se muestra una sola vez) y
+  suspenderla o reactivarla sin tocar sus datos. Quien está suspendido ve el motivo al entrar.
+- Avisos dentro de la app: solicitudes nuevas, pagos vencidos y pagos por vencer.
+- Historial: quién cambió planes, cuentas y pagos, y quién generó o anuló claves.
+- Funciones nuevas: panelSaiTeck y solicitudLanding. Service worker v24.
+- Despliegue: reglas, functions y hosting juntos.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+

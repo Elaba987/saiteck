@@ -219,6 +219,16 @@ Soporte: Revisar la función paquetesProductos en los logs de Cloud Functions.
 | PAQ-002 | No se pudo marcar el paquete como cargado |
 | PAQ-003 | No se pudieron leer los paquetes de la cuenta |
 
+### PNL y LIC: Panel SaiTeck y licencias
+
+Soporte: Revisar la función panelSaiTeck en los logs de Cloud Functions.
+
+| Código | Qué falló |
+|---|---|
+| PNL-001 | No se pudo contactar al servidor del Panel SaiTeck |
+| PNL-002 | No se pudo enviar el correo para cambiar la contraseña |
+| LIC-001 | No se pudo activar la licencia permanente |
+
 ### SYN: Sincronización
 
 Soporte: Pedir recargar la página. Si se repite, revisar reglas de Firestore y cuotas del proyecto.

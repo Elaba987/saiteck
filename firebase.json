@@ -25,6 +25,13 @@
         }
       },
       {
+        "source": "/api/solicitud",
+        "function": {
+          "functionId": "solicitudLanding",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

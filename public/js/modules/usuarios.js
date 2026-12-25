@@ -143,7 +143,7 @@ export class UsuariosManager {
     // SUSCRIPCIÓN DE CUENTA
     // Devuelve los permisos máximos que permite el plan contratado.
     // window.cuentaAccesoTotal, cuentaLicenciaCompleta y cuentaUsuariosExtra los carga firebase-config.js
-    // al autenticar. TÚ los controlas en Firestore Console, en users/{uid}:
+    // al autenticar. Se cambian en el Panel SaiTeck (o en Firestore, en users/{uid}):
     //   accesoTotal: true/false (Pro/Básico) · licenciaCompleta: true (Licencia completa)
     //   usuariosExtra: número de usuarios comprados aparte
     // ─────────────────────────────────────────────────────────
@@ -214,6 +214,12 @@ export class UsuariosManager {
         // solo admin + plan Pro (ver puedeVerAdministracion()).
         if (permiso === 'administracion') {
             return this.puedeVerAdministracion();
+        }
+
+        // Panel SaiTeck: solo un administrador de una cuenta que administra
+        // SaiTeck (lo dice el servidor al entrar, y lo comprueba en cada acción)
+        if (permiso === 'saiteck') {
+            return Boolean(this.esAdministrador() && window.cuentaAdministraSaiTeck === true);
         }
 
         const efectivos = this._resolverPermisosEfectivos(this.usuarioActual);
@@ -394,6 +400,8 @@ export class UsuariosManager {
         const r = await this._llamarServidorNIP({ accion: 'verificar', perfilId, nip: String(nip) });
         this._recordarResultadoServidor(perfilId, r);
         if (r.ok) {
+            // Las cuentas que administran SaiTeck son Pro: el servidor lo acaba de activar si faltaba
+            if (r.administraSaiTeck) window.cuentaAccesoTotal = true;
             await window.currentUser.getIdToken(true);       // el token ya trae rol y permisos
             await this._guardarVerificadorLocal(perfilId, nip);
         }
