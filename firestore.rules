@@ -19,6 +19,14 @@ service cloud.firestore {
     match /clavesCanje/{id}       { allow read, write: if false; }
     match /canjeIntentos/{id}     { allow read, write: if false; }
 
+    // ── Panel SaiTeck (V 1.7) ──
+    // Clientes con sus contactos y pagos, claves de licencia y solicitudes de la
+    // página de ventas: solo las Cloud Functions (panelSaiTeck, solicitudLanding).
+    match /clientesSaiTeck/{documento=**}    { allow read, write: if false; }
+    match /clavesLicencia/{id}               { allow read, write: if false; }
+    match /solicitudesLanding/{id}           { allow read, write: if false; }
+    match /solicitudesLimite/{id}            { allow read, write: if false; }
+
     // Órdenes de Point: el dueño sigue su estado en tiempo real; escribe el servidor
     match /mpOrdenes/{orderId} {
       allow get: if request.auth != null && resource.data.uid == request.auth.uid;
@@ -36,9 +44,9 @@ service cloud.firestore {
       // public/js/modules/planes.js). licenciaCompleta: true = Licencia completa
       // (pago único), equivale a Pro. usuariosExtra: usuarios comprados aparte,
       // se suman a los del plan. La app solo puede crearlo como Básico.
-      // Cambiar el plan se hace desde la consola de Firebase o con el Admin
-      // SDK, que no pasan por estas reglas. maxUsuarios ya no se usa (el plan
-      // fija los usuarios adicionales: Básico 1, Pro 3, Licencia completa 5; lo
+      // Cambiar el plan se hace desde el Panel SaiTeck, con una clave de
+      // licencia o en la consola de Firebase, que no pasan por estas reglas.
+      // maxUsuarios ya no se usa (el plan fija los usuarios adicionales: Básico 1, Pro 3, Licencia completa 5; lo
       // aplica nipPerfil).
       allow read: if esDueno();
       allow create: if esDueno()

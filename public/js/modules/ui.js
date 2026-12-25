@@ -125,6 +125,7 @@ export class UIManager {
             { id: 'proveedores',    icono: '🚚', texto: 'Proveedores y Pedidos' },
             { id: 'reportes',       icono: '📈', texto: 'Reportes' },
             { id: 'administracion', icono: '🛡️', texto: 'Administración' },
+            { id: 'saiteck',        icono: '🏢', texto: 'Panel SaiTeck' },
             { id: 'configuracion',  icono: '⚙️', texto: 'Configuración' }
         ];
         // C-21: cada opción es operable con teclado (Tab para enfocar, Enter/Espacio

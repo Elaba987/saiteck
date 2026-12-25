@@ -1441,3 +1441,11 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 .paquete-tarjeta { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(var(--color-primario-rgb), 0.3); background: var(--glass-bg-strong); }
 .paquete-tarjeta .acciones { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .paquete-tarjeta .acciones input { width: 80px; padding: 6px 8px; }
+
+/* ── V 1.7: Panel SaiTeck ── */
+.menu-aviso { margin-left: auto; min-width: 22px; padding: 2px 7px; border-radius: 999px; background: var(--color-peligro); color: var(--color-on-peligro); font-size: 12px; font-weight: 700; text-align: center; }
+.stk-datos { flex: 1 1 320px; min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.stk-notas { white-space: pre-line; }
+p.stk-notas { margin: 6px 0; }
+.stk-subtitulo { margin: 24px 0 10px; }
+#stkResumen { margin-bottom: 16px; }

@@ -1,8 +1,8 @@
 // planes.js - Planes de SaiTeck: Básico, Pro y Licencia completa
 //
 // Un solo lugar para lo que incluye cada plan. El plan de la cuenta lo marcan
-// tres campos de users/{uid}, que solo se cambian desde la consola de Firebase o
-// con el Admin SDK:
+// tres campos de users/{uid}, que solo se cambian desde el Panel SaiTeck, con una
+// clave de licencia o en la consola de Firebase:
 //   accesoTotal:      false = Básico, true = Pro
 //   licenciaCompleta: true  = Licencia completa (pago único, sin vencimiento).
 //                     Basta por sí sola, sea cual sea accesoTotal.
