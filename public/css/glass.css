@@ -181,6 +181,16 @@ h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; }
     box-shadow: 0 10px 24px -8px rgba(var(--color-primario-rgb), 0.6);
 }
 
+/* Si la lista no cabe, se desplaza con una barra discreta (sin la nativa blanca).
+   Firefox no conoce ::-webkit-scrollbar y usa las propiedades estándar. */
+.menu::-webkit-scrollbar { width: 6px; }
+.menu::-webkit-scrollbar-thumb { background: rgba(var(--color-on-sidebar-rgb), 0.28); border-radius: 6px; }
+.menu::-webkit-scrollbar-thumb:hover { background: rgba(var(--color-on-sidebar-rgb), 0.45); }
+.menu::-webkit-scrollbar-track { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+    .menu { scrollbar-width: thin; scrollbar-color: rgba(var(--color-on-sidebar-rgb), 0.28) transparent; }
+}
+
 .subtitle-sidebar,
 .user-email small,
 .legal-links-sidebar,
@@ -943,6 +953,27 @@ td .info-tag { min-width: 140px; }
     .auth-logo { height: 180px; }
     .profile-logo { height: 160px; }
     .sidebar-logo { max-width: 150px; }
+}
+
+/* Menú lateral en pantallas de poca altura: primero se recorta el margen
+   transparente del logo (el dibujo conserva su tamaño) y, si aún falta espacio,
+   se juntan las opciones. En pantallas altas no cambia nada. */
+@media (max-height: 860px) {
+    .sidebar-logo { aspect-ratio: 8 / 5; object-fit: cover; object-position: 50% 43%; }
+}
+@media (max-height: 720px), (max-height: 800px) and (max-width: 1024px) {
+    .sidebar-header { margin-bottom: 14px; }
+    .menu-item { padding-top: 9px; padding-bottom: 9px; margin: 5px 0; }
+}
+@media (max-height: 620px) {
+    .sidebar-logo { max-width: 110px; margin-bottom: 4px; }
+    .sidebar-header { margin-bottom: 10px; }
+    .user-info-bottom { margin-top: 8px; padding-top: 10px; }
+    .legal-links-sidebar { margin-top: 0; padding: 4px 0 0; }
+}
+@media (max-height: 500px) {
+    .sidebar-logo { max-width: 90px; }
+    .subtitle-sidebar { display: none; }
 }
 
 /* ===================== REPORTES ===================== */

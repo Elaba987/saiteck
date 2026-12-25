@@ -483,3 +483,16 @@ Importes completos en las tarjetas
 ********************************************************************************************************
 ********************************************************************************************************
 
+V 1.7.3 - 25 de Diciembre de 2026
+Menú lateral completo en pantallas de poca altura
+- El menú ya no se recorta bajo el logo en computadoras con poca altura (por ejemplo, Windows al 125 %):
+  se aprovecha el margen vacío del logo y, solo si hace falta, se juntan un poco las opciones.
+- Si aun así no cabe, la barra de desplazamiento es delgada y del color del menú, no la blanca de Windows.
+- Service worker v26.
+- Despliegue: hosting.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+
