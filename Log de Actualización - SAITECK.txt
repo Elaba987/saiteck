@@ -428,3 +428,22 @@ Página de ventas: tarjetas de paquetes de pie
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.6.5 - 24 de Diciembre de 2026
+Página de ventas: Vanessa contesta preguntas, contacto y limpieza
+- Vanessa contesta preguntas sobre precios, planes, licencia, complementos, paquetes, cobro con
+  tarjeta, dispositivos, lector, granel, fiado, caja y más, sin IA externa (home/js/vanessa.js).
+  Entiende faltas de ortografía y sinónimos, recuerda de qué plan se habla, recomienda un plan en
+  3 preguntas y, si no sabe algo, manda a WhatsApp o correo en lugar de inventar.
+- Contacto: WhatsApp 56 2774 4203 y saiteck.contacto@gmail.com en la página y en Vanessa.
+- El formulario manda la solicitud a /api/solicitud (panel de administrador, llega con la V 1.7).
+  Si el servidor no responde, ofrece enviarla por WhatsApp o correo. Lleva campo trampa contra bots.
+- Limpieza: se quitaron las etiquetas pequeñas sobre los títulos, las viñetas bajo los botones del
+  inicio, la franja de características, las etiquetas de las secciones de detalle y la versión del pie.
+- Service worker v23.
+- Despliegue: hosting.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
