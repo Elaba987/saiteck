@@ -16,13 +16,6 @@
       "**/node_modules/**",
       "**/*.xcf"
     ],
-    "redirects": [
-      {
-        "source": "/home",
-        "destination": "/home/",
-        "type": 301
-      }
-    ],
     "rewrites": [
       {
         "source": "/mp/oauth/callback",
