@@ -649,17 +649,13 @@ footer{ background: var(--c-sidebar-2); color:#c4cad9; padding: 56px 0 26px; }
 .plan-badge.gold{ background: linear-gradient(135deg,#f6c75e,#e08e2b); color:#2d1d00; }
 .plan-price .amount{ font-size:44px; }
 
-.addons{ position:relative; z-index:2; margin-top:26px; display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
-.addon{
-    display:flex; align-items:center; gap:18px;
-    background: rgba(255,255,255,.06); border:1.5px dashed rgba(255,255,255,.22); border-radius: var(--radius-md); padding: 14px 22px 14px 14px;
-}
-.addon img{ width:96px; height:96px; object-fit:cover; border-radius:12px; flex-shrink:0; }
-.addon-copy{ flex:1; }
-.addon strong{ color:#fff; font-family: var(--font-display); font-size:16.5px; }
-.addon p{ color:#c4cad9; font-size:13.5px; margin-top:4px; }
-.addon .amount{ font-family: var(--font-display); font-size:26px; font-weight:800; color:#fff; white-space:nowrap; text-align:right; }
-.addon .amount small{ display:block; font-size:12px; font-weight:500; color:#c4cad9; }
+.addons{ position:relative; z-index:2; margin-top:26px; display:grid; grid-template-columns: repeat(3,1fr); gap:26px; align-items:stretch; }
+.addons-intro{ align-self:center; padding: 10px 6px; }
+.addons-intro h3{ color:#fff; font-size:26px; margin: 4px 0 14px; line-height:1.25; }
+.addons-intro p{ color:#c4cad9; font-size:15px; }
+.addons-intro .ptag{ font-family: var(--font-mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#a9b4ff; }
+.addon-card{ border-style:dashed; }
+.addon-card > p{ flex:1; }
 .compare th:not(:first-child), .compare td:not(:first-child){ width:130px; }
 .compare tfoot small{ font-size:12px; font-weight:500; color:#c4cad9; }
 
@@ -670,12 +666,12 @@ footer{ background: var(--c-sidebar-2); color:#c4cad9; padding: 56px 0 26px; }
 
 @media (max-width: 1100px){
     .plans-grid{ grid-template-columns: 1fr 1fr; }
-    .addons{ grid-template-columns: 1fr; }
+    .addons{ grid-template-columns: 1fr 1fr; }
+    .addons-intro{ grid-column: 1 / -1; }
 }
 @media (max-width: 760px){
     .plans-grid{ grid-template-columns: 1fr; }
-    .addon{ flex-wrap:wrap; }
-    .addon img{ width:72px; height:72px; }
+    .addons{ grid-template-columns: 1fr; }
 }
 .contact-grid > *, .form-row > *{ min-width:0; }
 .field input, .field select, .field textarea{ width:100%; min-width:0; }
