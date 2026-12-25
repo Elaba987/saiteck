@@ -2203,14 +2203,14 @@ class TiendaApp {
     async _actualizarAccesoPanelSaiTeck() {
         if (!this.usuariosManager.esAdministrador()) return;
         const perfil = this.usuariosManager.obtenerUsuarioActual()?.id;
-        const { admin, solicitudesNuevas } = await this.paquetesManager.soyAdmin();
+        const { admin, pendientes } = await this.paquetesManager.soyAdmin();
         // Mientras respondía el servidor pudo cambiar el perfil
         if (!admin || this.usuariosManager.obtenerUsuarioActual()?.id !== perfil) return;
         window.cuentaAdministraSaiTeck = true;
         window.cuentaAccesoTotal = true;      // el servidor acaba de asegurar su plan Pro
         this.actualizarMenuSegunPermisos();
         this.actualizarInfoUsuarioEnConfiguracion();
-        this.panelSaiTeck.mostrarAviso(solicitudesNuevas);
+        this.panelSaiTeck.iniciarAvisos(pendientes, async () => (await this.paquetesManager.soyAdmin()));
     }
 
     /** Claves recién generadas y listas de paquetes no quedan a la vista del siguiente perfil */

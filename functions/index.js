@@ -678,7 +678,7 @@ exports.nipPerfil = onRequest(
 //                    users/{uid}/paquetesCanjeados/{huella}. Repetir el canje
 //                    con la misma cuenta devuelve la misma lista (no la gasta dos veces).
 //   soyAdmin         ¿La cuenta administra SaiTeck? Si es así asegura su plan Pro y
-//                    dice cuántas solicitudes de la página de ventas hay sin atender.
+//                    dice cuántas solicitudes y pagos hay pendientes.
 //   validarLista, crearPaquete, listarPaquetes, activarPaquete,
 //   generarClaves, listarClaves, anularClave
 //                    Solo cuentas en SAITECK_ADMIN_UIDS (functions/.env).
@@ -769,7 +769,7 @@ exports.paquetesProductos = onRequest(
                 if (!esAdminSaiTeck(uid)) { res.status(200).json({ ok: true, admin: false }); return; }
                 // Aquí y no solo en nipPerfil: con un único perfil la app entra sin pedir el NIP
                 await asegurarPlanPro(db.collection('users').doc(uid));
-                res.status(200).json({ ok: true, admin: true, solicitudesNuevas: await panel.contarSolicitudesNuevas(db) });
+                res.status(200).json({ ok: true, admin: true, ...await panel.pendientes(db) });
                 return;
             }
 
@@ -792,6 +792,7 @@ exports.paquetesProductos = onRequest(
                     nombre: s.nombre, descripcion: s.descripcion, productos: r.productos,
                     total: r.productos.length, activo: true, creadoPor: uid, creadoEn: marca()
                 });
+                await panel.anotar(db, usuario, `Creó el paquete «${s.nombre}» con ${r.productos.length} productos`);
                 res.status(200).json({ ok: true, id: ref.id, total: r.productos.length });
                 return;
             }
@@ -812,8 +813,10 @@ exports.paquetesProductos = onRequest(
 
             if (s.accion === 'activarPaquete') {
                 const ref = db.collection('paquetesProductos').doc(s.paqueteId);
-                if (!(await ref.get()).exists) { res.status(404).json({ ok: false, error: 'Paquete no encontrado' }); return; }
+                const paquete = await ref.get();
+                if (!paquete.exists) { res.status(404).json({ ok: false, error: 'Paquete no encontrado' }); return; }
                 await ref.update({ activo: s.activo });
+                await panel.anotar(db, usuario, `${s.activo ? 'Activó' : 'Desactivó'} el paquete «${paquete.data().nombre}»`);
                 res.status(200).json({ ok: true });
                 return;
             }
@@ -841,6 +844,7 @@ exports.paquetesProductos = onRequest(
                     claves.push(clave);
                 }
                 await lote.commit();
+                await panel.anotar(db, usuario, `Generó ${claves.length} clave(s) del paquete «${paqSnap.data().nombre}»${s.nota ? ` (${s.nota})` : ''}`);
                 res.status(200).json({ ok: true, claves, lote: loteId, paquete: paqSnap.data().nombre });
                 return;
             }
@@ -863,8 +867,10 @@ exports.paquetesProductos = onRequest(
                     if (!snap.exists) return { ok: false, error: 'Clave no encontrada' };
                     if (snap.data().estado !== 'disponible') return { ok: false, error: 'Solo se anulan claves sin usar' };
                     tx.update(ref, { estado: 'anulada', anuladaEn: marca() });
-                    return { ok: true };
+                    return { ok: true, clave: snap.data() };
                 });
+                if (r.ok) await panel.anotar(db, usuario, `Anuló la clave SAI-…-${r.clave.sufijo} del paquete «${r.clave.paqueteNombre}»`);
+                delete r.clave;
                 res.status(200).json(r);
                 return;
             }
@@ -901,8 +907,8 @@ exports.panelSaiTeck = onRequest(
         } else if (!administracionAutorizada(usuario, res)) return;
 
         try {
-            const quien = { uid: usuario.uid, admins: paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS) };
-            const r = await panel.ejecutar({ db: admin.firestore(), auth: admin.auth() }, s, quien);
+            const r = await panel.ejecutar({ db: admin.firestore(), auth: admin.auth() }, s, usuario,
+                paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS));
             res.status(r.codigo === 'bloqueado' ? 429 : 200).json(r);
         } catch (err) {
             console.error('[panelSaiTeck] Error:', s.accion, err);

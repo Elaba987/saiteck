@@ -26,6 +26,7 @@ service cloud.firestore {
     match /clavesLicencia/{id}               { allow read, write: if false; }
     match /solicitudesLanding/{id}           { allow read, write: if false; }
     match /solicitudesLimite/{id}            { allow read, write: if false; }
+    match /bitacoraSaiTeck/{id}              { allow read, write: if false; }
 
     // Órdenes de Point: el dueño sigue su estado en tiempo real; escribe el servidor
     match /mpOrdenes/{orderId} {

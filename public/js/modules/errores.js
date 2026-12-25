@@ -150,6 +150,7 @@ export const CODIGOS = {
 
     // ── Panel SaiTeck y licencias ──
     'PNL-001': 'No se pudo contactar al servidor del Panel SaiTeck',
+    'PNL-002': 'No se pudo enviar el correo para cambiar la contraseña',
     'LIC-001': 'No se pudo activar la licencia permanente',
 
     // ── Sincronización ──

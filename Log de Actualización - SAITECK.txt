@@ -459,6 +459,10 @@ Panel SaiTeck: administración de clientes, licencias, claves de productos y sol
 - Claves de productos: el panel de paquetes se movió de Productos a esta sección y ahora pide NIP vigente.
 - Solicitudes: el formulario de la página de ventas llega aquí (/api/solicitud), con freno de spam, y se
   convierte en cliente con un botón.
+- Cuentas: crear la del cliente desde su ficha (contraseña temporal que se muestra una sola vez) y
+  suspenderla o reactivarla sin tocar sus datos. Quien está suspendido ve el motivo al entrar.
+- Avisos dentro de la app: solicitudes nuevas, pagos vencidos y pagos por vencer.
+- Historial: quién cambió planes, cuentas y pagos, y quién generó o anuló claves.
 - Funciones nuevas: panelSaiTeck y solicitudLanding. Service worker v24.
 - Despliegue: reglas, functions y hosting juntos.
 

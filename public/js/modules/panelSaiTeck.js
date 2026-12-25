@@ -8,14 +8,17 @@
 //   Licencias     claves de licencia permanente (LIC-…), de un solo uso
 //   Claves de productos   paquetes y claves SAI-… (la pantalla la maneja app.js)
 //   Solicitudes   formularios de la página de ventas
+//   Historial     quién cambió planes, cuentas y pagos, y quién generó claves
 
 import { escaparHTML as esc, aFechaISOLocal, fechaLocalDesdeISO, sumarDiasISO, sinAcentos } from './util.js';
 import { llamarFuncion, llamarComoAdministracion } from './servidor.js';
 import { descargarArchivoTexto } from './descargas.js';
+import { mensajeDeError } from './errores.js';
 
 const FUNCION = 'panelSaiTeck';
 const CODIGO_ERROR = 'PNL-001';
-const DIAS_AVISO = 5;
+const DIAS_AVISO = 5;             // igual que en functions/panel.js
+const CADA_CUANTO_AVISAR_MS = 10 * 60 * 1000;
 
 const PLANES = { basico: 'Básico', pro: 'Pro', completa: 'Licencia permanente' };
 const PERIODOS = { mensual: 'al mes', anual: 'al año', ninguno: 'sin cobro periódico' };
@@ -27,7 +30,7 @@ const ESTADOS_SOLICITUD = {
 const ESTADOS_PAGO = {
     vencido: ['Pago vencido', 'badge-danger', 0], porVencer: ['Por vencer', 'badge-warning', 1],
     alCorriente: ['Al corriente', 'badge-success', 2], sinFecha: ['Sin fecha de pago', 'badge-warning', 3],
-    licencia: ['Licencia permanente', 'badge-solid', 4], sinCobro: ['Sin cobro periódico', 'badge-solid', 5]
+    licencia: ['Sin mensualidad', 'badge-success', 4], sinCobro: ['Sin cobro periódico', 'badge-solid', 5]
 };
 
 /**
@@ -64,6 +67,15 @@ export function formatearLicenciaEscrita(texto) {
     return s ? ['LIC', ...s.match(/.{1,4}/g)].join('-') : 'LIC';
 }
 
+/** "2 solicitudes nuevas · 1 pago vencido" */
+export function textoPendientes({ solicitudes, vencidos, porVencer }) {
+    return [
+        solicitudes && (solicitudes === 1 ? '1 solicitud nueva' : `${solicitudes} solicitudes nuevas`),
+        vencidos && (vencidos === 1 ? '1 pago vencido' : `${vencidos} pagos vencidos`),
+        porVencer && (porVencer === 1 ? `1 pago vence en ${DIAS_AVISO} días o menos` : `${porVencer} pagos vencen en ${DIAS_AVISO} días o menos`)
+    ].filter(Boolean).join(' · ');
+}
+
 const pesos = n => `$${(Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fechaTexto = iso => iso ? fechaLocalDesdeISO(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const momentoTexto = ms => ms ? new Date(ms).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : '';
@@ -86,6 +98,7 @@ export class PanelSaiTeck {
         this._cuentasSinFicha = [];
         this._solicitudes = [];
         this._hoy = aFechaISOLocal(new Date());
+        this._pendientes = { solicitudes: 0, vencidos: 0, porVencer: 0 };
     }
 
     _llamar(cuerpo) { return llamarComoAdministracion(this.usuarios, FUNCION, cuerpo, CODIGO_ERROR); }
@@ -95,23 +108,50 @@ export class PanelSaiTeck {
     /** Al cambiar de perfil o cerrar sesión: nada de los clientes queda en pantalla */
     olvidarSesion() {
         window.cuentaAdministraSaiTeck = false;
+        clearInterval(this._relojAvisos);
         this._reiniciar();
-        for (const id of ['stkClientes', 'stkLicencias', 'stkSolicitudes', 'stkLicenciasTexto', 'modalStkContenido']) {
+        for (const id of ['stkClientes', 'stkLicencias', 'stkSolicitudes', 'stkHistorial', 'stkLicenciasTexto', 'modalStkContenido']) {
             const el = $(id);
             if (el) { el.innerHTML = ''; if ('value' in el) el.value = ''; }
         }
         $('stkLicenciasNuevas')?.classList.add('hidden');
-        this.mostrarAviso(0);
+        this._pintarAviso();
     }
 
-    /** Solicitudes sin atender, junto al menú */
-    mostrarAviso(cantidad) {
+    /**
+     * Avisos dentro de la app: un resumen al entrar y, mientras siga abierta,
+     * otro cuando llega algo nuevo. No se envía nada por correo.
+     * @param {object} pendientes { solicitudes, vencidos, porVencer }
+     * @param {Function} consultar vuelve a preguntar al servidor
+     */
+    iniciarAvisos(pendientes, consultar) {
+        this._avisarPendientes(pendientes);
+        clearInterval(this._relojAvisos);
+        this._relojAvisos = setInterval(async () => {
+            if (document.hidden) return;
+            const reloj = this._relojAvisos;
+            const r = await consultar();
+            // Si no hubo respuesta o ya se cambió de perfil, no hay nada que avisar
+            if (r.admin && reloj === this._relojAvisos && window.cuentaAdministraSaiTeck) this._avisarPendientes(r.pendientes);
+        }, CADA_CUANTO_AVISAR_MS);
+    }
+
+    _avisarPendientes(nuevo) {
+        const antes = this._pendientes;
+        this._pendientes = nuevo;
+        this._pintarAviso();
+        if (!Object.keys(nuevo).some(k => nuevo[k] > antes[k])) return;
+        this.ui.info(`${textoPendientes(nuevo)}.`, { titulo: 'Panel SaiTeck', duracion: 9000 });
+    }
+
+    _pintarAviso() {
+        const cantidad = this._pendientes.solicitudes + this._pendientes.vencidos;
         const menu = document.querySelector('.menu-item[data-section="saiteck"]');
         if (!menu) return;
         menu.querySelector('.menu-aviso')?.remove();
         if (cantidad > 0) {
             menu.insertAdjacentHTML('beforeend',
-                `<span class="menu-aviso" aria-label="${cantidad} solicitudes nuevas">${cantidad > 99 ? '99+' : cantidad}</span>`);
+                `<span class="menu-aviso" title="${esc(textoPendientes(this._pendientes))}" aria-label="${esc(textoPendientes(this._pendientes))}">${cantidad > 99 ? '99+' : cantidad}</span>`);
         }
     }
 
@@ -156,6 +196,7 @@ export class PanelSaiTeck {
         if (pestana === 'licencias') await this._cargarLicencias();
         if (pestana === 'productos') await this.alAbrirPaquetes();
         if (pestana === 'solicitudes') await this._cargarSolicitudes();
+        if (pestana === 'historial') await this._cargarHistorial();
     }
 
     /** Ejecuta en el servidor y avisa. Devuelve la respuesta, o null si falló. */
@@ -183,6 +224,11 @@ export class PanelSaiTeck {
                 const cuenta = this._cuentasSinFicha.find(c => c.uid === id);
                 return this._formPlan(cuenta, cuenta.correo);
             }
+            case 'cliente-cuenta':  return this._formCuenta(cliente);
+            case 'cuenta-suspender': return this._suspender(id, true);
+            case 'cuenta-reactivar': return this._suspender(id, false);
+            case 'cuenta-copiar':    return this._copiar($('stkAcceso'));
+            case 'cuenta-correo':    return this._enviarCorreoContrasena(id);
             case 'cliente-archivar': {
                 if (await this._hacer({ accion: 'archivarCliente', id, archivado: !cliente.archivado },
                     cliente.archivado ? 'Cliente restaurado' : 'Cliente archivado')) await this._cargarClientes();
@@ -238,11 +284,19 @@ export class PanelSaiTeck {
             if (form.dataset.casillas) cuerpo[form.dataset.casillas] = form.elements[form.dataset.casillas].checked;
             const r = await this._hacer(cuerpo);
             if (!r) return;
+            if (cuerpo.accion === 'crearCuenta') {
+                this._mostrarAcceso(r);
+                await this._cargarClientes();
+                return;
+            }
             this.cerrarModal('modalStk');
             this.ui.exito(cuerpo.accion !== 'registrarPago' ? 'Guardado'
                 : r.proximoPago ? `Pago registrado. Próximo pago: ${fechaTexto(r.proximoPago)}` : 'Pago registrado');
             if (cuerpo.solicitudId) await this._cargarSolicitudes();
             else await this._cargarClientes();
+            // Pagó una cuenta suspendida: se ofrece devolverle el acceso
+            const pagado = cuerpo.accion === 'registrarPago' && this._clientes.find(c => c.id === cuerpo.id);
+            if (pagado?.cuenta?.suspendida) await this._suspender(pagado.uid, false);
         });
     }
 
@@ -261,6 +315,10 @@ export class PanelSaiTeck {
         this._clientes = r.clientes;
         this._cuentasSinFicha = r.cuentasSinFicha;
         this._hoy = r.hoy;
+        const cuantos = e => r.clientes.filter(c => !c.archivado && estadoDePago(c, r.hoy) === e).length;
+        this._pendientes.vencidos = cuantos('vencido');
+        this._pendientes.porVencer = cuantos('porVencer');
+        this._pintarAviso();
         this._pintarClientes();
     }
 
@@ -295,6 +353,7 @@ export class PanelSaiTeck {
                     <div class="acciones">
                         <button type="button" class="btn btn-primary btn-sm" data-stk="cuenta-ficha" data-id="${esc(c.uid)}">Crear ficha</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-plan" data-id="${esc(c.uid)}">Cambiar plan</button>
+                        ${this._botonSuspender(c)}
                     </div>
                 </div>`).join('')}</div>` : '';
         $('stkClientes').innerHTML = lista + sinFicha;
@@ -302,7 +361,10 @@ export class PanelSaiTeck {
 
     _etiquetaPlan(cuenta) {
         const extra = cuenta.usuariosExtra ? ` + ${cuenta.usuariosExtra} usuario(s)` : '';
-        return `<span class="badge badge-solid">${esc(PLANES[cuenta.plan] + extra)}</span>`;
+        return `<span class="badge badge-solid">${esc(PLANES[cuenta.plan] + extra)}</span>${cuenta.suspendida ? ' <span class="badge badge-danger">Suspendida</span>' : ''}`;
+    }
+    _botonSuspender(cuenta) {
+        return `<button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-${cuenta.suspendida ? 'reactivar' : 'suspender'}" data-id="${esc(cuenta.uid)}">${cuenta.suspendida ? 'Reactivar' : 'Suspender'}</button>`;
     }
     _ultimoAcceso(cuenta) {
         return cuenta.ultimoAcceso ? `Último acceso: ${esc(momentoTexto(cuenta.ultimoAcceso))}` : 'Nunca ha entrado';
@@ -323,7 +385,7 @@ export class PanelSaiTeck {
             : c.uid ? 'La cuenta ligada ya no existe' : 'Sin cuenta de SaiTeck ligada';
         return `<div class="paquete-tarjeta">
             <div class="stk-datos">
-                <strong>${esc(nombreDe(c))}</strong> ${badge(ESTADOS_PAGO[estado])} ${c.cuenta && c.cuenta.plan !== 'completa' ? this._etiquetaPlan(c.cuenta) : ''}
+                <strong>${esc(nombreDe(c))}</strong> ${badge(ESTADOS_PAGO[estado])} ${c.cuenta ? this._etiquetaPlan(c.cuenta) : ''}
                 ${cobro ? `<br>${esc(cobro)}` : ''}
                 <br><small>${esc([c.negocio && c.contacto, c.telefono, c.correo].filter(Boolean).join(' · ') || 'Sin datos de contacto')}</small>
                 <br><small>${cuenta}</small>
@@ -333,7 +395,8 @@ export class PanelSaiTeck {
                 <button type="button" class="btn btn-primary btn-sm" data-stk="cliente-pago" data-id="${id}">Registrar pago</button>
                 ${wa ? `<a class="btn btn-success btn-sm" href="${esc(wa)}" target="_blank" rel="noopener">${recordatorio ? 'Recordar por WhatsApp' : 'WhatsApp'}</a>` : ''}
                 <button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-pagos" data-id="${id}">Pagos</button>
-                ${c.cuenta ? `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-plan" data-id="${id}">Cambiar plan</button>` : ''}
+                ${c.cuenta ? `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-plan" data-id="${id}">Cambiar plan</button>${this._botonSuspender(c.cuenta)}`
+                    : `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-cuenta" data-id="${id}">Crear cuenta</button>`}
                 <button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-editar" data-id="${id}">Editar</button>
                 <button type="button" class="btn-link" data-stk="cliente-archivar" data-id="${id}">${c.archivado ? 'Restaurar' : 'Archivar'}</button>
             </div>
@@ -354,7 +417,7 @@ export class PanelSaiTeck {
             </div>
             <div class="form-group"><label for="stkCuenta">Correo con el que entra a SaiTeck</label>
                 <input type="email" id="stkCuenta" name="correoCuenta" maxlength="120" value="${esc(c.cuenta?.correo ?? '')}">
-                <small class="field-hint">Déjalo vacío si todavía no tiene cuenta. El plan se cambia aparte, desde su tarjeta.</small></div>
+                <small class="field-hint">Déjalo vacío si todavía no tiene cuenta: la creas después desde su tarjeta.</small></div>
             <div class="form-row">
                 <div class="form-group"><label for="stkPeriodo">Cobro</label><select id="stkPeriodo" name="periodo">${opciones({ mensual: 'Mensual', anual: 'Anual', ninguno: 'Sin cobro periódico' }, c.periodo || 'mensual')}</select></div>
                 <div class="form-group"><label for="stkCuota">Cuota</label><input type="number" id="stkCuota" name="cuota" min="0" step="0.01" value="${v('cuota')}"></div>
@@ -371,6 +434,60 @@ export class PanelSaiTeck {
                 <div class="form-group"><label for="stkExtra">Usuarios extra comprados</label><input type="number" id="stkExtra" name="usuariosExtra" min="0" max="50" step="1" value="${cuenta.usuariosExtra || 0}"></div>
             </div>`, { boton: 'Cambiar plan' }));
     }
+
+    // ─── Cuentas de acceso ──────────────────────────────────────────────────
+
+    _formCuenta(c) {
+        this._abrirFormulario(`Crear cuenta para ${nombreDe(c)}`, this._formulario({ accion: 'crearCuenta', id: c.id }, `
+            <div class="form-group"><label for="stkCorreoNuevo">Correo con el que va a entrar</label><input type="email" id="stkCorreoNuevo" name="correo" maxlength="120" required value="${esc(c.correo ?? '')}"></div>
+            <div class="form-row">
+                <div class="form-group"><label for="stkPlan">Plan</label><select id="stkPlan" name="plan">${opciones(PLANES, 'basico')}</select></div>
+                <div class="form-group"><label for="stkExtra">Usuarios extra comprados</label><input type="number" id="stkExtra" name="usuariosExtra" min="0" max="50" step="1" value="0"></div>
+            </div>`, { boton: 'Crear cuenta' }));
+        this._clienteNuevo = c;
+    }
+
+    /** Datos de acceso recién creados: la contraseña solo se ve esta vez */
+    _mostrarAcceso({ correo, contrasena }) {
+        const texto = `Hola${this._clienteNuevo.contacto ? ` ${this._clienteNuevo.contacto}` : ''}, ya puedes entrar a SaiTeck:\n${window.location.origin}\nCorreo: ${correo}\nContraseña temporal: ${contrasena}`;
+        const wa = enlaceWhatsApp(this._clienteNuevo.telefono, texto);
+        this._abrirFormulario('Cuenta creada', `
+            <p class="section-desc">Mándale estos datos ahora: la contraseña no se vuelve a mostrar. Si prefiere elegir la suya, envíale el correo para cambiarla.</p>
+            <textarea id="stkAcceso" rows="4" readonly aria-label="Datos de acceso">${esc(texto)}</textarea>
+            <div class="btn-row form-actions">
+                ${wa ? `<a class="btn btn-success btn-sm" href="${esc(wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a>` : ''}
+                <button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-copiar">Copiar</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-correo" data-id="${esc(correo)}">Enviar correo para cambiar contraseña</button>
+            </div>`);
+    }
+
+    /** El correo lo manda Firebase, con su plantilla, a la dirección del cliente */
+    async _enviarCorreoContrasena(correo) {
+        try {
+            window.auth.languageCode = 'es';
+            await window.auth.sendPasswordResetEmail(correo);
+            this.ui.exito(`Correo enviado a ${correo}`);
+        } catch (error) {
+            this.ui.error(mensajeDeError('PNL-002', 'No se pudo enviar el correo.', error));
+        }
+    }
+
+    async _suspender(uid, suspender) {
+        const cliente = this._clientes.find(c => c.uid === uid);
+        const cuenta = cliente?.cuenta || this._cuentasSinFicha.find(c => c.uid === uid);
+        const nombre = cliente ? nombreDe(cliente) : cuenta.correo;
+        const ok = await this.ui.confirmar(suspender
+            ? `${nombre} ya no podrá entrar a SaiTeck. Si lo tiene abierto, se cierra en menos de una hora. Sus datos se conservan y puedes reactivarlo cuando quieras.`
+            : `${nombre} podrá volver a entrar con su misma contraseña y todos sus datos.`,
+        suspender ? { titulo: 'Suspender cuenta', textoAceptar: 'Suspender', tipo: 'advertencia' }
+            : { titulo: 'Reactivar cuenta', textoAceptar: 'Reactivar' });
+        if (!ok) return;
+        if (await this._hacer({ accion: 'suspenderCuenta', uid, suspender }, suspender ? 'Cuenta suspendida' : 'Cuenta reactivada')) {
+            await this._cargarClientes();
+        }
+    }
+
+    // ─── Pagos ──────────────────────────────────────────────────────────────
 
     _formPago(c) {
         const periodico = c.periodo !== 'ninguno';
@@ -439,6 +556,17 @@ export class PanelSaiTeck {
         return llamarFuncion(FUNCION, { accion: 'canjearLicencia', clave }, 'LIC-001');
     }
 
+    // ─── Historial ──────────────────────────────────────────────────────────
+
+    async _cargarHistorial() {
+        const caja = $('stkHistorial');
+        const r = await this._llamar({ accion: 'listarBitacora' });
+        if (!r.ok) { caja.textContent = r.error; return; }
+        caja.innerHTML = r.movimientos.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Qué pasó</th><th>Quién</th></tr></thead><tbody>${r.movimientos.map(m => `
+            <tr><td>${esc(momentoTexto(m.en))}</td><td>${esc(m.texto)}</td><td>${esc(m.quien)}</td></tr>`).join('')}</tbody></table></div>`
+            : '<p class="field-hint">Aún no hay movimientos.</p>';
+    }
+
     // ─── Solicitudes de la página de ventas ─────────────────────────────────
 
     async _cargarSolicitudes() {
@@ -447,7 +575,8 @@ export class PanelSaiTeck {
         const r = await this._llamar({ accion: 'listarSolicitudes' });
         if (!r.ok) { caja.textContent = r.error; return; }
         this._solicitudes = r.solicitudes;
-        this.mostrarAviso(r.solicitudes.filter(s => s.estado === 'nueva').length);
+        this._pendientes.solicitudes = r.solicitudes.filter(s => s.estado === 'nueva').length;
+        this._pintarAviso();
         this._pintarSolicitudes();
     }
 

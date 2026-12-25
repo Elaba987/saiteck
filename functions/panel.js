@@ -7,8 +7,15 @@ const p = require('./panelDatos');
 const { planDeDocumento } = require('./planes');
 
 const MAX_CUENTAS = 5000;
+const DIAS_AVISO = 5;            // igual que en public/js/modules/panelSaiTeck.js
+const NOMBRES_PLAN = { basico: 'Básico', pro: 'Pro', completa: 'Licencia permanente' };
 const marca = FieldValue.serverTimestamp;
 const milis = f => (f && typeof f.toMillis === 'function' ? f.toMillis() : null);
+const pesos = n => `$${Number(n).toFixed(2)}`;
+const nombreDe = c => c.negocio || c.contacto || 'Cliente';
+/** Respuesta correcta que además deja una línea en el historial (ver ejecutar) */
+const hecho = (bitacora, datos = {}) => ({ ok: true, ...datos, bitacora });
+const describirPlan = (plan, extra) => NOMBRES_PLAN[plan] + (extra ? ` + ${extra} usuario(s) extra` : '');
 const fallo = (error, codigo = 'datos') => ({ ok: false, codigo, error });
 
 // ─── Clientes ──────────────────────────────────────────────────────────────
@@ -28,7 +35,7 @@ async function leerCuentas({ db, auth }, admins) {
     return new Map(usuarios.map((u, i) => {
         const plan = planDeDocumento(docs[i]);
         return [u.uid, {
-            uid: u.uid, correo: u.email || '', plan: plan.id, usuariosExtra: plan.usuariosExtra || 0,
+            uid: u.uid, correo: u.email || '', suspendida: u.disabled === true, plan: plan.id, usuariosExtra: plan.usuariosExtra || 0,
             creadaEn: Date.parse(u.metadata?.creationTime) || null,
             ultimoAcceso: Date.parse(u.metadata?.lastRefreshTime || u.metadata?.lastSignInTime) || null
         }];
@@ -90,20 +97,65 @@ async function archivarCliente({ db }, s) {
     return { ok: true };
 }
 
-async function cambiarPlan({ db, auth }, s) {
+/** La cuenta de acceso, o null si ya no existe */
+async function buscarCuenta(auth, uid) {
     try {
-        await auth.getUser(s.uid);
+        return await auth.getUser(uid);
     } catch (err) {
         if (err.code !== 'auth/user-not-found') throw err;
-        return fallo('La cuenta ya no existe', 'no-existe');
+        return null;
     }
-    await db.collection('users').doc(s.uid).set({
-        accesoTotal: s.plan !== 'basico',
-        licenciaCompleta: s.plan === 'completa',
-        usuariosExtra: s.usuariosExtra,
-        planCambiadoEn: marca()
-    }, { merge: true });
-    return { ok: true };
+}
+
+const camposDePlan = s => ({
+    accesoTotal: s.plan !== 'basico', licenciaCompleta: s.plan === 'completa', usuariosExtra: s.usuariosExtra
+});
+
+async function cambiarPlan({ db, auth }, s) {
+    const cuenta = await buscarCuenta(auth, s.uid);
+    if (!cuenta) return fallo('La cuenta ya no existe', 'no-existe');
+    const ref = db.collection('users').doc(s.uid);
+    const antes = planDeDocumento(await ref.get());
+    await ref.set({ ...camposDePlan(s), planCambiadoEn: marca() }, { merge: true });
+    return hecho(`Cambió el plan de ${cuenta.email}: ${describirPlan(antes.id, antes.usuariosExtra)} → ${describirPlan(s.plan, s.usuariosExtra)}`);
+}
+
+/**
+ * Crea el acceso de un cliente que ya tiene ficha y lo deja ligado. La
+ * contraseña temporal se devuelve una sola vez y no se guarda.
+ */
+async function crearCuenta({ db, auth }, s) {
+    const ref = db.collection('clientesSaiTeck').doc(s.id);
+    const ficha = await ref.get();
+    if (!ficha.exists) return fallo('El cliente ya no existe', 'no-existe');
+    if (ficha.data().uid && await buscarCuenta(auth, ficha.data().uid)) return fallo('Este cliente ya tiene una cuenta ligada', 'cuenta-ligada');
+    const contrasena = p.generarContrasena();
+    let cuenta;
+    try {
+        cuenta = await auth.createUser({ email: s.correo, password: contrasena });
+    } catch (err) {
+        if (err.code !== 'auth/email-already-exists') throw err;
+        return fallo('Ya existe una cuenta con ese correo. Lígala desde «Editar».', 'cuenta-existente');
+    }
+    const lote = db.batch();
+    lote.set(db.collection('users').doc(cuenta.uid), { ...camposDePlan(s), creadoEn: marca() }, { merge: true });
+    lote.update(ref, { uid: cuenta.uid, actualizadoEn: marca() });
+    await lote.commit();
+    return hecho(`Creó la cuenta ${s.correo} para ${nombreDe(ficha.data())} (${describirPlan(s.plan, s.usuariosExtra)})`,
+        { correo: s.correo, contrasena });
+}
+
+/**
+ * Suspender = deshabilitar el acceso en Firebase Auth; los datos no se tocan.
+ * Una sesión ya abierta se cierra al vencer su token (menos de una hora).
+ */
+async function suspenderCuenta({ auth }, s, { admins }) {
+    if (admins.has(s.uid)) return fallo('La cuenta de la administración no se puede suspender');
+    const cuenta = await buscarCuenta(auth, s.uid);
+    if (!cuenta) return fallo('La cuenta ya no existe', 'no-existe');
+    if ((cuenta.disabled === true) === s.suspender) return { ok: true };
+    await auth.updateUser(s.uid, { disabled: s.suspender });
+    return hecho(`${s.suspender ? 'Suspendió' : 'Reactivó'} la cuenta ${cuenta.email}`);
 }
 
 // ─── Pagos ─────────────────────────────────────────────────────────────────
@@ -125,7 +177,7 @@ async function registrarPago({ db }, s, { uid: autor }) {
         if (nuevo !== anterior) {
             tx.update(ref, { proximoPago: nuevo, diaPago: c.diaPago || Number(nuevo.slice(8)), actualizadoEn: marca() });
         }
-        return { ok: true, proximoPago: nuevo };
+        return hecho(`Registró un pago de ${pesos(s.monto)} de ${nombreDe(c)}`, { proximoPago: nuevo });
     });
 }
 
@@ -153,7 +205,8 @@ async function anularPago({ db }, s, { uid: autor }) {
         const regresar = x.proximoNuevo !== x.proximoAnterior && actual === x.proximoNuevo;
         tx.update(pagoRef, { anulado: true, anuladoEn: marca(), anuladoPor: autor });
         if (regresar) tx.update(ref, { proximoPago: x.proximoAnterior, actualizadoEn: marca() });
-        return { ok: true, proximoPago: regresar ? x.proximoAnterior : actual, fechaRegresada: regresar };
+        return hecho(`Anuló un pago de ${pesos(x.monto)} de ${nombreDe(cliente.data())}`,
+            { proximoPago: regresar ? x.proximoAnterior : actual, fechaRegresada: regresar });
     });
 }
 
@@ -172,7 +225,7 @@ async function generarLicencias({ db }, s, { uid: autor }) {
         claves.push(clave);
     }
     await lote.commit();
-    return { ok: true, claves };
+    return hecho(`Generó ${s.cantidad} clave(s) de licencia${s.nota ? ` (${s.nota})` : ''}`, { claves });
 }
 
 async function listarLicencias({ db, auth }) {
@@ -201,7 +254,7 @@ async function anularLicencia({ db }, s) {
         if (!snap.exists) return fallo('Clave no encontrada', 'no-existe');
         if (snap.data().estado !== 'disponible') return fallo('Solo se anulan claves sin usar');
         tx.update(ref, { estado: 'anulada', anuladaEn: marca() });
-        return { ok: true };
+        return hecho(`Anuló la clave de licencia LIC-…-${snap.data().sufijo}`);
     });
 }
 
@@ -233,7 +286,7 @@ async function canjearLicencia({ db }, s, { uid }) {
         tx.update(claveRef, { estado: 'canjeada', canjeadaPor: uid, canjeadaEn: marca() });
         tx.set(cuentaRef, { licenciaCompleta: true, licenciaDesde: marca() }, { merge: true });
         if (intentosSnap.exists) tx.delete(intentosRef);
-        return { ok: true, repetido: false };
+        return hecho(`Activó su licencia permanente con la clave LIC-…-${c.sufijo}`, { repetido: false });
     });
 }
 
@@ -277,22 +330,65 @@ async function eliminarSolicitud({ db }, s) {
     return { ok: true };
 }
 
-/** Solo el número: se muestra junto al menú al entrar */
-async function contarSolicitudesNuevas(db) {
-    const r = await db.collection('solicitudesLanding').where('estado', '==', 'nueva').count().get();
-    return r.data().count;
+// ─── Avisos e historial ────────────────────────────────────────────────────
+
+/** Lo pendiente, solo en números: se muestra al entrar y junto al menú */
+async function pendientes(db) {
+    const hoy = p.hoyMexico();
+    const [nuevas, porCobrar] = await Promise.all([
+        db.collection('solicitudesLanding').where('estado', '==', 'nueva').count().get(),
+        db.collection('clientesSaiTeck').where('proximoPago', '<=', p.sumarDias(hoy, DIAS_AVISO)).get()
+    ]);
+    const clientes = porCobrar.docs.map(d => d.data()).filter(c => !c.archivado);
+    // Con licencia permanente la mensualidad ya no corre
+    const conCuenta = clientes.filter(c => c.uid && c.periodo === 'mensual');
+    const cuentas = conCuenta.length ? await db.getAll(...conCuenta.map(c => db.collection('users').doc(c.uid))) : [];
+    const licencias = new Set(cuentas.filter(d => planDeDocumento(d).id === 'completa').map(d => d.id));
+    const cobrar = clientes.filter(c => !(c.periodo === 'mensual' && licencias.has(c.uid)));
+    const vencidos = cobrar.filter(c => c.proximoPago < hoy).length;
+    return { solicitudesNuevas: nuevas.data().count, pagosVencidos: vencidos, pagosPorVencer: cobrar.length - vencidos };
+}
+
+/**
+ * Línea del historial. La acción ya se hizo: si esto falla se deja en los logs
+ * y no se le dice al usuario que su acción falló.
+ */
+async function anotar(db, usuario, texto) {
+    try {
+        const perfilId = usuario.perfilId || 'principal';
+        const perfil = await db.collection('users').doc(usuario.uid).collection('perfiles').doc(perfilId).get();
+        await db.collection('bitacoraSaiTeck').add({
+            texto, uid: usuario.uid, correo: usuario.email || '', perfil: perfil.data()?.nombre || '', en: marca()
+        });
+    } catch (err) {
+        console.error('[bitacoraSaiTeck] No se pudo anotar:', texto, err);
+    }
+}
+
+async function listarBitacora({ db }) {
+    const snap = await db.collection('bitacoraSaiTeck').orderBy('en', 'desc').limit(200).get();
+    return { ok: true, movimientos: snap.docs.map(d => {
+        const x = d.data();
+        return { texto: x.texto, quien: [x.perfil, x.correo].filter(Boolean).join(' · '), en: milis(x.en) };
+    }) };
 }
 
 const MANEJADORES = {
-    listarClientes, guardarCliente, archivarCliente, cambiarPlan,
+    listarClientes, guardarCliente, archivarCliente, cambiarPlan, crearCuenta, suspenderCuenta,
     registrarPago, listarPagos, anularPago,
     generarLicencias, listarLicencias, anularLicencia, canjearLicencia,
-    listarSolicitudes, estadoSolicitud, eliminarSolicitud
+    listarSolicitudes, estadoSolicitud, eliminarSolicitud, listarBitacora
 };
 
-/** Ejecuta una solicitud ya validada (panelDatos.validarPanel) y ya autorizada */
-function ejecutar(ctx, solicitud, quien) {
-    return MANEJADORES[solicitud.accion](ctx, solicitud, quien);
+/**
+ * Ejecuta una solicitud ya validada (panelDatos.validarPanel) y ya autorizada.
+ * @param {object} usuario  token verificado (uid, email, perfilId)
+ * @param {Set<string>} admins  cuentas que administran SaiTeck
+ */
+async function ejecutar(ctx, solicitud, usuario, admins) {
+    const { bitacora, ...respuesta } = await MANEJADORES[solicitud.accion](ctx, solicitud, { uid: usuario.uid, admins });
+    if (bitacora) await anotar(ctx.db, usuario, bitacora);
+    return respuesta;
 }
 
-module.exports = { ejecutar, recibirSolicitud, contarSolicitudesNuevas };
+module.exports = { ejecutar, recibirSolicitud, pendientes, anotar };

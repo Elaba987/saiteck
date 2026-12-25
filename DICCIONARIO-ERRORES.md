@@ -226,6 +226,7 @@ Soporte: Revisar la función panelSaiTeck en los logs de Cloud Functions.
 | Código | Qué falló |
 |---|---|
 | PNL-001 | No se pudo contactar al servidor del Panel SaiTeck |
+| PNL-002 | No se pudo enviar el correo para cambiar la contraseña |
 | LIC-001 | No se pudo activar la licencia permanente |
 
 ### SYN: Sincronización

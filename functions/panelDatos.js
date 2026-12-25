@@ -5,6 +5,7 @@
 //   clientesSaiTeck/{id}/pagos   pagos registrados a mano
 //   clavesLicencia/{huella}      claves de licencia permanente, de un solo uso
 //   solicitudesLanding/{id}      formularios enviados desde la página de ventas
+//   bitacoraSaiTeck/{id}         historial: quién cambió planes, cuentas, pagos y claves
 //   solicitudesLimite/{día}      cuántas solicitudes entraron ese día (freno de spam)
 //
 // El plan NO se guarda en la ficha: vive en users/{uid}, que es lo que obedece la app.
@@ -39,6 +40,11 @@ function huellaLicencia(normalizada) {
     return crypto.createHash('sha256').update(`saiteck-licencia:${normalizada}`).digest('hex');
 }
 
+/** Contraseña temporal legible, p. ej. 7KQ2-M9XD-4TRB (60 bits) */
+function generarContrasena() {
+    return paquetes.generarClave().slice(4, 18);
+}
+
 // ─── Fechas (siempre 'YYYY-MM-DD') ─────────────────────────────────────────
 
 function fechaValida(texto) {
@@ -66,6 +72,11 @@ function sumarMeses(fecha, meses, diaPago = Number(fecha.slice(8))) {
     return `${anio}-${String(mes + 1).padStart(2, '0')}-${String(Math.min(diaPago, ultimo)).padStart(2, '0')}`;
 }
 
+/** 'YYYY-MM-DD' ± n días */
+function sumarDias(fecha, dias) {
+    return new Date(Date.parse(`${fecha}T00:00:00Z`) + dias * 86400000).toISOString().slice(0, 10);
+}
+
 /** Próxima fecha tras un pago. Sin cobro periódico no hay próxima fecha. */
 function siguientePago({ periodo, proximoPago, diaPago }, fechaDelPago) {
     if (periodo !== 'mensual' && periodo !== 'anual') return proximoPago || null;
@@ -77,10 +88,10 @@ function siguientePago({ periodo, proximoPago, diaPago }, fechaDelPago) {
 
 const ACCIONES_CLIENTE = ['canjearLicencia'];
 const ACCIONES_ADMIN = [
-    'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan',
+    'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan', 'crearCuenta', 'suspenderCuenta',
     'registrarPago', 'listarPagos', 'anularPago',
     'generarLicencias', 'listarLicencias', 'anularLicencia',
-    'listarSolicitudes', 'estadoSolicitud', 'eliminarSolicitud'
+    'listarSolicitudes', 'estadoSolicitud', 'eliminarSolicitud', 'listarBitacora'
 ];
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -147,8 +158,19 @@ function validarPanel(datos) {
             s.archivado = d.archivado === true;
             break;
 
-        case 'cambiarPlan':
+        case 'suspenderCuenta':
             if (!exigirId('uid')) return mal('Cuenta no válida');
+            s.suspender = d.suspender === true;
+            break;
+
+        case 'crearCuenta':
+        case 'cambiarPlan':
+            if (accion === 'cambiarPlan' && !exigirId('uid')) return mal('Cuenta no válida');
+            if (accion === 'crearCuenta') {
+                if (!exigirId('id')) return mal('Cliente no válido');
+                s.correo = linea(d.correo, 120).toLowerCase();
+                if (!CORREO.test(s.correo)) return mal('Escribe un correo válido para la cuenta');
+            }
             if (!PLANES_VALIDOS.includes(d.plan)) return mal('Plan no válido');
             s.plan = d.plan;
             s.usuariosExtra = Number(d.usuariosExtra ?? 0);
@@ -246,7 +268,7 @@ function cabeSolicitud(registro, conexion) {
 
 module.exports = {
     MAX_LICENCIAS_POR_LOTE, MAX_POR_CONEXION, MAX_POR_DIA, ACCIONES_ADMIN,
-    generarClaveLicencia, normalizarClaveLicencia, huellaLicencia,
-    fechaValida, hoyMexico, sumarMeses, siguientePago,
+    generarClaveLicencia, normalizarClaveLicencia, huellaLicencia, generarContrasena,
+    fechaValida, hoyMexico, sumarMeses, sumarDias, siguientePago,
     validarPanel, validarFormulario, huellaConexion, cabeSolicitud
 };

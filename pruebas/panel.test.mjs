@@ -16,10 +16,17 @@ const datos = requerir('./panelDatos');
 
 const ADMIN = 'admin-saiteck';
 const usuarios = new Map([[ADMIN, 'rodrigo@saiteck.mx']]);
+const suspendidas = new Set();
 const noExiste = () => Object.assign(new Error('no existe'), { code: 'auth/user-not-found' });
 const auth = {
-    async listUsers() { return { users: [...usuarios].map(([uid, email]) => ({ uid, email, metadata: {} })) }; },
-    async getUser(uid) { if (!usuarios.has(uid)) throw noExiste(); return { uid }; },
+    async listUsers() { return { users: [...usuarios].map(([uid, email]) => ({ uid, email, disabled: suspendidas.has(uid), metadata: {} })) }; },
+    async getUser(uid) { if (!usuarios.has(uid)) throw noExiste(); return { uid, email: usuarios.get(uid), disabled: suspendidas.has(uid) }; },
+    async createUser({ email, password }) {
+        if ([...usuarios.values()].includes(email)) throw Object.assign(new Error('existe'), { code: 'auth/email-already-exists' });
+        assert.ok(password.length >= 12);
+        const uid = uidNuevo('nueva'); usuarios.set(uid, email); return { uid };
+    },
+    async updateUser(uid, { disabled }) { if (disabled) suspendidas.add(uid); else suspendidas.delete(uid); },
     async getUserByEmail(correo) {
         const u = [...usuarios].find(([, e]) => e === correo);
         if (!u) throw noExiste();
@@ -32,7 +39,7 @@ let entorno, app, db;
 const hacer = (cuerpo, uid = ADMIN) => {
     const s = datos.validarPanel(cuerpo);
     assert.ok(s.ok, s.error);
-    return panel.ejecutar({ db, auth }, s, { uid, admins: new Set([ADMIN]) });
+    return panel.ejecutar({ db, auth }, s, { uid, email: usuarios.get(uid) }, new Set([ADMIN]));
 };
 const cuentaNueva = () => { const uid = uidNuevo('cli'); usuarios.set(uid, `${uid}@x.mx`); return uid; };
 
@@ -106,7 +113,7 @@ test('solicitudes de la página de ventas: sin duplicar, con tope y convertibles
     const ids = Array.from({ length: 9 }, (_, i) => `solicitud-de-prueba-${i}`);
     assert.equal((await enviar(ids[0])).ok, true);
     assert.equal((await enviar(ids[0])).ok, true);
-    assert.equal(await panel.contarSolicitudesNuevas(db), 1);
+    assert.equal((await panel.pendientes(db)).solicitudesNuevas, 1);
     for (let i = 1; i < 8; i++) assert.equal((await enviar(ids[i])).ok, true);
     assert.equal((await enviar(ids[8])).codigo, 'limite');
     assert.equal((await enviar(ids[8], '2.2.2.2')).ok, true);
@@ -117,12 +124,54 @@ test('solicitudes de la página de ventas: sin duplicar, con tope y convertibles
     const { solicitudes } = await hacer({ accion: 'listarSolicitudes' });
     assert.equal(solicitudes.length, 8);
     assert.equal(solicitudes.find(s => s.id === ids[0]).clienteId, id);
-    assert.equal(await panel.contarSolicitudesNuevas(db), 6);
+    assert.equal((await panel.pendientes(db)).solicitudesNuevas, 6);
+});
+
+test('cuenta nueva desde la ficha, suspensión e historial', async () => {
+    const { id } = await hacer({ accion: 'guardarCliente', negocio: 'Nueva tienda' });
+    const correo = `${uidNuevo('n')}@x.mx`;
+    const r = await hacer({ accion: 'crearCuenta', id, correo, plan: 'pro', usuariosExtra: 1 });
+    assert.match(r.contrasena, /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    assert.equal(r.bitacora, undefined);
+    assert.equal((await hacer({ accion: 'crearCuenta', id, correo: 'otro@x.mx', plan: 'pro' })).codigo, 'cuenta-ligada');
+    const otra = await hacer({ accion: 'guardarCliente', negocio: 'Otra' });
+    assert.equal((await hacer({ accion: 'crearCuenta', id: otra.id, correo, plan: 'pro' })).codigo, 'cuenta-existente');
+
+    const ver = async () => (await hacer({ accion: 'listarClientes' })).clientes.find(c => c.id === id);
+    const { uid, cuenta } = await ver();
+    assert.equal(cuenta.plan, 'pro');
+    await hacer({ accion: 'suspenderCuenta', uid, suspender: true });
+    assert.equal((await ver()).cuenta.suspendida, true);
+    await hacer({ accion: 'suspenderCuenta', uid, suspender: false });
+    assert.equal((await ver()).cuenta.suspendida, false);
+    assert.equal((await hacer({ accion: 'suspenderCuenta', uid: ADMIN, suspender: true })).ok, false);
+
+    const { movimientos } = await hacer({ accion: 'listarBitacora' });
+    const mios = movimientos.filter(m => m.texto.includes(correo)).map(m => m.texto);
+    assert.equal(mios.length, 3);
+    assert.match(mios[0], /^Reactivó/);
+    assert.ok(!JSON.stringify(movimientos).includes(r.contrasena));   // la contraseña no queda guardada
+    assert.match(movimientos[0].quien, /rodrigo@saiteck\.mx/);
+});
+
+test('avisos: cuenta pagos vencidos y por vencer, sin archivados ni licencias', async () => {
+    const antes = await panel.pendientes(db);
+    const hoy = datos.hoyMexico();
+    const con = (dias, extra = {}) => hacer({ accion: 'guardarCliente', negocio: 'A', proximoPago: datos.sumarDias(hoy, dias), ...extra });
+    await con(-1); await con(0); await con(5); await con(6);
+    const { id } = await con(-3);
+    await hacer({ accion: 'archivarCliente', id, archivado: true });
+    const uid = cuentaNueva();
+    await hacer({ accion: 'cambiarPlan', uid, plan: 'completa' });
+    await con(-3, { correoCuenta: `${uid}@x.mx` });
+    const ahora = await panel.pendientes(db);
+    assert.equal(ahora.pagosVencidos - antes.pagosVencidos, 1);
+    assert.equal(ahora.pagosPorVencer - antes.pagosPorVencer, 2);
 });
 
 test('reglas: nadie lee ni escribe los datos del panel desde el navegador', async () => {
     const bd = usarCuenta(entorno, ADMIN, claimsDe());
-    for (const ruta of ['clientesSaiTeck/a', 'clientesSaiTeck/a/pagos/b', 'clavesLicencia/a', 'solicitudesLanding/a', 'solicitudesLimite/a']) {
+    for (const ruta of ['clientesSaiTeck/a', 'clientesSaiTeck/a/pagos/b', 'clavesLicencia/a', 'solicitudesLanding/a', 'solicitudesLimite/a', 'bitacoraSaiTeck/a']) {
         await assert.rejects(bd.doc(ruta).get(), /permission|PERMISSION/, ruta);
         await assert.rejects(bd.doc(ruta).set({ x: 1 }), /permission|PERMISSION/, ruta);
     }

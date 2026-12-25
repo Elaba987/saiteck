@@ -158,10 +158,13 @@ export class PaquetesManager {
 
     // ─── Administración de SaiTeck ──────────────────────────────────────────
 
-    /** ¿La cuenta administra SaiTeck? El servidor le asegura el plan Pro al responder */
+    /** ¿La cuenta administra SaiTeck? El servidor le asegura el plan Pro y dice qué hay pendiente */
     async soyAdmin() {
         const r = await this._llamar({ accion: 'soyAdmin' });
-        return { admin: r.ok && r.admin === true, solicitudesNuevas: r.solicitudesNuevas || 0 };
+        return {
+            admin: r.ok && r.admin === true,
+            pendientes: { solicitudes: r.solicitudesNuevas || 0, vencidos: r.pagosVencidos || 0, porVencer: r.pagosPorVencer || 0 }
+        };
     }
 
     validarLista(lista)                        { return this._administrar({ accion: 'validarLista', lista }); }

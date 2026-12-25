@@ -574,6 +574,7 @@
                         <button type="button" class="detalle-tab-btn" data-stk-tab="licencias">Licencias</button>
                         <button type="button" class="detalle-tab-btn" data-stk-tab="productos">Claves de productos</button>
                         <button type="button" class="detalle-tab-btn" data-stk-tab="solicitudes">Solicitudes</button>
+                        <button type="button" class="detalle-tab-btn" data-stk-tab="historial">Historial</button>
                     </div>
 
                     <div data-stk-panel="clientes">
@@ -586,7 +587,7 @@
                                 <option value="porVencer">Por vencer</option>
                                 <option value="alCorriente">Al corriente</option>
                                 <option value="sinFecha">Sin fecha de pago</option>
-                                <option value="licencia">Licencia permanente</option>
+                                <option value="licencia">Licencia, sin mensualidad</option>
                                 <option value="archivado">Archivados</option>
                             </select>
                             <button type="button" class="btn btn-primary" data-stk="cliente-nuevo">Nuevo cliente</button>
@@ -678,6 +679,11 @@
                             </select>
                         </div>
                         <div id="stkSolicitudes"></div>
+                    </div>
+
+                    <div data-stk-panel="historial" class="hidden">
+                        <p class="section-desc">Últimos 200 cambios de planes, cuentas, pagos y claves.</p>
+                        <div id="stkHistorial"></div>
                     </div>
                 </div>
             </section>
