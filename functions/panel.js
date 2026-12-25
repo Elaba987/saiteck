@@ -277,13 +277,14 @@ async function eliminarSolicitud({ db }, s) {
     return { ok: true };
 }
 
-async function resumen({ db }) {
+/** Solo el número: se muestra junto al menú al entrar */
+async function contarSolicitudesNuevas(db) {
     const r = await db.collection('solicitudesLanding').where('estado', '==', 'nueva').count().get();
-    return { ok: true, solicitudesNuevas: r.data().count };
+    return r.data().count;
 }
 
 const MANEJADORES = {
-    resumen, listarClientes, guardarCliente, archivarCliente, cambiarPlan,
+    listarClientes, guardarCliente, archivarCliente, cambiarPlan,
     registrarPago, listarPagos, anularPago,
     generarLicencias, listarLicencias, anularLicencia, canjearLicencia,
     listarSolicitudes, estadoSolicitud, eliminarSolicitud
@@ -294,4 +295,4 @@ function ejecutar(ctx, solicitud, quien) {
     return MANEJADORES[solicitud.accion](ctx, solicitud, quien);
 }
 
-module.exports = { ejecutar, recibirSolicitud };
+module.exports = { ejecutar, recibirSolicitud, contarSolicitudesNuevas };

@@ -1449,3 +1449,5 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 p.stk-notas { margin: 6px 0; }
 .stk-subtitulo { margin: 24px 0 10px; }
 #stkResumen { margin-bottom: 16px; }
+#modalStkContenido textarea { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--glass-line); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--ink); font: inherit; resize: vertical; }
+@media (max-width: 600px) { #stkResumen { grid-template-columns: 1fr 1fr; gap: 10px; } #stkResumen .stat-value { font-size: 22px; } }

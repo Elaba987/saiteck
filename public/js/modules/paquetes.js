@@ -92,7 +92,6 @@ export class PaquetesManager {
         this.usuarios = usuariosManager;
         this.auditoria = auditoriaManager;
         this._enCurso = new Set();
-        this._soyAdmin = null;
     }
 
     /** Llama a la Cloud Function. Devuelve siempre un objeto { ok, ... } */
@@ -159,14 +158,11 @@ export class PaquetesManager {
 
     // ─── Administración de SaiTeck ──────────────────────────────────────────
 
+    /** ¿La cuenta administra SaiTeck? El servidor le asegura el plan Pro al responder */
     async soyAdmin() {
-        if (this._soyAdmin !== null) return this._soyAdmin;
         const r = await this._llamar({ accion: 'soyAdmin' });
-        if (r.ok) this._soyAdmin = r.admin === true;
-        return r.admin === true;
+        return { admin: r.ok && r.admin === true, solicitudesNuevas: r.solicitudesNuevas || 0 };
     }
-
-    olvidarSesion() { this._soyAdmin = null; }
 
     validarLista(lista)                        { return this._administrar({ accion: 'validarLista', lista }); }
     crearPaquete(nombre, descripcion, lista)   { return this._administrar({ accion: 'crearPaquete', nombre, descripcion, lista }); }

@@ -106,7 +106,7 @@ test('solicitudes de la página de ventas: sin duplicar, con tope y convertibles
     const ids = Array.from({ length: 9 }, (_, i) => `solicitud-de-prueba-${i}`);
     assert.equal((await enviar(ids[0])).ok, true);
     assert.equal((await enviar(ids[0])).ok, true);
-    assert.equal((await hacer({ accion: 'resumen' })).solicitudesNuevas, 1);
+    assert.equal(await panel.contarSolicitudesNuevas(db), 1);
     for (let i = 1; i < 8; i++) assert.equal((await enviar(ids[i])).ok, true);
     assert.equal((await enviar(ids[8])).codigo, 'limite');
     assert.equal((await enviar(ids[8], '2.2.2.2')).ok, true);
@@ -117,7 +117,7 @@ test('solicitudes de la página de ventas: sin duplicar, con tope y convertibles
     const { solicitudes } = await hacer({ accion: 'listarSolicitudes' });
     assert.equal(solicitudes.length, 8);
     assert.equal(solicitudes.find(s => s.id === ids[0]).clienteId, id);
-    assert.equal((await hacer({ accion: 'resumen' })).solicitudesNuevas, 6);
+    assert.equal(await panel.contarSolicitudesNuevas(db), 6);
 });
 
 test('reglas: nadie lee ni escribe los datos del panel desde el navegador', async () => {

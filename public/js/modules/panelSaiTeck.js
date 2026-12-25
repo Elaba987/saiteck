@@ -101,16 +101,11 @@ export class PanelSaiTeck {
             if (el) { el.innerHTML = ''; if ('value' in el) el.value = ''; }
         }
         $('stkLicenciasNuevas')?.classList.add('hidden');
-        this._pintarAviso(0);
+        this.mostrarAviso(0);
     }
 
-    /** Solicitudes sin atender, junto al menú. Si el NIP venció no lo pide: solo no avisa. */
-    async actualizarAviso() {
-        const r = await llamarFuncion(FUNCION, { accion: 'resumen' }, CODIGO_ERROR);
-        if (r.ok) this._pintarAviso(r.solicitudesNuevas);
-    }
-
-    _pintarAviso(cantidad) {
+    /** Solicitudes sin atender, junto al menú */
+    mostrarAviso(cantidad) {
         const menu = document.querySelector('.menu-item[data-section="saiteck"]');
         if (!menu) return;
         menu.querySelector('.menu-aviso')?.remove();
@@ -452,7 +447,7 @@ export class PanelSaiTeck {
         const r = await this._llamar({ accion: 'listarSolicitudes' });
         if (!r.ok) { caja.textContent = r.error; return; }
         this._solicitudes = r.solicitudes;
-        this._pintarAviso(r.solicitudes.filter(s => s.estado === 'nueva').length);
+        this.mostrarAviso(r.solicitudes.filter(s => s.estado === 'nueva').length);
         this._pintarSolicitudes();
     }
 

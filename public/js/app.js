@@ -551,7 +551,6 @@ class TiendaApp {
         this.clientesManager.detenerEscucha();
         this.cajaManager.detenerEscucha();
         this.adminPanelManager?.desactivar();
-        this.paquetesManager.olvidarSesion();
         this.panelSaiTeck.olvidarSesion();
         this._limpiarPaquetesAdmin();
     }
@@ -2204,12 +2203,14 @@ class TiendaApp {
     async _actualizarAccesoPanelSaiTeck() {
         if (!this.usuariosManager.esAdministrador()) return;
         const perfil = this.usuariosManager.obtenerUsuarioActual()?.id;
-        const administra = await this.paquetesManager.soyAdmin();
+        const { admin, solicitudesNuevas } = await this.paquetesManager.soyAdmin();
         // Mientras respondía el servidor pudo cambiar el perfil
-        if (!administra || this.usuariosManager.obtenerUsuarioActual()?.id !== perfil) return;
+        if (!admin || this.usuariosManager.obtenerUsuarioActual()?.id !== perfil) return;
         window.cuentaAdministraSaiTeck = true;
+        window.cuentaAccesoTotal = true;      // el servidor acaba de asegurar su plan Pro
         this.actualizarMenuSegunPermisos();
-        this.panelSaiTeck.actualizarAviso();
+        this.actualizarInfoUsuarioEnConfiguracion();
+        this.panelSaiTeck.mostrarAviso(solicitudesNuevas);
     }
 
     /** Claves recién generadas y listas de paquetes no quedan a la vista del siguiente perfil */

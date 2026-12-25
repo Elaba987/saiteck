@@ -77,7 +77,7 @@ function siguientePago({ periodo, proximoPago, diaPago }, fechaDelPago) {
 
 const ACCIONES_CLIENTE = ['canjearLicencia'];
 const ACCIONES_ADMIN = [
-    'resumen', 'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan',
+    'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan',
     'registrarPago', 'listarPagos', 'anularPago',
     'generarLicencias', 'listarLicencias', 'anularLicencia',
     'listarSolicitudes', 'estadoSolicitud', 'eliminarSolicitud'
@@ -198,7 +198,7 @@ function validarPanel(datos) {
         case 'eliminarSolicitud':
             if (!exigirId('id')) return mal('Solicitud no válida');
             break;
-        default: // resumen y listas: sin datos
+        default: // listas: sin datos
     }
     return s;
 }

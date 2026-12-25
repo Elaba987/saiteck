@@ -104,6 +104,11 @@ function esAdminSaiTeck(uid) {
     return paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS).has(uid);
 }
 
+/** V 1.7: las cuentas que administran SaiTeck tienen el plan Pro sin activarlo a mano */
+async function asegurarPlanPro(cuentaRef) {
+    if (!planes.esAccesoTotal(await cuentaRef.get())) await cuentaRef.set({ accesoTotal: true }, { merge: true });
+}
+
 /**
  * Panel y paquetes: la cuenta debe administrar SaiTeck y el perfil en uso ser
  * administrador con NIP vigente (un empleado de esa cuenta no entra).
@@ -645,13 +650,9 @@ exports.nipPerfil = onRequest(
             }
 
             // NIP correcto: el token de la cuenta pasa a llevar el rol y permisos del perfil
-            let raiz = await base.get();
-            // V 1.7: las cuentas que administran SaiTeck tienen el plan Pro sin activarlo a mano
             const administraSaiTeck = esAdminSaiTeck(uid);
-            if (administraSaiTeck && !planes.esAccesoTotal(raiz)) {
-                await base.set({ accesoTotal: true }, { merge: true });
-                raiz = await base.get();
-            }
+            if (administraSaiTeck) await asegurarPlanPro(base);
+            const raiz = await base.get();
             const claims = nip.calcularClaims(perfilId, resultado.perfil, planes.planDeDocumento(raiz), Date.now());
             await admin.auth().setCustomUserClaims(uid, claims);
 
@@ -676,7 +677,8 @@ exports.nipPerfil = onRequest(
 //                    Marca la clave como usada y copia la lista a
 //                    users/{uid}/paquetesCanjeados/{huella}. Repetir el canje
 //                    con la misma cuenta devuelve la misma lista (no la gasta dos veces).
-//   soyAdmin         ¿La cuenta administra los paquetes de SaiTeck?
+//   soyAdmin         ¿La cuenta administra SaiTeck? Si es así asegura su plan Pro y
+//                    dice cuántas solicitudes de la página de ventas hay sin atender.
 //   validarLista, crearPaquete, listarPaquetes, activarPaquete,
 //   generarClaves, listarClaves, anularClave
 //                    Solo cuentas en SAITECK_ADMIN_UIDS (functions/.env).
@@ -763,7 +765,13 @@ exports.paquetesProductos = onRequest(
                 return;
             }
 
-            if (s.accion === 'soyAdmin') { res.status(200).json({ ok: true, admin: esAdminSaiTeck(uid) }); return; }
+            if (s.accion === 'soyAdmin') {
+                if (!esAdminSaiTeck(uid)) { res.status(200).json({ ok: true, admin: false }); return; }
+                // Aquí y no solo en nipPerfil: con un único perfil la app entra sin pedir el NIP
+                await asegurarPlanPro(db.collection('users').doc(uid));
+                res.status(200).json({ ok: true, admin: true, solicitudesNuevas: await panel.contarSolicitudesNuevas(db) });
+                return;
+            }
 
             if (!administracionAutorizada(usuario, res)) return;
 
