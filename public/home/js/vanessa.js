@@ -133,7 +133,7 @@
     const FICHAS = {
         basico: {
             nombre: 'plan Básico',
-            precio: 'El plan Básico cuesta <b>$169 al mes</b>. Si quieres cobrar con tarjeta, le agregas Mercado Pago Point por $89 al mes más.',
+            precio: 'El plan Básico cuesta <b>$169 al mes</b>, con IVA incluido. Si quieres cobrar con tarjeta, le agregas Mercado Pago Point por $89 al mes más.',
             usuarios: 'El plan Básico incluye al administrador y <b>1 usuario adicional</b>. Si necesitas más, cada usuario extra cuesta $49 al mes.',
             incluye: 'El <b>Básico ($169/mes)</b> trae ventas y caja, devoluciones, inventario con venta por pieza y a granel, clientes y fiado, el tablero del día, el reporte de ventas y tickets, y 1 usuario adicional. No incluye proveedores, pedidos ni reportes avanzados.',
             tarjeta: 'En el Básico el cobro con tarjeta es un complemento de <b>$89 al mes</b>. Con eso cobras en una terminal Mercado Pago Point desde SaiTeck.',
@@ -141,7 +141,7 @@
         },
         pro: {
             nombre: 'plan Pro',
-            precio: 'El plan Pro cuesta <b>$379 al mes</b> y ya incluye el cobro con tarjeta con Mercado Pago Point.',
+            precio: 'El plan Pro cuesta <b>$379 al mes</b>, con IVA incluido, y ya incluye el cobro con tarjeta con Mercado Pago Point.',
             usuarios: 'El plan Pro incluye al administrador y <b>3 usuarios adicionales</b>. Cada usuario extra cuesta $49 al mes.',
             incluye: 'El <b>Pro ($379/mes)</b> trae todo lo del Básico, más el cobro con tarjeta incluido, proveedores y agenda de visitas, pedidos a proveedores, reportes avanzados de ganancias, compras y flujo de dinero, y 3 usuarios adicionales.',
             tarjeta: 'Sí, el Pro ya incluye el cobro con tarjeta en terminales Mercado Pago Point, sin costo extra en SaiTeck.',
@@ -203,7 +203,7 @@
             '¡A ti! Cuando quieras empezar, escríbenos y te ayudamos.'],
           chips: ['Quiero contratar', '¿Qué plan me conviene?'] },
         { id: 'precios', claves: [['precio']], peso: 1, r: [
-            'Estos son los precios:<br>• <b>Básico:</b> $169 al mes<br>• <b>Pro:</b> $379 al mes (incluye cobro con tarjeta)<br>• <b>Licencia permanente:</b> $6,990 en un solo pago, con IVA incluido<br>Complementos: usuario extra $49 al mes y cobro con tarjeta para Básico $89 al mes.'],
+            'Estos son los precios (planes y licencia con IVA incluido):<br>• <b>Básico:</b> $169 al mes<br>• <b>Pro:</b> $379 al mes (incluye cobro con tarjeta)<br>• <b>Licencia permanente:</b> $6,990 en un solo pago<br>Complementos: usuario extra $49 al mes y cobro con tarjeta para Básico $89 al mes.'],
           chips: ['¿Qué plan me conviene?', '¿Qué trae el Básico?', '¿Qué trae el Pro?'] },
         { id: 'comparar', claves: [['comparar'], ['basico', 'pro'], ['cual', 'plan']], peso: 1.2, r: [
             'La diferencia principal: el <b>Básico ($169/mes)</b> cubre ventas, caja, inventario, fiado y el reporte de ventas, con 1 usuario adicional. El <b>Pro ($379/mes)</b> suma cobro con tarjeta incluido, proveedores y pedidos, reportes avanzados de ganancias y 3 usuarios adicionales. La <b>licencia</b> es todo el Pro en un solo pago de $6,990, con 5 usuarios adicionales.'],
@@ -268,7 +268,7 @@
             'Con el plan anual el paquete de productos Completo te sale gratis. Para conocer el precio del plan anual escríbenos por {contacto}.'] },
         // Lo que no está confirmado públicamente: siempre a contacto, sin inventar
         { id: 'factura', claves: [['factura']], peso: 1, accion: 'contacto', r: [
-            'Sobre facturación e IVA te contestamos directo para darte el dato exacto. Escríbenos por {contacto}. Por ahora te puedo decir que la licencia permanente ya incluye IVA.'] },
+            'Sobre facturación e IVA te contestamos directo para darte el dato exacto. Escríbenos por {contacto}. Por ahora te puedo decir que los precios de los planes y de la licencia ya incluyen IVA.'] },
         { id: 'prueba', claves: [['prueba']], peso: 1, accion: 'contacto', r: [
             'Escríbenos por {contacto} y con gusto te mostramos cómo funciona SaiTeck con tus propios productos.'] },
         { id: 'cancelar', claves: [['cancelar']], peso: 1, accion: 'contacto', r: [
