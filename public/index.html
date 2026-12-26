@@ -240,7 +240,7 @@
                                 <tr>
                                     <th>Clave</th>
                                     <th>Nombre</th>
-                                    <th>Precio Compra</th>
+                                    <th id="thPrecioCompra">Precio Compra</th>
                                     <th>Precio Venta</th>
                                     <th>Stock</th>
                                     <th>Acciones</th>
@@ -257,7 +257,11 @@
                 <div class="card">
                     <div class="venta-encabezado">
                         <h3>Realizar Venta</h3>
-                        <div class="espera-barra">
+                        <div class="espera-barra venta-acciones">
+                            <div id="ventaCajaAcciones" class="espera-barra"></div>
+                            <button type="button" id="btnDevolverTicket" class="btn btn-secondary btn-sm hidden">
+                                ↩ Devolver un ticket
+                            </button>
                             <div id="listaEspera" class="espera-lista"></div>
                             <button type="button" id="btnPonerEnEspera" class="btn btn-secondary btn-sm"
                                     title="Aparta esta venta para atender a otro cliente (hasta 3)">
@@ -713,7 +717,7 @@
                     </div>
 
                     <!-- Meta de ventas diaria -->
-                    <div class="config-section">
+                    <div class="config-section" id="seccionMetaVentas">
                         <h4>🎯 Meta de Ventas Diaria</h4>
                         <p class="section-desc">
                             Define cuánto quieres vender cada día. La barra de progreso en el Dashboard
@@ -826,7 +830,7 @@
                     </div>
 
                     <!-- Personalización de Colores -->
-                    <div class="config-section">
+                    <div class="config-section" id="seccionColores">
                         <h4>Personalización de Colores</h4>
                         <p class="section-desc">
                             Personaliza los colores de la aplicación. Los cambios se sincronizarán en todos tus dispositivos.
@@ -989,7 +993,7 @@
             <div id="llegadaAviso" aria-live="polite"></div>
             <div class="table-wrap">
                 <table id="tablaLlegada">
-                    <thead><tr><th>Producto</th><th>Cantidad</th><th>Costo (opcional)</th><th></th></tr></thead>
+                    <thead><tr><th>Producto</th><th>Cantidad</th><th id="thLlegadaCosto">Costo (opcional)</th><th></th></tr></thead>
                     <tbody></tbody>
                 </table>
             </div>
@@ -1222,6 +1226,21 @@
         </div>
     </div>
 
+    <!-- ═══ Elegir el ticket que se devuelve (P-03) ═══ -->
+    <div id="modalBuscarTicket" class="modal-overlay hidden" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>↩ Devolver un ticket</h3>
+                <button class="modal-close" id="cerrarModalBuscarTicket" aria-label="Cerrar">×</button>
+            </div>
+            <div class="form-group">
+                <label for="buscarTicket">Número de ticket o producto</label>
+                <input type="search" id="buscarTicket" autocomplete="off" placeholder="Ej: 1024">
+            </div>
+            <div id="listaTickets" class="scroll-area"></div>
+        </div>
+    </div>
+
     <!-- ═══ Devolución de venta (K-03) ═══ -->
     <div id="modalDevolucion" class="modal-overlay hidden" style="display:none;">
         <div class="modal-content">
@@ -1275,7 +1294,7 @@
                                 </label>
                 </div>
                 <div class="form-row">
-                    <div class="form-group">
+                    <div class="form-group" id="grupoEditPrecioCompra">
                         <label>Precio de Compra</label>
                         <input type="number" step="0.01" id="editPrecioCompra" required>
                         <small class="field-hint">
@@ -1538,6 +1557,7 @@
                         Define qué acciones puede realizar este empleado.
                         Los módulos bloqueados por tu plan aparecen deshabilitados.
                     </small>
+                    <div id="avisoPermisos" class="info-panel is-primary hidden" role="status"></div>
                     <div id="listadoPermisos" class="permissions-box">
                     </div>
                 </div>

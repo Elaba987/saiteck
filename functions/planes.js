@@ -1,9 +1,10 @@
 // planes.js - Planes de suscripción (servidor). Copia de
 // public/js/modules/planes.js: test/planes.test.js falla si dejan de coincidir.
 //
-// El plan de la cuenta lo marcan tres campos de users/{uid}: accesoTotal (false =
-// Básico, true = Pro), licenciaCompleta (true = Licencia completa, basta por sí sola) y
-// usuariosExtra (número de usuarios comprados aparte, se suman a los del plan).
+// El plan de la cuenta lo marcan estos campos de users/{uid}: accesoTotal (false =
+// Básico, true = Pro), licenciaCompleta (true = Licencia completa, basta por sí sola),
+// usuariosExtra (número de usuarios comprados aparte, se suman a los del plan) y
+// complementoTarjeta (true = Básico con el cobro con tarjeta contratado).
 
 const PERMISOS_BASICO = [
     'dashboard',
@@ -11,10 +12,13 @@ const PERMISOS_BASICO = [
     'productos_crear',
     'productos_editar',
     'productos_eliminar',
+    'mercancia_recibir',
+    'costos',
     'ventas',
     'ventas_devolver',
     'caja',
     'clientes',
+    'registros_anular',
     'reportes',
     'reportes_ventas',
     'configuracion',
@@ -40,6 +44,39 @@ const PLANES = {
     completa: { id: 'completa', nombre: 'Licencia completa', usuariosAdicionales: 5, permisos: PERMISOS_PRO }
 };
 
+/**
+ * Versión de la lista de permisos con la que se guardó un perfil (`permisosV`).
+ * La 2 (V 1.7.4) separó tres permisos que antes venían dentro de otros:
+ * registros_anular, mercancia_recibir y costos.
+ */
+const VERSION_PERMISOS = 2;
+
+/**
+ * Permisos asignados a un empleado, en la lista vigente. Un perfil guardado antes
+ * de la versión 2 conserva lo que ya podía hacer; ver costos y utilidad es lo
+ * único que el dueño tiene que autorizar. Al volver a guardarlo mandan sus casillas.
+ */
+function permisosAsignados(perfil) {
+    const conLista = Array.isArray(perfil.permisos) && perfil.permisos.length > 0;
+    if (conLista && Number(perfil.permisosV) >= VERSION_PERMISOS) return perfil.permisos;
+    let previos = [];
+    if (conLista) previos = perfil.permisos;
+    else if (typeof perfil.accesoTotal === 'boolean') previos = perfil.accesoTotal ? PERMISOS_PRO : PERMISOS_BASICO;
+    const lista = new Set(previos);
+    lista.delete('costos');
+    if (lista.has('productos_eliminar')) lista.add('registros_anular');
+    if (lista.has('productos_editar') || lista.has('pedidos_gestionar')) lista.add('mercancia_recibir');
+    return [...lista];
+}
+
+/**
+ * ¿La cuenta puede cobrar con tarjeta (Mercado Pago)? El Pro y la Licencia completa
+ * lo incluyen; el Básico solo con el complemento (complementoTarjeta en users/{uid}).
+ */
+function incluyeCobroConTarjeta(plan, complementoTarjeta) {
+    return plan.id !== 'basico' || complementoTarjeta === true;
+}
+
 /** Tope de usuarios extra por cuenta: frena un error de captura en la consola */
 const USUARIOS_EXTRA_MAXIMO = 50;
 
@@ -61,6 +98,11 @@ function planDeCuenta(accesoTotal, licenciaCompleta = false, usuariosExtra = 0) 
 function planDeDocumento(raiz) {
     const datos = raiz.exists ? raiz.data() : {};
     return planDeCuenta(datos.accesoTotal, datos.licenciaCompleta, datos.usuariosExtra);
+}
+
+/** ¿La cuenta de users/{uid} puede cobrar con tarjeta? */
+function cobroConTarjetaDeDocumento(raiz) {
+    return incluyeCobroConTarjeta(planDeDocumento(raiz), raiz.exists && raiz.data().complementoTarjeta);
 }
 
 /** ¿La cuenta ya tiene todas las funciones (Pro o Licencia completa)? */
@@ -89,6 +131,7 @@ function perfilesHabilitados(perfiles, plan) {
 }
 
 module.exports = {
-    PERMISOS_BASICO, PERMISOS_PRO, PLANES, USUARIOS_EXTRA_MAXIMO,
+    PERMISOS_BASICO, PERMISOS_PRO, PLANES, USUARIOS_EXTRA_MAXIMO, VERSION_PERMISOS,
+    permisosAsignados, incluyeCobroConTarjeta, cobroConTarjetaDeDocumento,
     planDeCuenta, planDeDocumento, esAccesoTotal, perfilesHabilitados
 };

@@ -168,6 +168,8 @@ export class UIManager {
 
         const tienePermisoEditar   = window.appInstance?.usuariosManager.tienePermiso('productos_editar')   || false;
         const tienePermisoEliminar = window.appInstance?.usuariosManager.tienePermiso('productos_eliminar') || false;
+        const veCostos             = window.appInstance?.usuariosManager.puedeVerCostos() || false;
+        document.getElementById('thPrecioCompra')?.classList.toggle('hidden', !veCostos);
 
         tbody.innerHTML = productos.map((producto) => {
             // Stock negativo = se vendió sin existencias registradas: se muestra 0
@@ -195,7 +197,7 @@ export class UIManager {
                 <tr>
                     <td>${esc(producto.clave)}</td>
                     <td>${esc(producto.nombre)}${granelBadge}</td>
-                    <td>$${producto.precioCompra.toFixed(2)}</td>
+                    ${veCostos ? `<td>$${producto.precioCompra.toFixed(2)}</td>` : ''}
                     <td>${precioTexto}</td>
                     <td class="${stockBajo ? 'low-stock' : ''}"${stockBajo ? ' title="Por debajo de su mínimo: toca pedirlo"' : ''}>${stockTexto}${porConciliar}</td>
                     <td>
@@ -203,7 +205,7 @@ export class UIManager {
                             ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${esc(producto.id)}">✏️ Editar</button>`   : ''}
                             ${tienePermisoEditar   ? `<button class="btn btn-secondary btn-sm" data-accion="baja" data-id="${esc(producto.id)}" title="Dañado, caducado o consumo propio">📉 Baja</button>`   : ''}
                             ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"  data-accion="eliminar" data-id="${esc(producto.id)}">🗑️ Eliminar</button>` : ''}
-                            ${!tienePermisoEditar && !tienePermisoEliminar ? '<span class="text-muted text-sm">Sin permisos</span>' : ''}
+                            ${!tienePermisoEditar && !tienePermisoEliminar ? '<span class="text-muted text-sm">Solo consulta</span>' : ''}
                         </div>
                     </td>
                 </tr>
@@ -211,7 +213,7 @@ export class UIManager {
         }).join('');
         if (total > productos.length) {
             tbody.insertAdjacentHTML('beforeend', `
-                <tr class="fila-ver-mas"><td colspan="6">
+                <tr class="fila-ver-mas"><td colspan="${veCostos ? 6 : 5}">
                     <button type="button" class="btn btn-secondary" data-accion="ver-mas-productos">
                         Mostrar más (${total - productos.length} restantes)
                     </button>
@@ -391,14 +393,12 @@ export class UIManager {
                     </td>
                     <td>
                         <div class="table-actions table-actions-grid">
-                            ${!proveedor.visitaRealizada
-                                ? `<button class="btn btn-success btn-sm" data-accion="marcar-visita" data-id="${esc(proveedor.id)}">✓ Marcar</button>`
-                                : '<span class="badge badge-success">✓ Visitado</span>'
+                            ${proveedor.visitaRealizada ? '<span class="badge badge-success">✓ Visitado</span>'
+                                : tienePermisoEditar ? `<button class="btn btn-success btn-sm" data-accion="marcar-visita" data-id="${esc(proveedor.id)}">✓ Marcar</button>` : ''
                             }
                             ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm"  data-accion="editar-proveedor"   data-id="${esc(proveedor.id)}">✏️ Editar</button>`   : ''}
                             <button class="btn btn-secondary btn-sm" data-accion="ver-detalle-proveedor" data-id="${esc(proveedor.id)}">📋 Ver Detalle</button>
                             ${tienePermisoEliminar ? `<button class="btn btn-danger btn-sm"   data-accion="eliminar-proveedor" data-id="${esc(proveedor.id)}">🗑️ Eliminar</button>` : ''}
-                            ${!tienePermisoEditar && !tienePermisoEliminar && proveedor.visitaRealizada ? '<span class="text-muted text-sm">Sin permisos</span>' : ''}
                         </div>
                     </td>
                 </tr>
@@ -414,6 +414,7 @@ export class UIManager {
         const puedeVerVentas  = um ? um.tienePermiso('reportes_ventas')  : true;
         const puedeGenerarRep = um ? um.tienePermiso('reportes_generar') : true;
         const puedeDevolverPerm = um ? um.tienePermiso('ventas_devolver') : true;
+        const veCostos        = um ? um.puedeVerCostos() : true;
 
         const porcentajeGanancia = reporte.totalVentas > 0
             ? ((reporte.ganancia / reporte.totalVentas) * 100).toFixed(2) : 0;
@@ -429,6 +430,7 @@ export class UIManager {
                     <h4>Ingresos Totales</h4>
                     ${cifraTarjeta(`$${reporte.totalVentas.toFixed(2)}`)}
                 </div>
+                ${veCostos ? `
                 <div class="stat-card">
                     <h4>Costos Proveedores</h4>
                     ${cifraTarjeta(`$${reporte.totalCostos.toFixed(2)}`)}
@@ -437,7 +439,7 @@ export class UIManager {
                     <h4>Utilidad bruta</h4>
                     ${cifraTarjeta(`$${reporte.ganancia.toFixed(2)}`)}
                     <small>${porcentajeGanancia}% de margen</small>
-                </div>
+                </div>` : ''}
                 ${reporte.cantidadDevoluciones > 0 ? `
                 <div class="stat-card">
                     <h4>Devoluciones</h4>
@@ -453,7 +455,8 @@ export class UIManager {
             </div>
         `;
 
-        const htmlGrafico = puedeGenerarRep && reporte.ventas.length > 0 ? `
+        // El gráfico compara ingresos contra costos: sin permiso de costos no hay qué graficar
+        const htmlGrafico = puedeGenerarRep && veCostos && reporte.ventas.length > 0 ? `
             <div class="glass-panel">
                 <div class="btn-row btn-row-center chart-toolbar">
                     <button id="btnGraficoBarras" class="btn btn-primary">📊 Gráfico de Barras</button>
@@ -564,7 +567,7 @@ export class UIManager {
 
         contenedor.innerHTML = htmlStats + htmlGrafico + htmlRanking + htmlTickets;
 
-        if (puedeGenerarRep && reporte.ventas.length > 0) {
+        if (puedeGenerarRep && veCostos && reporte.ventas.length > 0) {
             this.dibujarGraficoComparativo(reporte, 'barras');
         }
     }
@@ -576,6 +579,7 @@ export class UIManager {
             contenedor.innerHTML = '<p class="empty-state">No hay datos de productos vendidos</p>';
             return;
         }
+        const veCostos = window.appInstance?.usuariosManager?.puedeVerCostos() ?? true;
         const html = `
             <div class="table-wrap"><table>
                 <thead>
@@ -584,8 +588,7 @@ export class UIManager {
                         <th>Producto</th>
                         <th>Cantidad Vendida</th>
                         <th>Total Ventas</th>
-                        <th>Total Costos</th>
-                        <th>Ganancia</th>
+                        ${veCostos ? '<th>Total Costos</th><th>Ganancia</th>' : ''}
                     </tr>
                 </thead>
                 <tbody>
@@ -595,10 +598,10 @@ export class UIManager {
                             <td>${esc(producto.nombre)}</td>
                             <td><strong>${redondearCantidad(producto.cantidadVendida)}</strong> ${esc(producto.unidad || 'unidades')}</td>
                             <td>$${producto.totalVentas.toFixed(2)}</td>
-                            <td>$${producto.totalCostos.toFixed(2)}</td>
+                            ${veCostos ? `<td>$${producto.totalCostos.toFixed(2)}</td>
                             <td class="text-bold ${producto.ganancia >= 0 ? 'text-success' : 'text-danger'}">
                                 $${producto.ganancia.toFixed(2)}
-                            </td>
+                            </td>` : ''}
                         </tr>
                     `).join('')}
                 </tbody>
@@ -770,29 +773,32 @@ export class UIManager {
 
     renderizarCatalogoProveedor(itemsResueltos, contenedor) {
         if (!contenedor) return;
+        const usuarios  = window.appInstance?.usuariosManager;
+        const vePrecios = usuarios?.puedeVerPreciosDePedido() ?? true;
+        const puedeEditar = usuarios?.tienePermiso('proveedores_editar') ?? true;
 
         if (!itemsResueltos || itemsResueltos.length === 0) {
             contenedor.innerHTML = `
                 <div class="empty-state empty-state-box">
                     <span class="empty-state-icon">📋</span>
                     <p>Aún no hay productos vinculados a este proveedor.</p>
-                    <p class="text-sm">Agrega productos para armar pedidos con un solo toque.</p>
+                    ${puedeEditar ? '<p class="text-sm">Agrega productos para armar pedidos con un solo toque.</p>' : ''}
                 </div>`;
             return;
         }
 
         contenedor.innerHTML = `
-            <p class="field-hint">
+            ${vePrecios ? `<p class="field-hint">
                 💡 El precio de compra siempre es el mismo registrado en <strong>Productos</strong> —
                 si lo actualizas ahí, se refleja aquí automáticamente.
-            </p>
+            </p>` : ''}
             <div class="table-wrap"><table>
                 <thead>
                     <tr>
                         <th>Clave</th>
                         <th>Producto</th>
-                        <th>Precio Compra (Productos)</th>
-                        <th>Acciones</th>
+                        ${vePrecios ? '<th>Precio Compra (Productos)</th>' : ''}
+                        ${puedeEditar ? '<th>Acciones</th>' : ''}
                     </tr>
                 </thead>
                 <tbody>
@@ -800,10 +806,10 @@ export class UIManager {
                         <tr class="${!p.existe ? 'is-dimmed' : ''}">
                             <td>${esc(p.productoClave)}</td>
                             <td>${p.existe ? esc(p.productoNombre) : `${esc(p.productoNombre)} <small class="text-danger">(eliminado de Productos)</small>`}</td>
-                            <td>${p.existe ? `$${p.precioCompra.toFixed(2)}` : '-'}</td>
-                            <td>
+                            ${vePrecios ? `<td>${p.existe ? `$${p.precioCompra.toFixed(2)}` : '-'}</td>` : ''}
+                            ${puedeEditar ? `<td>
                                 <button class="btn btn-danger btn-sm" data-accion="quitar-producto-catalogo" data-clave="${esc(p.productoClave)}" data-producto-id="${esc(p.productoId || '')}">🗑️ Quitar</button>
-                            </td>
+                            </td>` : ''}
                         </tr>
                     `).join('')}
                 </tbody>
@@ -852,6 +858,8 @@ export class UIManager {
 
     renderizarListasFrecuentes(listas, contenedor) {
         if (!contenedor) return;
+        // Son plantillas de pedido: las maneja quien puede hacer pedidos
+        const puedeGestionar = window.appInstance?.usuariosManager?.tienePermiso('pedidos_gestionar') ?? true;
 
         const encabezado = `
             <div class="block-header">
@@ -859,7 +867,7 @@ export class UIManager {
                     Cada lista queda disponible como acceso rápido en Proveedores y en el Dashboard
                     mientras este proveedor tenga una visita programada.
                 </p>
-                <button class="btn btn-primary btn-sm" id="btnNuevaListaFrecuente">➕ Nueva Lista</button>
+                ${puedeGestionar ? '<button class="btn btn-primary btn-sm" id="btnNuevaListaFrecuente">➕ Nueva Lista</button>' : ''}
             </div>
         `;
 
@@ -881,11 +889,11 @@ export class UIManager {
                 <div class="list-item-body">
                     ${lista.items.map(i => `${i.existe ? esc(i.productoNombre) : `${esc(i.productoNombre)} <small class="text-danger">(eliminado)</small>`} ×${esc(i.cantidad)}`).join(', ')}
                 </div>
-                <div class="btn-row">
+                ${puedeGestionar ? `<div class="btn-row">
                     <button class="btn btn-success btn-sm" data-accion="pedido-lista-frecuente" data-lista-id="${esc(lista.id)}">🛒 Crear Pedido</button>
                     <button class="btn btn-primary btn-sm" data-accion="editar-lista-frecuente" data-lista-id="${esc(lista.id)}">✏️ Editar</button>
                     <button class="btn btn-danger btn-sm" data-accion="eliminar-lista-frecuente" data-lista-id="${esc(lista.id)}">🗑️ Eliminar</button>
-                </div>
+                </div>` : ''}
             </div>
         `).join('');
     }
@@ -942,6 +950,11 @@ export class UIManager {
             return;
         }
 
+        const usuarios    = window.appInstance?.usuariosManager;
+        const puedeGestionar = usuarios?.tienePermiso('pedidos_gestionar') ?? true;
+        const puedeRecibir   = usuarios?.tienePermiso('mercancia_recibir') ?? true;
+        const vePrecios      = usuarios?.puedeVerPreciosDePedido() ?? true;
+
         contenedor.innerHTML = pedidos.map(p => {
             const fecha = new Date(p.fechaCreacion);
             const descripcionItems = p.items
@@ -954,15 +967,15 @@ export class UIManager {
                             <strong>${esc(p.proveedorNombre)}</strong>
                             <br><small class="text-muted">${fecha.toLocaleDateString()} — ${p.items.length} producto(s)</small>
                         </div>
-                        <strong class="list-item-total">$${p.total.toFixed(2)}</strong>
+                        ${vePrecios ? `<strong class="list-item-total">$${p.total.toFixed(2)}</strong>` : ''}
                     </div>
                     <div class="list-item-note">📝 ${descripcionItems}</div>
                     <div class="btn-row">
-                        <button class="btn btn-success btn-sm" data-accion="completar-pedido" data-id="${esc(p.id)}">✅ Recibir Pedido</button>
-                        <button class="btn btn-primary btn-sm" data-accion="editar-pedido" data-id="${esc(p.id)}">✏️ Editar</button>
-                        <button class="btn btn-secondary btn-sm" data-accion="descargar-pedido" data-id="${esc(p.id)}">📥 Descargar</button>
-                        <button class="btn btn-secondary btn-sm" data-accion="guardar-frecuente-pedido" data-id="${esc(p.id)}">⭐ Guardar como Lista Frecuente</button>
-                        <button class="btn btn-danger btn-sm btn-push" data-accion="eliminar-pedido" data-id="${esc(p.id)}">🗑️ Eliminar</button>
+                        ${puedeRecibir ? `<button class="btn btn-success btn-sm" data-accion="completar-pedido" data-id="${esc(p.id)}">✅ Recibir Pedido</button>` : ''}
+                        ${puedeGestionar ? `<button class="btn btn-primary btn-sm" data-accion="editar-pedido" data-id="${esc(p.id)}">✏️ Editar</button>` : ''}
+                        ${vePrecios ? `<button class="btn btn-secondary btn-sm" data-accion="descargar-pedido" data-id="${esc(p.id)}">📥 Descargar</button>` : ''}
+                        ${puedeGestionar ? `<button class="btn btn-secondary btn-sm" data-accion="guardar-frecuente-pedido" data-id="${esc(p.id)}">⭐ Guardar como Lista Frecuente</button>
+                        <button class="btn btn-danger btn-sm btn-push" data-accion="eliminar-pedido" data-id="${esc(p.id)}">🗑️ Eliminar</button>` : ''}
                     </div>
                 </div>`;
         }).join('');
@@ -975,6 +988,8 @@ export class UIManager {
     /** @param {(item) => boolean} [esGranel] indica si la línea admite decimales */
     renderizarChecklistRecepcion(pedido, contenedor, esGranel = () => false) {
         if (!contenedor) return;
+        // Sin permiso para ver precios, el pedido se recibe al precio pedido
+        const vePrecios = window.appInstance?.usuariosManager?.puedeVerPreciosDePedido?.() ?? true;
 
         contenedor.innerHTML = `
             <label class="check-label check-all">
@@ -997,7 +1012,7 @@ export class UIManager {
                                        data-producto-id="${esc(item.productoId || '')}"
                                        data-nombre="${esc(item.productoNombre)}">
                             </div>
-                            <div class="form-group">
+                            <div class="form-group ${vePrecios ? '' : 'hidden'}">
                                 <label>Precio de compra real</label>
                                 <input type="number" step="0.01" min="0" class="input-precio-recibido"
                                        value="${esc(item.precioCompra)}">
@@ -1028,11 +1043,13 @@ export class UIManager {
 
         const totalGastado = pedidos.reduce((sum, p) => sum + p.total, 0);
 
+        const vePrecios = window.appInstance?.usuariosManager?.puedeVerPreciosDePedido?.() ?? true;
+
         contenedor.innerHTML = `
-            <div class="info-panel is-success">
+            ${vePrecios ? `<div class="info-panel is-success">
                 <strong>Total histórico con este proveedor:</strong>
                 <span class="info-panel-total text-success">$${totalGastado.toFixed(2)}</span>
-            </div>
+            </div>` : ''}
             <div class="scroll-area">
                 ${pedidos.map(p => {
                     const fecha = new Date(p.fechaCompletado || p.fechaCreacion);
@@ -1040,7 +1057,7 @@ export class UIManager {
                         <div class="list-item">
                             <div class="list-item-header">
                                 <small class="text-muted">${fecha.toLocaleDateString()}</small>
-                                <strong class="text-primary">$${p.total.toFixed(2)}</strong>
+                                ${vePrecios ? `<strong class="text-primary">$${p.total.toFixed(2)}</strong>` : ''}
                             </div>
                             <div class="list-item-body">
                                 ${p.items.map(i => `${esc(i.productoNombre)} ×${esc(i.cantidad)}`).join(', ')}
@@ -1116,6 +1133,7 @@ export class UIManager {
 
     renderizarReporteFlujo(reporte, contenedor) {
         if (!contenedor) return;
+        const veCostos = window.appInstance?.usuariosManager?.puedeVerCostos() ?? true;
 
         const netoPositivo  = reporte.neto >= 0;
         const gananciaClase = reporte.utilidadBruta >= 0 ? 'text-success' : 'text-danger';
@@ -1161,7 +1179,7 @@ export class UIManager {
                 </table></div>
             </div>
 
-            <div class="note-panel">
+            ${veCostos ? `<div class="note-panel">
                 <strong>💹 Utilidad bruta (ventas − costo de lo vendido) de este periodo</strong>
                 <div class="note-panel-value ${gananciaClase}">
                     $${reporte.utilidadBruta.toFixed(2)}
@@ -1174,7 +1192,7 @@ export class UIManager {
                     otro periodo, es normal que los dos números no coincidan — ambas cifras son correctas, solo
                     miden cosas distintas.
                 </p>
-            </div>
+            </div>` : ''}
         `;
     }
 }

@@ -71,6 +71,8 @@ export class TerminalesManager {
             fechaCreacion: new Date().toISOString()
         };
 
+        const denegado = await this._exigirAdministrador();
+        if (denegado) return denegado;
         return sinDuplicar(this._enCurso, `crear:${nueva.terminalId}`, async () => {
             const resultado = await StorageManager.add('terminales', nueva);
 
@@ -84,6 +86,12 @@ export class TerminalesManager {
 
             return { success: false, message: conCodigo('No se pudo registrar la terminal. Revisa tu conexión', codigoCompleto('MP-011', resultado.original)) };
         });
+    }
+
+    /** Las terminales cobran a la cuenta del dueño: solo un administrador con NIP vigente (P-10) */
+    async _exigirAdministrador() {
+        const auth = await window.appInstance?.usuariosManager?.asegurarAdministrador?.('administrar las terminales');
+        return auth && !auth.ok ? { success: false, cancelado: auth.cancelado, message: auth.message } : null;
     }
 
     _mensajeLargo(nombre = '', terminalId = '') {
@@ -120,6 +128,8 @@ export class TerminalesManager {
         if (terminalId !== undefined) datosActualizados.terminalId = terminalId.trim();
         if (activa     !== undefined) datosActualizados.activa     = Boolean(activa);
 
+        const denegado = await this._exigirAdministrador();
+        if (denegado) return denegado;
         const resultado = await StorageManager.update('terminales', id, datosActualizados);
 
         if (resultado.success) {
@@ -137,6 +147,8 @@ export class TerminalesManager {
         const terminal = this.obtenerPorId(id);
         if (!terminal) return { success: false, message: 'Terminal no encontrada' };
 
+        const denegado = await this._exigirAdministrador();
+        if (denegado) return denegado;
         const resultado = await StorageManager.delete('terminales', id);
 
         if (resultado.success) {

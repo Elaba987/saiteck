@@ -8,7 +8,7 @@ import {
 } from './codigos.js';
 import {
     leerNumero, leerClave, redondearCantidad, redondearMoneda, errorNegocio, resultadoError, sinDuplicar, stockVisible,
-    exigirAutorizacion, aCSV, perfilActual, mismoDia
+    exigirAutorizacion, aCSV, perfilActual, mismoDia, veCostos
 } from './util.js';
 import { LIMITES, exigirLargo, exigirTope } from './limites.js';
 
@@ -311,6 +311,9 @@ export class ProductosManager {
             return { success: false, claveEnUso: true, message: this._mensajeClaveEnUso(otro.clave, otro.nombre) };
         }
 
+        const denegado = await exigirAutorizacion('crearProductos', 'registrar productos');
+        if (denegado) return denegado;
+
         const esGranel = nuevoProducto.esGranel;
         nuevoProducto.stock = redondearCantidad(nuevoProducto.stock);
         if (nuevoProducto.stockMinimo === null) delete nuevoProducto.stockMinimo;   // sin mínimo: no se guarda el campo
@@ -400,6 +403,10 @@ export class ProductosManager {
         // Pasar a granel también escribe precioKilo: cuenta como cambio de precio
         if (CAMPOS_PRECIO.some(c => cambiosPedidos[c] !== undefined) || cambiosPedidos.esGranel === true) {
             const denegado = await exigirAutorizacion('editarProductos', 'cambiar precios');
+            if (denegado) return denegado;
+        } else if (claveNueva !== undefined) {
+            // Renombrar la clave también corrige catálogos y pedidos, que piden permiso en el servidor
+            const denegado = await exigirAutorizacion('editarProductos', 'cambiar la clave de un producto');
             if (denegado) return denegado;
         }
 
@@ -589,11 +596,11 @@ export class ProductosManager {
         }
         const entradas = [...porProducto.values()];
 
-        // 2) Cambiar un costo es cambiar un precio: exige la autorización de NIP
+        // 2) Cambiar un costo exige la autorización de NIP
         const cambiaCostos = entradas.some(e => e.actualizarCosto &&
             e.costo !== this.obtenerPorId(e.productoId).precioCompra);
         if (cambiaCostos) {
-            const denegado = await exigirAutorizacion('editarProductos', 'actualizar costos');
+            const denegado = await exigirAutorizacion('recibirMercancia', 'actualizar costos');
             if (denegado) return denegado;
         }
 
@@ -726,6 +733,10 @@ export class ProductosManager {
             return { success: false, message: `Corrige ${errores.length} renglón(es): ${primeros}${errores.length > 3 ? '…' : ''}`, errores };
         }
 
+        if (crear.length) {
+            const denegado = await exigirAutorizacion('crearProductos', 'registrar productos');
+            if (denegado) return denegado;
+        }
         // Cambiar precios de productos existentes exige la autorización del servidor
         if (actualizar.length) {
             const denegado = await exigirAutorizacion('editarProductos', 'actualizar precios');
@@ -1035,7 +1046,7 @@ export class ProductosManager {
                 });
                 return {
                     success: true, baja: { ...baja, id: bajaRef.id },
-                    message: `Baja registrada: ${baja.cantidad} ${baja.esGranel ? 'kg' : 'u.'} de "${baja.nombre}" ($${baja.costoPerdido.toFixed(2)} de costo)`
+                    message: `Baja registrada: ${baja.cantidad} ${baja.esGranel ? 'kg' : 'u.'} de "${baja.nombre}"${veCostos() ? ` ($${baja.costoPerdido.toFixed(2)} de costo)` : ''}`
                 };
             } catch (error) {
                 return resultadoError(error, 'No se pudo registrar la baja', 'PRD-007');
@@ -1045,23 +1056,29 @@ export class ProductosManager {
 
     // ─── EXPORTAR INVENTARIO A CSV (F-04) ─────────────────────────────────
 
-    /** Una fila por producto; los importes salen como números para poder sumarlos en la hoja */
+    /**
+     * Una fila por producto; los importes salen como números para poder sumarlos en la hoja.
+     * Costo, valor a costo y margen solo salen para quien puede verlos (P-01).
+     */
     generarCSVInventario() {
-        const encabezados = ['Clave', 'Nombre', 'Tipo', 'Costo', 'Precio de venta', 'Existencias',
-            'Por conciliar', 'Mínimo', 'Valor a costo', 'Valor a venta', 'Margen %'];
+        const conCostos = veCostos();
+        const columnas = [['Clave'], ['Nombre'], ['Tipo'], ['Costo', true], ['Precio de venta'], ['Existencias'],
+            ['Por conciliar'], ['Mínimo'], ['Valor a costo', true], ['Valor a venta'], ['Margen %', true]];
+        const visibles = fila => fila.filter((_, i) => conCostos || !columnas[i][1]);
+        const encabezados = visibles(columnas.map(([titulo]) => titulo));
         const dinero = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
         const filas = this.productos.map(p => {
             const visible = stockVisible(p);
             const costo = Number(p.precioCompra) || 0;
             const venta = Number(p.precioVenta) || 0;
-            return [
+            return visibles([
                 String(p.clave), p.nombre, p.esGranel ? 'Granel (kg)' : 'Pieza',
                 dinero(costo), dinero(venta), visible,
                 Number(p.stock) < 0 ? Math.abs(Number(p.stock)) : 0,
                 (p.stockMinimo ?? null),
                 dinero(costo * visible), dinero(venta * visible),
                 costo > 0 ? Math.round(((venta - costo) / costo) * 1000) / 10 : null
-            ];
+            ]);
         });
         return aCSV(encabezados, filas);
     }
@@ -1082,6 +1099,7 @@ export class ProductosManager {
     }
 
     generarArchivoAlmacen() {
+        const conCostos = veCostos();
         // Un stock negativo (por conciliar) no resta valor al inventario
         const totalCompra = this.productos.reduce((sum, p) => sum + (p.precioCompra * stockVisible(p)), 0);
         const totalVenta  = this.productos.reduce((sum, p) => sum + (p.precioVenta  * stockVisible(p)), 0);
@@ -1100,18 +1118,15 @@ ${this.productos.map((p, i) => {
     return `Producto #${i + 1}${p.esGranel ? ' [GRANEL]' : ''}
 Clave: ${p.clave}
 Nombre: ${p.nombre}
-Precio Compra: $${p.precioCompra.toFixed(2)}${p.esGranel ? '/kg' : ''}
-Precio Venta: ${tipoPrecio}
+${conCostos ? `Precio Compra: $${p.precioCompra.toFixed(2)}${p.esGranel ? '/kg' : ''}\n` : ''}Precio Venta: ${tipoPrecio}
 Stock: ${tipoStock}
-Margen: $${margen.toFixed(2)} (${porcentaje}%)
-------------------------------------------------`;
+${conCostos ? `Margen: $${margen.toFixed(2)} (${porcentaje}%)\n` : ''}------------------------------------------------`;
 }).join('\n')}
 
 RESUMEN:
 Total de productos: ${this.productos.length}
 Productos a granel: ${this.productos.filter(p => p.esGranel).length}
-Valor de inventario (compra): $${totalCompra.toFixed(2)}
-Valor de inventario (venta): $${totalVenta.toFixed(2)}
+${conCostos ? `Valor de inventario (compra): $${totalCompra.toFixed(2)}\n` : ''}Valor de inventario (venta): $${totalVenta.toFixed(2)}
 `;
     }
 

@@ -4,7 +4,7 @@ import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { VENTANA_COMPRAS_DIAS, inicioDeVentanaISO } from './historial.js';
 import {
     leerNumero, leerClave, redondearCantidad, fechaLocalDesdeISO, aFechaISOLocal,
-    esFechaISOValida, errorNegocio, resultadoError, sinDuplicar
+    esFechaISOValida, errorNegocio, resultadoError, sinDuplicar, exigirAutorizacion
 } from './util.js';
 import { LIMITES, exigirLargo } from './limites.js';
 
@@ -79,6 +79,8 @@ export class ProveedoresManager {
 
     async agregar(proveedor) {
         const nombre = String(proveedor.nombre ?? '').trim();
+        const denegado = await exigirAutorizacion('crearProveedores', 'registrar proveedores');
+        if (denegado) return denegado;
 
         return sinDuplicar(this._enCurso, `crear:${nombre.toLowerCase()}`, async () => {
             try {
@@ -171,6 +173,8 @@ export class ProveedoresManager {
         if (!base) {
             return { success: false, message: 'Proveedor no encontrado' };
         }
+        const denegado = await exigirAutorizacion('editarProveedores', 'editar proveedores');
+        if (denegado) return denegado;
 
         return sinDuplicar(this._enCurso, `editar:${proveedorId}`, async () => {
             try {
@@ -303,6 +307,8 @@ export class ProveedoresManager {
             return { success: false, message: 'Proveedor no encontrado' };
         }
         const esperada = fechaEsperada ?? proveedor.fechaVisita;
+        const denegado = await exigirAutorizacion('editarProveedores', 'marcar visitas');
+        if (denegado) return denegado;
 
         return sinDuplicar(this._enCurso, `visita:${proveedorId}`, async () => {
             try {
@@ -382,6 +388,8 @@ export class ProveedoresManager {
             return { success: false, message: 'No se puede programar la próxima visita' };
         }
 
+        const denegado = await exigirAutorizacion('editarProveedores', 'programar visitas');
+        if (denegado) return denegado;
         const resultado = await StorageManager.update(STORAGE_KEYS.PROVEEDORES, proveedorId, {
             fechaVisita,
             visitaRealizada: false
@@ -491,6 +499,8 @@ export class ProveedoresManager {
             return { success: false, message: `Este producto ya está vinculado al proveedor "${otro.nombre}". Quítalo de ahí primero.` };
         }
 
+        const denegado = await exigirAutorizacion('editarProveedores', 'cambiar el catálogo de un proveedor');
+        if (denegado) return denegado;
         return sinDuplicar(this._enCurso, `catalogo:${proveedorId}:${claveNum}`, async () => {
             try {
                 const final = await this._mutarProveedor(proveedorId, actual => {
@@ -515,6 +525,8 @@ export class ProveedoresManager {
     async eliminarProductoAsociado(proveedorId, productoClave, productoId = null) {
         const claveNum = leerClave(productoClave);
 
+        const denegado = await exigirAutorizacion('editarProveedores', 'cambiar el catálogo de un proveedor');
+        if (denegado) return denegado;
         return sinDuplicar(this._enCurso, `catalogo:${proveedorId}:${claveNum}`, async () => {
             try {
                 const final = await this._mutarProveedor(proveedorId, actual => ({
@@ -597,6 +609,8 @@ export class ProveedoresManager {
     /** Crea una NUEVA lista frecuente (no reemplaza las existentes) */
     async crearListaFrecuente(proveedorId, nombre, items = []) {
         const llave = `lista:${proveedorId}:${String(nombre || '').trim().toLowerCase()}`;
+        const denegado = await exigirAutorizacion('gestionarPedidos', 'cambiar las listas frecuentes');
+        if (denegado) return denegado;
         return sinDuplicar(this._enCurso, llave, async () => {
             try {
                 const itemsLimpios = this._sanearItemsLista(items);
@@ -621,6 +635,8 @@ export class ProveedoresManager {
 
     /** Edita una lista frecuente existente (nombre y/o items) */
     async actualizarListaFrecuente(proveedorId, listaId, { nombre, items }) {
+        const denegado = await exigirAutorizacion('gestionarPedidos', 'cambiar las listas frecuentes');
+        if (denegado) return denegado;
         return sinDuplicar(this._enCurso, `lista:${proveedorId}:${listaId}`, async () => {
             try {
                 const itemsLimpios = this._sanearItemsLista(items || []);
@@ -645,6 +661,8 @@ export class ProveedoresManager {
     }
 
     async eliminarListaFrecuente(proveedorId, listaId) {
+        const denegado = await exigirAutorizacion('gestionarPedidos', 'cambiar las listas frecuentes');
+        if (denegado) return denegado;
         return sinDuplicar(this._enCurso, `lista:${proveedorId}:${listaId}`, async () => {
             try {
                 let eliminada;

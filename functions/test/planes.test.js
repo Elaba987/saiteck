@@ -108,3 +108,43 @@ test('claims: un administrador Básico no recibe el permiso de borrar proveedore
     assert.equal(nip.calcularClaims('principal', admin, planes.PLANES.completa, 0).pProveedores, true);
     assert.equal(nip.calcularClaims('principal', admin, planes.PLANES.basico, 0).pEditar, true);
 });
+
+test('cobro con tarjeta: Pro y Licencia completa siempre; Básico solo con el complemento', () => {
+    const doc = datos => ({ exists: !!datos, data: () => datos });
+    const cobra = datos => planes.cobroConTarjetaDeDocumento(doc(datos));
+    assert.equal(cobra({ accesoTotal: false }), false);
+    assert.equal(cobra(undefined), false);
+    assert.equal(cobra({ accesoTotal: false, complementoTarjeta: 'true' }), false);
+    assert.equal(cobra({ accesoTotal: false, complementoTarjeta: true }), true);
+    assert.equal(cobra({ accesoTotal: true }), true);
+    assert.equal(cobra({ licenciaCompleta: true }), true);
+});
+
+test('permisosAsignados: los empleados de antes conservan lo que hacían, salvo ver costos', () => {
+    const de = perfil => planes.permisosAsignados({ rol: 'empleado', ...perfil });
+    assert.deepEqual(de({ permisos: ['ventas'] }), ['ventas']);
+    assert.ok(de({ permisos: ['productos', 'productos_eliminar'] }).includes('registros_anular'));
+    assert.ok(de({ permisos: ['productos', 'productos_editar'] }).includes('mercancia_recibir'));
+    assert.ok(de({ permisos: ['pedidos', 'pedidos_gestionar'] }).includes('mercancia_recibir'));
+    assert.ok(!de({ permisos: ['productos', 'costos'] }).includes('costos'));
+    // Ya guardado con el formulario nuevo: vale tal cual
+    assert.deepEqual(de({ permisosV: 2, permisos: ['productos', 'productos_editar', 'costos'] }), ['productos', 'productos_editar', 'costos']);
+});
+
+test('permisosAsignados da lo mismo en el servidor y en el navegador', async () => {
+    const texto = fs.readFileSync(RUTA_NAVEGADOR, 'utf8');
+    const nav = await import('data:text/javascript;base64,' + Buffer.from(texto).toString('base64'));
+    for (const perfil of [{ permisos: ['productos_editar', 'productos_eliminar'] }, { permisos: ['pedidos_gestionar'] }, { accesoTotal: true },
+        {}, { permisos: [] }, { permisosV: 2, permisos: ['costos'] }, { permisosV: 2, permisos: [] }]) {
+        assert.deepEqual(nav.permisosAsignados({ ...perfil }), planes.permisosAsignados({ ...perfil }), JSON.stringify(perfil));
+    }
+    assert.equal(nav.VERSION_PERMISOS, 2);
+});
+
+test('claims: cada permiso sensible llega a las reglas por separado', () => {
+    const c = nip.calcularClaims('e1', { rol: 'empleado', permisosV: 2, permisos: ['registros_anular', 'mercancia_recibir', 'pedidos_gestionar'] }, planes.PLANES.pro, 0);
+    assert.deepEqual([c.pAnular, c.pRecibir, c.pPedidos], [true, true, true]);
+    assert.deepEqual([c.pEliminar, c.pEditar, c.pCrear, c.pProvEditar, c.pProvCrear, c.pColores], Array(6).fill(false));
+    // En Básico los pedidos no existen aunque el perfil los tenga marcados
+    assert.equal(nip.calcularClaims('e1', { rol: 'empleado', permisosV: 2, permisos: ['pedidos_gestionar'] }, planes.PLANES.basico, 0).pPedidos, false);
+});

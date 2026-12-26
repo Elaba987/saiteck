@@ -21,6 +21,8 @@ const DIAS_AVISO = 5;             // igual que en functions/panel.js
 const CADA_CUANTO_AVISAR_MS = 10 * 60 * 1000;
 
 const PLANES = { basico: 'Básico', pro: 'Pro', completa: 'Licencia permanente' };
+/** Precio publicado del complemento de Mercado Pago para el plan Básico */
+const PRECIO_COMPLEMENTO = '$89';
 const PERIODOS = { mensual: 'al mes', anual: 'al año', ninguno: 'sin cobro periódico' };
 const METODOS = { transferencia: 'Transferencia', efectivo: 'Efectivo', tarjeta: 'Tarjeta o Mercado Pago', otro: 'Otro' };
 const ESTADOS_SOLICITUD = {
@@ -224,6 +226,7 @@ export class PanelSaiTeck {
                 const cuenta = this._cuentasSinFicha.find(c => c.uid === id);
                 return this._formPlan(cuenta, cuenta.correo);
             }
+            case 'cuenta-tarjeta':  return this._cambiarComplemento(id, boton.dataset.activo === 'si');
             case 'cliente-cuenta':  return this._formCuenta(cliente);
             case 'cuenta-suspender': return this._suspender(id, true);
             case 'cuenta-reactivar': return this._suspender(id, false);
@@ -353,6 +356,7 @@ export class PanelSaiTeck {
                     <div class="acciones">
                         <button type="button" class="btn btn-primary btn-sm" data-stk="cuenta-ficha" data-id="${esc(c.uid)}">Crear ficha</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-plan" data-id="${esc(c.uid)}">Cambiar plan</button>
+                        ${this._botonTarjeta(c)}
                         ${this._botonSuspender(c)}
                     </div>
                 </div>`).join('')}</div>` : '';
@@ -361,7 +365,22 @@ export class PanelSaiTeck {
 
     _etiquetaPlan(cuenta) {
         const extra = cuenta.usuariosExtra ? ` + ${cuenta.usuariosExtra} usuario(s)` : '';
-        return `<span class="badge badge-solid">${esc(PLANES[cuenta.plan] + extra)}</span>${cuenta.suspendida ? ' <span class="badge badge-danger">Suspendida</span>' : ''}`;
+        const tarjeta = cuenta.plan === 'basico' && cuenta.cobroTarjeta ? ' + cobro con tarjeta' : '';
+        return `<span class="badge badge-solid">${esc(PLANES[cuenta.plan] + extra + tarjeta)}</span>${cuenta.suspendida ? ' <span class="badge badge-danger">Suspendida</span>' : ''}`;
+    }
+    /** El complemento solo existe en Básico: los otros planes ya cobran con tarjeta */
+    _botonTarjeta(cuenta) {
+        if (cuenta.plan !== 'basico') return '';
+        return `<button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-tarjeta" data-id="${esc(cuenta.uid)}" data-activo="${cuenta.cobroTarjeta ? 'no' : 'si'}">${cuenta.cobroTarjeta ? 'Quitar cobro con tarjeta' : 'Activar cobro con tarjeta'}</button>`;
+    }
+    async _cambiarComplemento(uid, activo) {
+        const r = activo || await this.ui.confirmar(
+            'La tienda ya no podrá enviar cobros a su terminal. Su cuenta de Mercado Pago y sus terminales quedan guardadas por si lo vuelves a activar.',
+            { titulo: 'Quitar cobro con tarjeta', textoAceptar: 'Quitar', tipo: 'advertencia' });
+        if (!r) return;
+        if (await this._hacer({ accion: 'cambiarComplemento', uid, activo }, activo
+            ? `Cobro con tarjeta activado. El cliente lo ve al recargar SaiTeck; suma ${PRECIO_COMPLEMENTO} al mes a su cuota.`
+            : `Cobro con tarjeta desactivado. Si pagaba el complemento, resta ${PRECIO_COMPLEMENTO} de su cuota.`)) await this._cargarClientes();
     }
     _botonSuspender(cuenta) {
         return `<button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-${cuenta.suspendida ? 'reactivar' : 'suspender'}" data-id="${esc(cuenta.uid)}">${cuenta.suspendida ? 'Reactivar' : 'Suspender'}</button>`;
@@ -395,7 +414,7 @@ export class PanelSaiTeck {
                 <button type="button" class="btn btn-primary btn-sm" data-stk="cliente-pago" data-id="${id}">Registrar pago</button>
                 ${wa ? `<a class="btn btn-success btn-sm" href="${esc(wa)}" target="_blank" rel="noopener">${recordatorio ? 'Recordar por WhatsApp' : 'WhatsApp'}</a>` : ''}
                 <button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-pagos" data-id="${id}">Pagos</button>
-                ${c.cuenta ? `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-plan" data-id="${id}">Cambiar plan</button>${this._botonSuspender(c.cuenta)}`
+                ${c.cuenta ? `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-plan" data-id="${id}">Cambiar plan</button>${this._botonTarjeta(c.cuenta)}${this._botonSuspender(c.cuenta)}`
                     : `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-cuenta" data-id="${id}">Crear cuenta</button>`}
                 <button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-editar" data-id="${id}">Editar</button>
                 <button type="button" class="btn-link" data-stk="cliente-archivar" data-id="${id}">${c.archivado ? 'Restaurar' : 'Archivar'}</button>
@@ -432,7 +451,27 @@ export class PanelSaiTeck {
             <div class="form-row">
                 <div class="form-group"><label for="stkPlan">Plan</label><select id="stkPlan" name="plan">${opciones(PLANES, cuenta.plan)}</select></div>
                 <div class="form-group"><label for="stkExtra">Usuarios extra comprados</label><input type="number" id="stkExtra" name="usuariosExtra" min="0" max="50" step="1" value="${cuenta.usuariosExtra || 0}"></div>
-            </div>`, { boton: 'Cambiar plan' }));
+            </div>
+            ${this._casillaTarjeta(cuenta.plan === 'basico' && cuenta.cobroTarjeta)}`, { boton: 'Cambiar plan', casillas: 'complementoTarjeta' }));
+        this._enlazarCasillaTarjeta();
+    }
+
+    _casillaTarjeta(marcada) {
+        return `<div class="form-group"><label class="check-label"><input type="checkbox" id="stkTarjeta" name="complementoTarjeta" ${marcada ? 'checked' : ''}> Cobro con tarjeta (complemento del Básico, ${PRECIO_COMPLEMENTO} al mes)</label>
+            <small class="field-hint" id="stkTarjetaNota"></small></div>`;
+    }
+    /** En Pro y Licencia el cobro con tarjeta viene incluido: la casilla solo se usa en Básico */
+    _enlazarCasillaTarjeta() {
+        const casilla = $('stkTarjeta');
+        const contratado = casilla.checked;
+        const pintar = () => {
+            const basico = $('stkPlan').value === 'basico';
+            casilla.disabled = !basico;
+            casilla.checked = basico ? contratado : true;
+            $('stkTarjetaNota').textContent = basico ? 'Sin esta casilla, un Básico no puede enviar cobros a la terminal.' : 'Incluido en este plan.';
+        };
+        $('stkPlan').addEventListener('change', pintar);
+        pintar();
     }
 
     // ─── Cuentas de acceso ──────────────────────────────────────────────────
@@ -443,7 +482,9 @@ export class PanelSaiTeck {
             <div class="form-row">
                 <div class="form-group"><label for="stkPlan">Plan</label><select id="stkPlan" name="plan">${opciones(PLANES, 'basico')}</select></div>
                 <div class="form-group"><label for="stkExtra">Usuarios extra comprados</label><input type="number" id="stkExtra" name="usuariosExtra" min="0" max="50" step="1" value="0"></div>
-            </div>`, { boton: 'Crear cuenta' }));
+            </div>
+            ${this._casillaTarjeta(false)}`, { boton: 'Crear cuenta', casillas: 'complementoTarjeta' }));
+        this._enlazarCasillaTarjeta();
         this._clienteNuevo = c;
     }
 

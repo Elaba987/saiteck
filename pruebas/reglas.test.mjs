@@ -11,7 +11,10 @@ before(async () => { entorno = await crearEntorno(); });
 after(async () => { await entorno?.cleanup(); });
 
 const marca = () => firebase.firestore.FieldValue.serverTimestamp();
-const empleado = () => claimsDe({ perfilId: 'emp1', rol: 'empleado', editar: false, eliminar: false, proveedores: false });
+const empleado = () => claimsDe({ perfilId: 'emp1', rol: 'empleado', editar: false, eliminar: false, proveedores: false,
+    anular: false, crear: false, recibir: false, provCrear: false, provEditar: false, pedidos: false, colores: false });
+/** Un empleado con solo los permisos dados */
+const empleadoCon = (permisos) => ({ ...empleado(), ...permisos });
 
 // ─── Aislamiento entre cuentas ───────────────────────────────────────────
 test('una cuenta no puede leer ni escribir los datos de otra', async () => {
@@ -221,4 +224,98 @@ test('Hallazgo A-08: una venta no puede restar dinero (total, pago o cambio infl
     await assertFails(v('m2', { total: 10, metodoPago: 'efectivo', pago: 100, cambio: 900 }));
     await assertFails(v('m3', { total: 10, metodoPago: 'tarjeta', pago: 10, cambio: 5 }));
     await assertFails(v('m4', { total: '10', metodoPago: 'efectivo' }));
+});
+
+// ─── Permisos de empleados (V 1.7.4) ─────────────────────────────────────
+test('P-05: anular y eliminar clientes es un permiso propio, distinto de eliminar productos', async () => {
+    const uid = uidNuevo();
+    await sembrar(entorno, async db => {
+        await db.doc(`users/${uid}/gastos/g1`).set({ monto: 50, anulado: false });
+        await db.doc(`users/${uid}/clientes/c1`).set({ nombre: 'Ana' });
+        await db.doc(`users/${uid}/productos/p1`).set({ nombre: 'Pan' });
+    });
+    const anular = { anulado: true, anuladoEn: 'x' };
+    const soloElimina = usarCuenta(entorno, uid, empleadoCon({ pEliminar: true }));
+    await assertFails(soloElimina.doc(`users/${uid}/gastos/g1`).update(anular));
+    await assertFails(soloElimina.doc(`users/${uid}/clientes/c1`).delete());
+    const soloAnula = usarCuenta(entorno, uid, empleadoCon({ pAnular: true }));
+    await assertSucceeds(soloAnula.doc(`users/${uid}/gastos/g1`).update(anular));
+    await assertSucceeds(soloAnula.doc(`users/${uid}/clientes/c1`).delete());
+    await assertFails(soloAnula.doc(`users/${uid}/productos/p1`).delete());
+});
+
+test('P-10: crear productos, recibir mercancía y las terminales exigen su permiso', async () => {
+    const uid = uidNuevo();
+    await sembrar(entorno, db => db.doc(`users/${uid}/productos/p1`).set({ nombre: 'Pan', stock: 5, precioVenta: 10, precioCompra: 6 }));
+    const emp = usarCuenta(entorno, uid, empleado());
+    await assertFails(emp.doc(`users/${uid}/productos/p2`).set({ nombre: 'Nuevo' }));
+    await assertFails(emp.doc(`users/${uid}/terminales/t1`).set({ nombre: 'Point' }));
+    await assertFails(emp.doc(`users/${uid}/configuracion/colores`).set({ primario: '#fff' }));
+    const crea = usarCuenta(entorno, uid, empleadoCon({ pCrear: true, pColores: true }));
+    await assertSucceeds(crea.doc(`users/${uid}/productos/p2`).set({ nombre: 'Nuevo' }));
+    await assertSucceeds(crea.doc(`users/${uid}/configuracion/colores`).set({ primario: '#fff' }));
+    // Quien recibe mercancía corrige el costo, no el precio de venta
+    const recibe = usarCuenta(entorno, uid, empleadoCon({ pRecibir: true }));
+    await assertSucceeds(recibe.doc(`users/${uid}/productos/p1`).update({ stock: 9, precioCompra: 7 }));
+    await assertFails(recibe.doc(`users/${uid}/productos/p1`).update({ precioCompra: 7.5, precioVenta: 1 }));
+    const admin = usarCuenta(entorno, uid, claimsDe());
+    await assertSucceeds(admin.doc(`users/${uid}/terminales/t1`).set({ nombre: 'Point' }));
+    await assertSucceeds(emp.doc(`users/${uid}/terminales/t1`).get());
+});
+
+test('P-10: proveedores y pedidos exigen su permiso; cada perfil toca solo lo suyo', async () => {
+    const uid = uidNuevo();
+    await sembrar(entorno, async db => {
+        await db.doc(`users/${uid}`).set({ accesoTotal: true });
+        await db.doc(`users/${uid}/proveedores/v1`).set({ nombre: 'Bimbo' });
+        await db.doc(`users/${uid}/pedidos/o1`).set({ completado: false, items: [] });
+    });
+    const prov = db => db.doc(`users/${uid}/proveedores/v1`);
+    const pedido = db => db.doc(`users/${uid}/pedidos/o1`);
+    const emp = usarCuenta(entorno, uid, empleado());
+    await assertFails(emp.doc(`users/${uid}/proveedores/v2`).set({ nombre: 'X' }));
+    await assertFails(prov(emp).update({ nombre: 'X' }));
+    await assertFails(emp.doc(`users/${uid}/pedidos/o2`).set({ completado: false }));
+    await assertFails(pedido(emp).update({ items: [1] }));
+    await assertFails(emp.doc(`users/${uid}/visitasProveedor/w1`).set({ proveedorId: 'v1' }));
+
+    const pide = usarCuenta(entorno, uid, empleadoCon({ pPedidos: true }));
+    await assertSucceeds(pide.doc(`users/${uid}/pedidos/o2`).set({ completado: false }));
+    await assertSucceeds(prov(pide).update({ ultimoPedidoEn: marca() }));
+    await assertSucceeds(prov(pide).update({ listasFrecuentes: [] }));
+    await assertFails(prov(pide).update({ telefono: '1' }));
+    await assertFails(prov(pide).update({ productosAsociados: [] }));
+
+    const editaProductos = usarCuenta(entorno, uid, empleadoCon({ pEditar: true }));
+    await assertSucceeds(prov(editaProductos).update({ productosAsociados: [], listasFrecuentes: [] }));
+    await assertSucceeds(pedido(editaProductos).update({ items: [1] }));
+    await assertFails(pedido(editaProductos).update({ completado: true }));
+
+    const editaProv = usarCuenta(entorno, uid, empleadoCon({ pProvEditar: true, pProvCrear: true }));
+    await assertSucceeds(prov(editaProv).update({ telefono: '1', productosAsociados: [] }));
+    await assertSucceeds(editaProv.doc(`users/${uid}/visitasProveedor/w1`).set({ proveedorId: 'v1' }));
+    await assertSucceeds(editaProv.doc(`users/${uid}/proveedores/v2`).set({ nombre: 'X' }));
+
+    const recibe = usarCuenta(entorno, uid, empleadoCon({ pRecibir: true }));
+    await assertFails(pedido(recibe).delete());
+    await assertSucceeds(pedido(recibe).update({ completado: true }));
+});
+
+test('vender sin internet: la venta, la caja y el gasto se aceptan con la sesión de NIP caducada', async () => {
+    const uid = uidNuevo();
+    await sembrar(entorno, db => db.doc(`users/${uid}/productos/p1`).set({ nombre: 'Pan', stock: 5 }));
+    const db = usarCuenta(entorno, uid, claimsDe({ horas: -1 }));
+    await assertSucceeds(db.doc(`users/${uid}/ventas/v1`).set({ total: 10, pago: 10, cambio: 0, items: [{ clave: '1', cantidad: 1 }] }));
+    await assertSucceeds(db.doc(`users/${uid}/productos/p1`).update({ stock: 4 }));
+    await assertSucceeds(db.doc(`users/${uid}/turnosCaja/t1`).set({ estado: 'abierto' }));
+    await assertSucceeds(db.doc(`users/${uid}/gastos/g1`).set({ monto: 5 }));
+    await assertSucceeds(db.doc(`users/${uid}/abonosCliente/a1`).set({ monto: 5 }));
+});
+
+test('la cuenta no puede activarse sola el cobro con tarjeta', async () => {
+    const uid = uidNuevo();
+    const db = usarCuenta(entorno, uid, claimsDe());
+    await assertFails(db.doc(`users/${uid}`).set({ accesoTotal: false, complementoTarjeta: true }));
+    await assertSucceeds(db.doc(`users/${uid}`).set({ accesoTotal: false }));
+    await assertFails(db.doc(`users/${uid}`).update({ complementoTarjeta: true }));
 });

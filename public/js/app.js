@@ -7,7 +7,7 @@ import { ReportesManager }     from './modules/reportes.js';
 import { DashboardManager }    from './modules/dashboard.js';
 import { UIManager }           from './modules/ui.js';
 import { ConfiguracionManager } from './modules/configuracion.js';
-import { UsuariosManager }     from './modules/usuarios.js';
+import { UsuariosManager, ajustarDependencias } from './modules/usuarios.js';
 import { EscanerManager }      from './modules/escaner.js';
 import { AuditoriaManager }    from './modules/auditoria.js';
 import { AdminPanelManager }   from './modules/adminPanel.js';
@@ -27,7 +27,8 @@ import { descargarArchivoTexto } from './modules/descargas.js';
 import { instalarLimites } from './modules/limites.js';
 import { PaquetesManager, formatearClaveEscrita } from './modules/paquetes.js';
 import { PanelSaiTeck, formatearLicenciaEscrita } from './modules/panelSaiTeck.js';
-import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante } from './modules/util.js';
+import { MENSAJE_SIN_COMPLEMENTO } from './modules/planes.js';
+import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante, esDevolucion, veCostos } from './modules/util.js';
 
 // El simulador de pagos aprueba cobros SIN cobrar nada: solo existe cuando la
 // app se sirve desde la propia computadora (desarrollo).
@@ -125,6 +126,7 @@ class TiendaApp {
         this.inicializarEscaner();
         this.inicializarFormulariosColapsables();
         this.inicializarModalDevolucion();
+        this.inicializarBuscarTicket();
         this.inicializarIndicadorConexion();
         this.registrarServiceWorker();
         this.capturarErroresInesperados();
@@ -175,6 +177,60 @@ class TiendaApp {
         document.getElementById('devolucionRenglones')?.addEventListener('input', () => this._actualizarTotalDevolucion());
         document.getElementById('devolucionRenglones')?.addEventListener('change', () => this._actualizarTotalDevolucion());
         document.getElementById('btnConfirmarDevolucion')?.addEventListener('click', () => this.confirmarDevolucion());
+    }
+
+    /** P-03: devolver desde Realizar Venta, sin necesitar el permiso de Reportes */
+    inicializarBuscarTicket() {
+        const cerrar = () => this.cerrarModal('modalBuscarTicket');
+        document.getElementById('btnDevolverTicket')?.addEventListener('click', () => this.abrirBuscarTicket());
+        document.getElementById('cerrarModalBuscarTicket')?.addEventListener('click', cerrar);
+        document.getElementById('modalBuscarTicket')?.addEventListener('click', (e) => {
+            if (e.target.id === 'modalBuscarTicket') { cerrar(); return; }
+            const boton = e.target.closest('[data-devolver-ticket]');
+            if (!boton) return;
+            cerrar();
+            this.abrirModalDevolucion(boton.dataset.devolverTicket);
+        });
+        document.getElementById('buscarTicket')?.addEventListener('input', () => this._pintarTickets());
+    }
+
+    abrirBuscarTicket() {
+        if (!this.usuariosManager.tienePermiso('ventas_devolver')) {
+            this.uiManager.advertencia('Tu perfil no tiene permiso para registrar devoluciones');
+            return;
+        }
+        document.getElementById('buscarTicket').value = '';
+        this._pintarTickets();
+        this.abrirModal('modalBuscarTicket');
+        document.getElementById('buscarTicket').focus();
+    }
+
+    _pintarTickets() {
+        const MAXIMO = 20;
+        const buscado = sinAcentosTexto(document.getElementById('buscarTicket').value.trim().replace(/^#/, '')).toLowerCase();
+        const numero  = v => String(this.ventasManager.obtenerNumeroTicket(v));
+        const coincide = v => !buscado || numero(v).toLowerCase().includes(buscado) ||
+            (v.items || []).some(i => sinAcentosTexto(i.producto?.nombre || '').toLowerCase().includes(buscado));
+        const ventas = this.ventasManager.obtenerTodas()
+            .filter(v => !esDevolucion(v) && coincide(v) && this.ventasManager.puedeDevolverse(v))
+            // El ticket exacto primero; después, lo más reciente
+            .sort((a, b) => (numero(b) === buscado) - (numero(a) === buscado) || new Date(b.fecha) - new Date(a.fecha));
+
+        document.getElementById('listaTickets').innerHTML = ventas.length === 0
+            ? '<p class="empty-state">No hay tickets por devolver con esos datos.</p>'
+            : ventas.slice(0, MAXIMO).map(v => `
+                <div class="list-item">
+                    <div class="list-item-header">
+                        <strong>Ticket #${esc(numero(v))}</strong>
+                        <strong class="text-primary">$${v.total.toFixed(2)}</strong>
+                    </div>
+                    <div class="list-item-body">
+                        ${esc(new Date(v.fecha).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }))} · ${this._etiquetaMetodoPago(v.metodoPago)}<br>
+                        ${esc((v.items || []).map(i => i.producto?.nombre).filter(Boolean).slice(0, 4).join(', '))}${(v.items || []).length > 4 ? '…' : ''}
+                    </div>
+                    <button type="button" class="btn btn-warning btn-sm mt-sm" data-devolver-ticket="${esc(v.id)}">↩ Devolver</button>
+                </div>`).join('') +
+                (ventas.length > MAXIMO ? '<p class="text-muted text-sm">Se muestran los 20 más recientes. Escribe el número del ticket para encontrar otro.</p>' : '');
     }
 
     abrirModalDevolucion(ventaId) {
@@ -549,6 +605,7 @@ class TiendaApp {
         this.pedidosManager.detenerEscucha();
         this.gastosManager.detenerEscucha();
         this.clientesManager.detenerEscucha();
+        this.usuariosManager.detenerEscucha();
         this.cajaManager.detenerEscucha();
         this.adminPanelManager?.desactivar();
         this.panelSaiTeck.olvidarSesion();
@@ -673,6 +730,8 @@ class TiendaApp {
             this.clientesManager.iniciarEscucha(alCambiarDinero);
             this.cajaManager.iniciarEscucha(alCambiarDinero);
             this.conexionMPManager.iniciarEscucha((actual, anterior) => this._alCambiarConexionMP(actual, anterior));
+            this._cambioDePerfil = null;
+            this.usuariosManager.iniciarEscucha(cambio => this._alCambiarPerfiles(cambio));
 
             this.actualizarDashboard();
             this.actualizarVistaProductos();
@@ -680,6 +739,7 @@ class TiendaApp {
             this.actualizarSelectVentas();
             this.actualizarVistaPedidos();
             this.actualizarMenuSegunPermisos();
+            this.aplicarPermisosEnPantalla();
             this.actualizarInfoUsuarioEnConfiguracion();
             this.aplicarAjusteFiado();
 
@@ -695,7 +755,7 @@ class TiendaApp {
                 this._revisarPreciosCarrito();
             }
             // Cada perfil entra en la primera sección que SÍ puede usar
-            this._navegarA(SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion');
+            this._navegarA(this._primeraSeccion());
             // A-01: ¿quedó un cobro con tarjeta sin resolver antes de recargar?
             this._revisarCobroTarjetaPendiente();
             this._actualizarAccesoPanelSaiTeck();
@@ -1034,6 +1094,96 @@ class TiendaApp {
         });
     }
 
+    /**
+     * Botones y formularios fijos del HTML que el perfil no puede usar (P-09).
+     * Lo que se dibuja en listas lo decide cada pantalla al dibujarse.
+     */
+    aplicarPermisosEnPantalla() {
+        const um = this.usuariosManager;
+        const mostrar = (elemento, visible) => elemento?.classList.toggle('hidden', !visible);
+        const porId = id => document.getElementById(id);
+        mostrar(porId('headerRegistrarProducto')?.closest('.collapsible-form-card'), um.tienePermiso('productos_crear'));
+        mostrar(porId('headerRegistrarProveedor')?.closest('.collapsible-form-card'), um.tienePermiso('proveedores_crear'));
+        mostrar(porId('btnLlegoMercancia'),    um.tienePermiso('mercancia_recibir'));
+        mostrar(porId('btnCodigosEtiquetas'),  um.tienePermiso('productos_crear'));
+        mostrar(porId('btnCargarPaquete'),     um.esAdministrador());
+        mostrar(porId('formCatalogoProducto'), um.tienePermiso('proveedores_editar'));
+        mostrar(porId('btnCrearPedidoDesdeDetalle'), um.tienePermiso('pedidos_gestionar'));
+        mostrar(porId('btnDevolverTicket'),    um.tienePermiso('ventas_devolver'));
+        mostrar(porId('seccionColores'),       um.tienePermiso('configuracion_colores'));
+        const modoOscuro = porId('toggleModoOscuro');
+        if (modoOscuro) modoOscuro.disabled = !um.tienePermiso('configuracion_colores');
+        this._actualizarBotonTarjeta();
+    }
+
+    /** Sin el complemento el botón se oculta, salvo que haya un cobro que terminar */
+    _actualizarBotonTarjeta() {
+        document.getElementById('btnCobrarTarjeta')?.classList.toggle('hidden',
+            !this.usuariosManager.puedeCobrarConTarjeta() && !this._cobro);
+    }
+
+    /**
+     * P-04: el administrador cambió, pausó o eliminó perfiles desde otro equipo.
+     * Con un cobro o una venta a medias se espera a que termine.
+     */
+    async _alCambiarPerfiles(cambio) {
+        if (cambio.tipo === 'lista') {
+            if (this.usuariosManager.esAdministrador()) this.cargarListaUsuarios();
+            return;
+        }
+        if (this._cobro || this._guardandoVenta) {
+            const previo = this._cambioDePerfil;
+            this._cambioDePerfil = previo && cambio.tipo === 'permisos'
+                ? { ...cambio, perdidos: [...(previo.perdidos || []), ...cambio.perdidos], dejoDeSerAdmin: previo.dejoDeSerAdmin || cambio.dejoDeSerAdmin }
+                : cambio;
+            return;
+        }
+        if (cambio.tipo === 'sin-acceso') {
+            this.usuariosManager.detenerEscucha();
+            this._cerrarVentanas();
+            this.usuariosManager.exigirNIPEnEsteEquipo();
+            await this.cambiarPerfil();
+            this.uiManager.alertaModal(cambio.motivo === 'pausado'
+                ? 'Este perfil quedó en pausa por el plan de la cuenta. Elige otro perfil para continuar.'
+                : 'Un administrador eliminó este perfil. Elige otro perfil para continuar.',
+                { tipo: 'advertencia', titulo: 'Sesión terminada' });
+            return;
+        }
+
+        // Una ventana abierta puede ser justo de lo que se quitó
+        if (cambio.perdidos.length > 0 || cambio.dejoDeSerAdmin) this._cerrarVentanas();
+        this.actualizarMenuSegunPermisos();
+        this.aplicarPermisosEnPantalla();
+        this.aplicarAjusteFiado();
+        this.actualizarInfoUsuarioEnConfiguracion();
+        this.actualizarDashboard();
+        this.actualizarVistaProductos();
+        this.actualizarVistaProveedores();
+        this.actualizarVistaPedidos();
+        const actual = this.uiManager.currentSection;
+        if (!this.usuariosManager.tienePermiso(actual)) this._navegarA(this._primeraSeccion());
+        else if (actual === 'reportes') this.mostrarOpcionesReporte();
+        this.uiManager.info('Un administrador cambió los permisos de tu perfil. Ya están aplicados.', { titulo: 'Tus permisos cambiaron', duracion: 9000 });
+    }
+
+    /** Aplica el cambio de perfil que esperaba a que terminara la venta o el cobro */
+    _aplicarCambioDePerfilPendiente() {
+        if (!this._cambioDePerfil || this._cobro || this._guardandoVenta) return;
+        const cambio = this._cambioDePerfil;
+        this._cambioDePerfil = null;
+        this._alCambiarPerfiles(cambio);
+    }
+
+    _cerrarVentanas() {
+        document.querySelectorAll('.modal-overlay[id]').forEach(m => {
+            if (m.style.display === 'flex') this.cerrarModal(m.id);
+        });
+    }
+
+    _primeraSeccion() {
+        return SECCIONES.find(sec => this.usuariosManager.tienePermiso(sec)) || 'configuracion';
+    }
+
     // ============================================================
     // MODALES GENERALES
     // ============================================================
@@ -1295,6 +1445,9 @@ class TiendaApp {
         document.getElementById('editClave').value        = producto.clave;
         document.getElementById('editNombre').value       = producto.nombre;
         document.getElementById('editPrecioCompra').value = producto.precioCompra;
+        const conCostos = veCostos();
+        document.getElementById('grupoEditPrecioCompra').classList.toggle('hidden', !conCostos);
+        document.getElementById('editPrecioCompra').required = conCostos;
         document.getElementById('editPrecioVenta').value  = producto.precioVenta;
         document.getElementById('editStock').value        = producto.stock;
         document.getElementById('editStockMinimo').value  = producto.stockMinimo ?? '';
@@ -1312,7 +1465,8 @@ class TiendaApp {
         const datos = {
             clave:        document.getElementById('editClave').value,
             nombre:       document.getElementById('editNombre').value,
-            precioCompra: document.getElementById('editPrecioCompra').value,
+            // Quien no ve costos tampoco los cambia
+            ...(veCostos() && { precioCompra: document.getElementById('editPrecioCompra').value }),
             precioVenta:  document.getElementById('editPrecioVenta').value,
             stock:        document.getElementById('editStock').value,
             stockMinimo:  document.getElementById('editStockMinimo').value,
@@ -1811,7 +1965,7 @@ class TiendaApp {
     }
 
     abrirModalLlegada() {
-        if (!this.usuariosManager.tienePermiso('productos_editar')) {
+        if (!this.usuariosManager.tienePermiso('mercancia_recibir')) {
             this.uiManager.advertencia('No tienes permiso para registrar entradas de mercancía');
             return;
         }
@@ -1843,14 +1997,16 @@ class TiendaApp {
 
     _renderLlegada() {
         const cuerpo = document.querySelector('#tablaLlegada tbody');
+        const conCostos = veCostos();
+        document.getElementById('thLlegadaCosto').classList.toggle('hidden', !conCostos);
         if (this._llegada.size === 0) {
-            cuerpo.innerHTML = '<tr><td colspan="4" class="empty-state">Escanea o busca un producto para empezar</td></tr>';
+            cuerpo.innerHTML = `<tr><td colspan="${conCostos ? 4 : 3}" class="empty-state">Escanea o busca un producto para empezar</td></tr>`;
         } else {
             cuerpo.innerHTML = [...this._llegada.entries()].map(([id, l]) => `
                 <tr data-id="${esc(id)}">
-                    <td>${esc(l.producto.nombre)}<br><small>${esc(l.producto.clave)} · costo actual $${(Number(l.producto.precioCompra) || 0).toFixed(2)}</small></td>
+                    <td>${esc(l.producto.nombre)}<br><small>${esc(l.producto.clave)}${conCostos ? ` · costo actual $${(Number(l.producto.precioCompra) || 0).toFixed(2)}` : ''}</small></td>
                     <td><input type="number" data-campo="cantidad" min="0" step="${l.producto.esGranel ? '0.001' : '1'}" value="${esc(l.cantidad)}" aria-label="Cantidad"></td>
-                    <td><input type="number" data-campo="costo" min="0" step="0.01" value="${esc(l.costo)}" placeholder="${(Number(l.producto.precioCompra) || 0).toFixed(2)}" aria-label="Costo">
+                    <td class="${conCostos ? '' : 'hidden'}"><input type="number" data-campo="costo" min="0" step="0.01" value="${esc(l.costo)}" placeholder="${(Number(l.producto.precioCompra) || 0).toFixed(2)}" aria-label="Costo">
                         <label class="llegada-costo-actualizar hidden"><input type="checkbox" data-campo="actualizar" ${l.actualizar ? 'checked' : ''}> Actualizar costo</label></td>
                     <td><button type="button" class="btn btn-danger btn-sm" data-quitar="${esc(id)}" aria-label="Quitar">×</button></td>
                 </tr>`).join('');
@@ -1878,7 +2034,7 @@ class TiendaApp {
             costo += cant * c;
         }
         resumen.classList.toggle('hidden', this._llegada.size === 0);
-        resumen.textContent = `${this._llegada.size} producto(s) · ${piezas} pieza(s)/kg · costo aprox. $${costo.toFixed(2)}`;
+        resumen.textContent = `${this._llegada.size} producto(s) · ${piezas} pieza(s)/kg${veCostos() ? ` · costo aprox. $${costo.toFixed(2)}` : ''}`;
     }
 
     async confirmarLlegada() {
@@ -2553,6 +2709,9 @@ class TiendaApp {
     }
 
     _bloquearBotonesCobro(bloquear) {
+        this._guardandoVenta = bloquear;
+        // Después de que finalizarVenta termine de mostrar el cambio
+        if (!bloquear) setTimeout(() => this._aplicarCambioDePerfilPendiente(), 0);
         ['btnFinalizarVenta', 'btnCobrarTarjeta', 'btnCobrarFiado'].forEach(id => {
             const btn = document.getElementById(id);
             if (btn) btn.disabled = bloquear;
@@ -2587,7 +2746,7 @@ class TiendaApp {
         if (window.configuracionManager?.exigirCajaAbierta?.() !== true) return true;
         if (this.cajaManager.turnoAbiertoActual()) return true;
         if (this.usuariosManager.tienePermiso('caja')) {
-            this.uiManager.advertencia('Abre tu caja antes de cobrar (botón Caja en el Inicio).');
+            this.uiManager.advertencia('Abre tu caja antes de cobrar (botón «Abrir caja», arriba de la venta).');
             this.cajaUI?.abrirCaja?.();
         } else {
             this.uiManager.advertencia('Para cobrar necesitas una caja abierta y tu perfil no puede abrirla. Pide a un administrador el permiso «Caja».');
@@ -2772,6 +2931,10 @@ class TiendaApp {
         if (this._cobro) { this.abrirModal('modalCobrarTarjeta'); return; }
         // A-01: un cobro que quedó en curso antes de recargar la página
         if (recuperado) { this._reabrirCobroRecuperado(recuperado); return; }
+        if (!this.usuariosManager.puedeCobrarConTarjeta()) {
+            this.uiManager.advertencia(MENSAJE_SIN_COMPLEMENTO, { titulo: 'Cobro con tarjeta' });
+            return;
+        }
         if (!this._cajaPermiteCobrar()) return;
 
         if (navigator.onLine === false) {
@@ -2938,6 +3101,7 @@ class TiendaApp {
             recuperado: true
         };
         this._cobro = cobro;
+        this._actualizarBotonTarjeta();
         this.ventasManager.bloquearPorCobro(true);
         this.mercadoPagoManager.restaurarOrderActual({
             id: pendiente.orderId, terminalId: terminal.terminalId, monto: pendiente.total, status: pendiente.estado
@@ -2973,6 +3137,8 @@ class TiendaApp {
         this.ventasManager.bloquearPorCobro(false);
         clearTimeout(this._avisoTerminal);
         this._cobro = null;
+        this._actualizarBotonTarjeta();
+        setTimeout(() => this._aplicarCambioDePerfilPendiente(), 0);
     }
 
     _volverAPaso1(mensaje) {
@@ -3395,7 +3561,14 @@ class TiendaApp {
         }
     }
 
+    _puedeEditarProveedores() {
+        if (this.usuariosManager.tienePermiso('proveedores_editar')) return true;
+        this.uiManager.advertencia('No tienes permiso para editar proveedores, su catálogo ni sus visitas');
+        return false;
+    }
+
     async marcarVisita(id) {
+        if (!this._puedeEditarProveedores()) return;
         const proveedor = this.proveedoresManager.obtenerPorId(id);
         if (!proveedor) { this.uiManager.error('Error: Proveedor no encontrado'); return; }
         const fechaVista = proveedor.fechaVisita;
@@ -3663,7 +3836,7 @@ class TiendaApp {
     }
 
     async _agregarProductoAlCatalogo() {
-        if (!this._proveedorDetalleActual) return;
+        if (!this._proveedorDetalleActual || !this._puedeEditarProveedores()) return;
 
         const productoId = document.getElementById('catalogoProductoSelect').value;
         const producto   = this.productosManager.obtenerPorId(productoId);
@@ -3684,7 +3857,7 @@ class TiendaApp {
     }
 
     async _quitarProductoDelCatalogo(clave, productoId = null) {
-        if (!this._proveedorDetalleActual) return;
+        if (!this._proveedorDetalleActual || !this._puedeEditarProveedores()) return;
         if (!await this.uiManager.confirmar('¿Quitar este producto del catálogo del proveedor?', {
             tipo: 'peligro', titulo: 'Quitar del catálogo', textoAceptar: 'Quitar'
         })) return;
@@ -4076,7 +4249,7 @@ class TiendaApp {
     }
 
     abrirModalRecepcionPedido(pedidoId) {
-        if (!this.usuariosManager.tienePermiso('pedidos_gestionar')) {
+        if (!this.usuariosManager.tienePermiso('mercancia_recibir')) {
             this.uiManager.advertencia('No tienes permiso para recibir pedidos');
             return;
         }
@@ -4098,7 +4271,7 @@ class TiendaApp {
      * pregunta qué hacer. Devuelve 'no' | 'ultimo' | 'promedio'.
      */
     async _preguntarActualizarCosto(pedidoId, itemsRecibidos) {
-        if (!this.usuariosManager.tienePermiso('productos_editar')) return 'no';
+        if (!veCostos()) return 'no';   // la pregunta muestra costos
         const diferencias = this.pedidosManager.obtenerDiferenciasCosto(pedidoId, itemsRecibidos);
         if (diferencias.length === 0) return 'no';
 
@@ -4197,17 +4370,20 @@ class TiendaApp {
     }
 
     mostrarOpcionesReporte() {
-        // Plan Básico: solo el reporte de ventas (y sus tickets)
+        // Cada reporte tiene su permiso; en el plan Básico solo está el de ventas (y sus tickets)
         const selectTipoDato = document.getElementById('tipoDatoReporte');
         if (selectTipoDato) {
-            const permisoPorTipo = { compras: 'pedidos_reportes', flujo: 'reportes_generar' };
+            const permisosPorTipo = {
+                ventas: ['reportes_ventas', 'reportes_generar'], compras: ['pedidos_reportes'], flujo: ['reportes_generar']
+            };
             for (const opcion of selectTipoDato.options) {
-                const permiso = permisoPorTipo[opcion.value];
-                const oculta  = Boolean(permiso) && !this.usuariosManager.tienePermiso(permiso);
+                const oculta = !(permisosPorTipo[opcion.value] || []).some(p => this.usuariosManager.tienePermiso(p));
                 opcion.hidden = oculta;
                 opcion.disabled = oculta;
             }
-            if (selectTipoDato.selectedOptions[0]?.disabled) selectTipoDato.value = 'ventas';
+            if (selectTipoDato.selectedOptions[0]?.disabled) {
+                selectTipoDato.value = [...selectTipoDato.options].find(o => !o.disabled)?.value || 'ventas';
+            }
         }
         const tipoDato       = selectTipoDato?.value || 'ventas';
         const tipo           = document.getElementById('tipoReporte').value;
@@ -4505,7 +4681,15 @@ class TiendaApp {
         const terminales = this.terminalesManager.obtenerTodas();
         const conexion   = this.conexionMPManager.resumen();
         const conectada  = conexion.estado === 'conectada';
-        const panelConexion = !this.conexionMPManager.estaCargada() ? '' : `
+        const contratado = this.usuariosManager.puedeCobrarConTarjeta();
+        const avisoComplemento = contratado ? '' : `
+            <div class="info-panel is-warning mp-conexion-panel">
+                <p class="text-bold mb-sm">🔒 Cobro con tarjeta no incluido</p>
+                <p class="text-muted text-sm">${esc(MENSAJE_SIN_COMPLEMENTO)}</p>
+                ${terminales.length || conectada ? '<p class="text-muted text-sm">Tu cuenta conectada y tus terminales se conservan para cuando lo actives.</p>' : ''}
+            </div>`;
+        // Sin el complemento solo queda la opción de desconectar una cuenta ya conectada
+        const panelConexion = !this.conexionMPManager.estaCargada() || (!contratado && !conectada) ? '' : `
             <div class="info-panel ${conectada ? 'is-success' : (conexion.estado === 'sin-conectar' ? 'is-primary' : 'is-warning')} mp-conexion-panel">
                 <p class="text-bold mb-sm">${conectada ? '🔗' : '⚠️'} ${esc(conexion.texto)}</p>
                 ${conectada ? `
@@ -4526,19 +4710,20 @@ class TiendaApp {
             </div>`;
 
         contenedor.innerHTML = `
+            ${avisoComplemento}
             ${panelConexion}
-            <div class="btn-row terminales-toolbar">
+            ${contratado ? `<div class="btn-row terminales-toolbar">
                 <button id="btnAgregarTerminal" class="btn-mp-add">
                     ➕ Agregar Terminal
                 </button>
                 <button id="btnVerTerminalesMP" class="btn-mp-sync">
                     🔄 Ver terminales en mi cuenta MP
                 </button>
-            </div>
+            </div>` : ''}
 
             <div id="mpApiTerminalsList" class="hidden"></div>
 
-            ${terminales.length === 0 ? `
+            ${terminales.length === 0 ? (!contratado ? '' : `
                 <div class="terminales-empty">
                     <span class="terminales-empty-icon">🖥️</span>
                     <p class="terminales-empty-title">No hay terminales registradas.</p>
@@ -4547,7 +4732,7 @@ class TiendaApp {
                         (lo encuentras en la app MP → Cobrar con Point → tu dispositivo → Ajustes).
                     </p>
                 </div>
-            ` : terminales.map(t => `
+            `) : terminales.map(t => `
                 <div class="terminal-card ${t.activa ? '' : 'inactiva'}">
                     <div class="terminal-card-info">
                         <span class="terminal-card-icon">🖥️</span>
@@ -4562,10 +4747,10 @@ class TiendaApp {
                         </div>
                     </div>
                     <div class="terminal-card-actions btn-row">
-                        <button class="btn btn-primary btn-sm"   data-accion="editar-terminal"   data-id="${esc(t.id)}">✏️ Editar</button>
+                        ${contratado ? `<button class="btn btn-primary btn-sm"   data-accion="editar-terminal"   data-id="${esc(t.id)}">✏️ Editar</button>
                         <button class="btn btn-secondary btn-sm" data-accion="toggle-terminal"   data-id="${esc(t.id)}">
                             ${t.activa ? '⏸ Desactivar' : '▶ Activar'}
-                        </button>
+                        </button>` : ''}
                         <button class="btn btn-danger btn-sm"    data-accion="eliminar-terminal" data-id="${esc(t.id)}">🗑️ Eliminar</button>
                     </div>
                 </div>
@@ -4847,7 +5032,8 @@ class TiendaApp {
                 configPlanBadge.innerHTML = `
                     <span class="acceso-badge basico">🔵 Plan ${plan.nombre} — ${plan.resumen}</span>
                     <p class="plan-note">
-                        Usuarios adicionales incluidos: <strong>${limite}</strong>${textoExtra}
+                        Usuarios adicionales incluidos: <strong>${limite}</strong>${textoExtra}<br>
+                        Cobro con tarjeta: <strong>${this.usuariosManager.puedeCobrarConTarjeta() ? 'complemento activo' : 'no incluido'}</strong>
                     </p>
                     <a href="https://elaba987.github.io/pagina_inventario/" target="_blank"
                        class="btn btn-primary btn-sm plan-upgrade">
@@ -4942,6 +5128,7 @@ class TiendaApp {
         this.ventasManager.vaciarCarrito();
         this.actualizarVistaVentaActual();
         this.adminPanelManager?.desactivar();
+        this.usuariosManager.detenerEscucha();
         this.usuariosManager.cerrarSesionPerfil();
         this.datosInicializados = false;
         window.mostrarSeleccionPerfil();
@@ -4989,8 +5176,8 @@ class TiendaApp {
             displayNIP.textContent = '••••';
             displayNIP.classList.add('hidden-nip');
             nipVisible = false;
-            if (usuario.rol === 'empleado' && usuario.permisos) {
-                usuario.permisos.forEach(permiso => {
+            if (usuario.rol === 'empleado') {
+                this.usuariosManager.permisosDePerfil(usuario).forEach(permiso => {
                     const cb = document.querySelector(`input[name="permisos"][value="${permiso}"]`);
                     if (cb && !cb.disabled) cb.checked = true;
                 });
@@ -5069,6 +5256,28 @@ class TiendaApp {
             html += '</div>';
         }
         contenedor.innerHTML = html;
+        document.getElementById('avisoPermisos')?.classList.add('hidden');
+        contenedor.onchange = (e) => { if (e.target.name === 'permisos') this._ajustarCasillas(e.target); };
+    }
+
+    /** P-12: marca lo que un permiso necesita y quita lo que sin él no sirve, diciéndolo */
+    _ajustarCasillas(casilla) {
+        const casillas = [...document.querySelectorAll('#listadoPermisos input[name="permisos"]')];
+        const { marcados, agregados, quitados } = ajustarDependencias(
+            casillas.filter(c => c.checked).map(c => c.value), casilla.value);
+        casillas.forEach(c => { if (!c.disabled) c.checked = marcados.has(c.value); });
+
+        const nombres = this._nombresDePermisos();
+        const lista = claves => claves.map(c => `«${nombres[c] || c}»`).join(', ');
+        const aviso = document.getElementById('avisoPermisos');
+        const texto = agregados.length ? `También se marcó ${lista(agregados)}, porque «${nombres[casilla.value]}» lo necesita.`
+            : quitados.length ? `También se quitó ${lista(quitados)}, porque necesita «${nombres[casilla.value]}».` : '';
+        aviso.textContent = texto;
+        aviso.classList.toggle('hidden', !texto);
+    }
+
+    _nombresDePermisos() {
+        return Object.assign({}, ...Object.values(this.usuariosManager.obtenerPermisosAgrupados()));
     }
 
     toggleSeccionPermisos() {
@@ -5146,7 +5355,7 @@ class TiendaApp {
             return;
         }
 
-        const permisosMap   = this.usuariosManager.obtenerPermisos();
+        const permisosMap   = this._nombresDePermisos();
 
         contenedor.innerHTML = usuariosSecundarios.map(usuario => {
             const esAdmin   = usuario.rol === 'administrador';
@@ -5161,7 +5370,8 @@ class TiendaApp {
                 permisosHtml = '<span class="text-danger text-sm">Sin permisos asignados</span>';
             } else {
                 permisosHtml = efectivos
-                    .map(p => `<span class="badge">${esc(permisosMap[p] || p)}</span>`)
+                    .filter(p => permisosMap[p])
+                    .map(p => `<span class="badge">${esc(permisosMap[p])}</span>`)
                     .join('');
             }
 

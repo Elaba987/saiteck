@@ -208,6 +208,8 @@ export async function exigirAutorizacion(requisito, accion) {
     return auth.ok ? null : { success: false, message: auth.message };
 }
 
+/** ¿El perfil en uso puede ver costos y utilidad? (sin gestor de usuarios, en pruebas: sí) */
+export const veCostos = () => window.appInstance?.usuariosManager?.puedeVerCostos?.() ?? true;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AYUDAS DE FASE 4 (fiado, caja, gastos, bajas)

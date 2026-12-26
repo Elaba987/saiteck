@@ -125,6 +125,21 @@ function administracionAutorizada(usuario, res) {
     return true;
 }
 
+/**
+ * V 1.7.4: cobrar con tarjeta viene en el Pro y la Licencia completa; el Básico
+ * necesita el complemento, que se activa desde el Panel SaiTeck. Responde y
+ * devuelve false si la cuenta no lo tiene.
+ */
+async function cobroConTarjetaContratado(uid, res) {
+    const raiz = await admin.firestore().collection('users').doc(uid).get();
+    if (planes.cobroConTarjetaDeDocumento(raiz)) return true;
+    res.status(403).json({
+        codigo: 'sin-complemento',
+        error: 'El plan Básico no incluye el cobro con tarjeta. Pide a SaiTeck que active el complemento.'
+    });
+    return false;
+}
+
 function soloPost(req, res) {
     if (req.method === 'OPTIONS') { res.status(204).send(''); return false; }
     if (req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return false; }
@@ -164,6 +179,14 @@ exports.mpPoint = onRequest(
         const { method, path, body, idempotencyKey, cancelarEnTerminal } = solicitud;
 
         try {
+            // Solo lo que inicia un cobro o prepara una terminal: consultar o cancelar
+            // uno que ya está en marcha sigue funcionando aunque falte el complemento
+            if (((method === 'POST' && path === '/v1/orders') || method === 'PATCH')
+                && !await cobroConTarjetaContratado(uid, res)) {
+                await registrar(uid, 'api', 'aviso', `${method} ${rutaSinQuery(path)} bloqueado: el plan Básico no tiene el complemento de cobro con tarjeta`);
+                return;
+            }
+
             // Token: primero la cuenta conectada por OAuth; si no, el global de transición
             let conexion = null;
             try {
@@ -271,6 +294,7 @@ exports.mpOAuthIniciar = onRequest(
             return;
         }
         try {
+            if (!await cobroConTarjetaContratado(usuario.uid, res)) return;
             const url = await cuentas.iniciarConexion(usuario.uid);
             await registrar(usuario.uid, 'oauth', 'info', 'Se envió al administrador a autorizar en Mercado Pago',
                 { redirectUri: cuentas.config().redirectUri });

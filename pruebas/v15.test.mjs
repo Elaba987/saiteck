@@ -195,7 +195,8 @@ test('B-02: los ajustes de venta solo los cambia un administrador con NIP vigent
         const otro = usarCuenta(entorno, uid, claims);
         await assertFails(otro.doc(`users/${uid}/configuracion/ventas`).set({ exigirCajaAbierta: false }));
         await assertSucceeds(otro.doc(`users/${uid}/configuracion/ventas`).get());
-        await assertSucceeds(otro.doc(`users/${uid}/configuracion/colores`).set({ primario: '#fff' }));
+        // P-07: la meta diaria también es del administrador; P-10: los colores piden su permiso
+        await assertFails(otro.doc(`users/${uid}/configuracion/metas`).set({ metaVentasDiaria: 1 }));
     }
 });
 

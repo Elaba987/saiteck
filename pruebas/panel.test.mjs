@@ -196,3 +196,28 @@ test('pantalla: estado de pago, ingreso mensual, WhatsApp y clave escrita', asyn
     assert.equal(m.enlaceWhatsApp('123'), '');
     assert.equal(m.formatearLicenciaEscrita('lic abcd1234efgh5678'), 'LIC-ABCD-1234-EFGH-5678');
 });
+
+test('complemento de cobro con tarjeta: se activa y se quita solo en Básico y queda en el historial', async () => {
+    const uid = cuentaNueva();
+    const cuenta = async () => (await hacer({ accion: 'listarClientes' })).cuentasSinFicha.find(c => c.uid === uid);
+    assert.equal((await cuenta()).cobroTarjeta, false);
+    assert.equal((await hacer({ accion: 'cambiarComplemento', uid, activo: true })).ok, true);
+    assert.equal((await cuenta()).cobroTarjeta, true);
+    assert.equal((await db.doc(`users/${uid}`).get()).data().complementoTarjeta, true);
+    assert.equal((await hacer({ accion: 'cambiarComplemento', uid, activo: false })).ok, true);
+    assert.equal((await cuenta()).cobroTarjeta, false);
+
+    await hacer({ accion: 'cambiarPlan', uid, plan: 'basico', complementoTarjeta: true });
+    assert.equal((await cuenta()).cobroTarjeta, true);
+    await hacer({ accion: 'cambiarPlan', uid, plan: 'pro', complementoTarjeta: true });
+    assert.equal((await cuenta()).cobroTarjeta, true);
+    assert.equal((await hacer({ accion: 'cambiarComplemento', uid, activo: false })).ok, false);
+    // Al volver a Básico no se queda activado por accidente
+    await hacer({ accion: 'cambiarPlan', uid, plan: 'basico' });
+    assert.equal((await cuenta()).cobroTarjeta, false);
+
+    const correo = `${uid}@x.mx`;
+    const lineas = (await hacer({ accion: 'listarBitacora' })).movimientos.map(r => JSON.stringify(r)).filter(t => t.includes(correo));
+    assert.ok(lineas.some(t => t.includes('Activó el cobro con tarjeta')));
+    assert.ok(lineas.some(t => t.includes('Quitó el cobro con tarjeta')));
+});

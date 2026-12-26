@@ -88,7 +88,7 @@ function siguientePago({ periodo, proximoPago, diaPago }, fechaDelPago) {
 
 const ACCIONES_CLIENTE = ['canjearLicencia'];
 const ACCIONES_ADMIN = [
-    'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan', 'crearCuenta', 'suspenderCuenta',
+    'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan', 'cambiarComplemento', 'crearCuenta', 'suspenderCuenta',
     'registrarPago', 'listarPagos', 'anularPago',
     'generarLicencias', 'listarLicencias', 'anularLicencia',
     'listarSolicitudes', 'estadoSolicitud', 'eliminarSolicitud', 'listarBitacora'
@@ -177,6 +177,13 @@ function validarPanel(datos) {
             if (!Number.isInteger(s.usuariosExtra) || s.usuariosExtra < 0 || s.usuariosExtra > USUARIOS_EXTRA_MAXIMO) {
                 return mal(`Los usuarios extra van de 0 a ${USUARIOS_EXTRA_MAXIMO}`);
             }
+            // El Pro y la licencia ya incluyen el cobro con tarjeta: el complemento es del Básico
+            s.complementoTarjeta = s.plan === 'basico' && d.complementoTarjeta === true;
+            break;
+
+        case 'cambiarComplemento':
+            if (!exigirId('uid')) return mal('Cuenta no válida');
+            s.activo = d.activo === true;
             break;
 
         case 'registrarPago':

@@ -1370,6 +1370,8 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 .venta-encabezado { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .venta-encabezado h3 { margin: 0; }
 .espera-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.venta-acciones { justify-content: flex-end; }
+#ventaCajaAcciones:empty, .venta-acciones .espera-lista:empty { display: none; }
 .espera-lista { display: flex; gap: 6px; flex-wrap: wrap; }
 .espera-chip {
     display: inline-flex; align-items: center; gap: 6px;

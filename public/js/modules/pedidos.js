@@ -170,6 +170,8 @@ export class PedidosManager {
     }
 
     async crearPedido(proveedorId, proveedorNombre, items = []) {
+        const denegado = await exigirAutorizacion('gestionarPedidos', 'crear pedidos');
+        if (denegado) return denegado;
         return sinDuplicar(this._enCurso, `crear:${proveedorId}`, async () => {
             try {
                 const itemsValidos = this._prepararItems(items);
@@ -230,6 +232,8 @@ export class PedidosManager {
         const pedido = this.obtenerPorId(pedidoId);
         if (!pedido) return { success: false, message: 'Pedido no encontrado' };
         if (pedido.completado) return { success: false, message: 'No se pueden modificar pedidos completados' };
+        const denegado = await exigirAutorizacion('gestionarPedidos', 'editar pedidos');
+        if (denegado) return denegado;
 
         return sinDuplicar(this._enCurso, `pedido:${pedidoId}`, async () => {
             try {
@@ -290,6 +294,8 @@ export class PedidosManager {
         if (pedido.completado) {
             return { success: false, message: 'No se pueden eliminar pedidos completados. Están guardados en reportes.' };
         }
+        const denegado = await exigirAutorizacion('gestionarPedidos', 'eliminar pedidos');
+        if (denegado) return denegado;
 
         return sinDuplicar(this._enCurso, `pedido:${pedidoId}`, async () => {
             try {
@@ -435,11 +441,9 @@ export class PedidosManager {
             return { success: false, message: 'Opción de costo no válida' };
         }
 
-        // Cambiar el costo de un producto es cambiar un precio: exige el NIP
-        if (actualizarCosto !== 'no' && this.obtenerDiferenciasCosto(pedidoId, itemsRecibidos).length > 0) {
-            const denegado = await exigirAutorizacion('editarProductos', 'actualizar costos');
-            if (denegado) return denegado;
-        }
+        // Cierra el pedido, suma existencias y puede cambiar costos: exige el NIP
+        const denegado = await exigirAutorizacion('recibirMercancia', 'recibir pedidos');
+        if (denegado) return denegado;
 
         return sinDuplicar(this._enCurso, `pedido:${pedidoId}`, async () => {
             try {

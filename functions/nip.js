@@ -30,7 +30,7 @@ const ID_PRINCIPAL = 'principal';
 const ID_PERFIL = /^[A-Za-z0-9_-]{1,64}$/;
 
 // Techo de permisos de cada plan (Básico / Pro / Licencia completa): ver planes.js
-const { PERMISOS_BASICO, PERMISOS_PRO } = require('./planes');
+const { permisosAsignados } = require('./planes');
 
 function nipValido(nip) {
     return typeof nip === 'string' && /^\d{4}$/.test(nip);
@@ -104,18 +104,13 @@ function registrarFallo(seguridad, ahora) {
 function permisosEfectivos(perfil, plan) {
     const techo = plan.permisos;
     if (perfil.rol === 'administrador' || perfil.esPrincipal) return techo;
-    let asignados = [];
-    if (Array.isArray(perfil.permisos) && perfil.permisos.length > 0) asignados = perfil.permisos;
-    else if (typeof perfil.accesoTotal === 'boolean') {
-        asignados = perfil.accesoTotal ? PERMISOS_PRO : PERMISOS_BASICO;
-    }
-    return asignados.filter(p => techo.includes(p));
+    return permisosAsignados(perfil).filter(p => techo.includes(p));
 }
 
 /**
  * Claims que firestore.rules exige para las acciones sensibles. Viven en el
  * token de la CUENTA: reflejan al último perfil verificado en cualquier
- * dispositivo y caducan a las 8 h.
+ * dispositivo y caducan a las 2 h (VIGENCIA_CLAIMS_MS).
  */
 function calcularClaims(perfilId, perfil, plan, ahora) {
     const permisos = permisosEfectivos(perfil, plan);
@@ -126,7 +121,14 @@ function calcularClaims(perfilId, perfil, plan, ahora) {
         perfilHasta:  ahora + VIGENCIA_CLAIMS_MS,
         pEditar:      permisos.includes('productos_editar'),
         pEliminar:    permisos.includes('productos_eliminar'),
-        pProveedores: permisos.includes('proveedores_eliminar')
+        pProveedores: permisos.includes('proveedores_eliminar'),
+        pAnular:      permisos.includes('registros_anular'),
+        pCrear:       permisos.includes('productos_crear'),
+        pRecibir:     permisos.includes('mercancia_recibir'),
+        pProvCrear:   permisos.includes('proveedores_crear'),
+        pProvEditar:  permisos.includes('proveedores_editar'),
+        pPedidos:     permisos.includes('pedidos_gestionar'),
+        pColores:     permisos.includes('configuracion_colores')
     };
 }
 
