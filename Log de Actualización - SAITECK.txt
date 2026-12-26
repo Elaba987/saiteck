@@ -515,6 +515,7 @@ Permisos de empleados y complemento de cobro con tarjeta
 - La meta diaria la cambia solo el administrador. Los botones que el perfil no puede usar ya no aparecen.
 - Reglas: crear productos, proveedores, pedidos, visitas, colores y terminales exige el permiso con NIP vigente.
   Vender, abrir caja, gastos y abonos siguen funcionando sin internet.
+- Página de ventas: los planes Básico y Pro dicen "IVA incluido", también en las respuestas de Vanessa.
 - Service worker v27.
 - Despliegue: reglas, functions y hosting juntos.
 
