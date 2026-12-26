@@ -131,6 +131,17 @@ export class ConfiguracionManager {
         }
     }
 
+    /**
+     * Permiso «Personalizar Colores», verificado también por firestore.rules (P-10).
+     * Avisa y devuelve false si el perfil no puede.
+     */
+    async _puedeCambiarApariencia() {
+        const auth = await window.appInstance?.usuariosManager?.asegurarAutorizacion?.('cambiarColores', 'cambiar la apariencia');
+        if (!auth || auth.ok) return true;
+        if (!auth.cancelado) dialogos.advertencia(auth.message);
+        return false;
+    }
+
     actualizarInputsColores(colores) {
         setTimeout(() => {
             for (const [nombre, id] of Object.entries(SELECTORES_COLOR)) {
@@ -227,8 +238,12 @@ export class ConfiguracionManager {
 
     async guardarMetaVentasDiaria(meta) {
         if (!window.currentUser) return false;
+        this._motivoUltimoError = null;
         const valor = parseFloat(meta) || 0;
         if (valor < 0 || valor > 99999999) return false;
+        // P-07: la meta es del dueño (firestore.rules también exige un administrador con NIP vigente)
+        const auth = await window.appInstance?.usuariosManager?.asegurarAdministrador?.('cambiar la meta de ventas');
+        if (auth && !auth.ok) { this._motivoUltimoError = auth.message; return false; }
 
         try {
             await conLimite(window.db
@@ -425,11 +440,7 @@ export class ConfiguracionManager {
         if (toggleModo) {
             this.actualizarInterruptorModo();
             toggleModo.addEventListener('change', async () => {
-                if (window.appInstance && !window.appInstance.usuariosManager.tienePermiso('configuracion_colores')) {
-                    dialogos.advertencia('No tienes permiso para modificar la apariencia');
-                    this.actualizarInterruptorModo();
-                    return;
-                }
+                if (!await this._puedeCambiarApariencia()) { this.actualizarInterruptorModo(); return; }
 
                 toggleModo.disabled = true;
                 await this.cambiarModoOscuro(toggleModo.checked);
@@ -441,10 +452,7 @@ export class ConfiguracionManager {
         const btnAplicar = document.getElementById('btnAplicarColores');
         if (btnAplicar) {
             btnAplicar.addEventListener('click', async () => {
-                if (window.appInstance && !window.appInstance.usuariosManager.tienePermiso('configuracion_colores')) {
-                    dialogos.advertencia('No tienes permiso para modificar colores');
-                    return;
-                }
+                if (!await this._puedeCambiarApariencia()) return;
 
                 const colores = Object.fromEntries(
                     Object.entries(SELECTORES_COLOR)
@@ -469,6 +477,7 @@ export class ConfiguracionManager {
         const btnReset = document.getElementById('btnResetColores');
         if (btnReset) {
             btnReset.addEventListener('click', async () => {
+                if (!await this._puedeCambiarApariencia()) return;
                 if (await dialogos.confirmar('¿Restablecer los colores predeterminados?', {
                     titulo: 'Restablecer colores', textoAceptar: 'Restablecer'
                 })) {
@@ -522,6 +531,8 @@ export class ConfiguracionManager {
                 if (ok) {
                     dialogos.exito(`Meta diaria de $${valor.toFixed(2)} guardada correctamente.`);
                     if (window.appInstance) window.appInstance.actualizarDashboard();
+                } else if (this._motivoUltimoError) {
+                    dialogos.advertencia(this._motivoUltimoError);
                 } else {
                     dialogos.error(conCodigo('No se pudo guardar la meta. Revisa tu conexión e intenta de nuevo', this._codigoUltimoError || 'CFG-002-E'));
                 }
@@ -582,5 +593,6 @@ export class ConfiguracionManager {
         if (input) {
             input.value = this.metaVentasDiaria > 0 ? this.metaVentasDiaria : '';
         }
+        document.getElementById('seccionMetaVentas')?.classList.toggle('hidden', !this._esAdministrador());
     }
 }

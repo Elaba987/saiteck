@@ -87,3 +87,10 @@ DICCIONARIO-ERRORES.md) y soporte consulta el detalle en los logs de Cloud Funct
 - Avisos de cuentas desconocidas y firmas rechazadas: prefijo `[mpWebhook]`.
 - Las entradas viejas de `users/{uid}/mpRegistro` (V b.1.9.2 a V 1.3) ya no se usan y se
   pueden borrar; nunca contienen tokens ni datos de tarjeta.
+
+## Quién puede cobrar con tarjeta (V 1.7.4)
+
+El plan Pro y la Licencia completa lo incluyen. El plan Básico necesita el complemento, que se activa o se quita
+en Panel SaiTeck → Clientes (campo `users/{uid}.complementoTarjeta`, solo lo escribe el servidor). Sin él, `mpPoint`
+rechaza con 403 `sin-complemento` crear cobros y cambiar el modo de las terminales, y `mpOAuthIniciar` rechaza
+conectar una cuenta. Consultar o cancelar un cobro ya enviado sigue permitido. En la app es el error MP-014.

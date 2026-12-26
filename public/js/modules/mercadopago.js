@@ -23,6 +23,7 @@
 
 import { StorageManager } from './storage.js';
 import { mensajeDeError } from './errores.js';
+import { MENSAJE_SIN_COMPLEMENTO } from './planes.js';
 
 // Cloud Functions (proyecto: saiteck-pos-db907)
 const URL_FUNCIONES = 'https://us-central1-saiteck-pos-db907.cloudfunctions.net';
@@ -567,6 +568,9 @@ export class MercadoPagoManager {
 
         if (err?.codigo === 'cuenta-no-conectada') {
             return ['MP-001', 'Tu cuenta de Mercado Pago no está conectada. Un administrador debe conectarla en Configuración → Terminales.'];
+        }
+        if (err?.codigo === 'sin-complemento') {
+            return ['MP-014', MENSAJE_SIN_COMPLEMENTO];
         }
         if (err?.codigo === 'sin-permiso') {
             return ['MP-002', 'Solo un administrador con NIP verificado puede hacer esto. Cambia al perfil de administrador e intenta de nuevo.'];

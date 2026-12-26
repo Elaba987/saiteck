@@ -44,7 +44,8 @@ service cloud.firestore {
       // accesoTotal: false = Básico, true = Pro (qué incluye cada uno:
       // public/js/modules/planes.js). licenciaCompleta: true = Licencia completa
       // (pago único), equivale a Pro. usuariosExtra: usuarios comprados aparte,
-      // se suman a los del plan. La app solo puede crearlo como Básico.
+      // se suman a los del plan. complementoTarjeta: cobro con tarjeta contratado
+      // aparte en Básico. La app solo puede crearlo como Básico.
       // Cambiar el plan se hace desde el Panel SaiTeck, con una clave de
       // licencia o en la consola de Firebase, que no pasan por estas reglas.
       // maxUsuarios ya no se usa (el plan fija los usuarios adicionales: Básico 1, Pro 3, Licencia completa 5; lo
@@ -64,7 +65,7 @@ service cloud.firestore {
       // ── Perfil activo (K-05) ──
       // La Cloud Function nipPerfil, tras verificar el NIP, escribe en el token
       // de la cuenta el rol y los permisos sensibles del perfil. Caducan a las
-      // 8 h. Reflejan al ÚLTIMO perfil verificado en cualquier dispositivo de
+      // 2 h. Reflejan al ÚLTIMO perfil verificado en cualquier dispositivo de
       // la cuenta (los claims son por cuenta, no por dispositivo).
       function perfilVigente() {
         return esDueno() && request.auth.token.get('perfilHasta', 0) > request.time.toMillis();
@@ -74,6 +75,14 @@ service cloud.firestore {
       }
       function perfilPuede(claim) {
         return perfilVigente() && request.auth.token.get(claim, false) == true;
+      }
+      // Lo que se necesita para vender sin internet (ventas, caja, gastos, abonos,
+      // descontar existencias) NO pide permisos aquí: el token puede haber
+      // caducado. Esos permisos los aplica la pantalla.
+
+      // Campos que cambia esta escritura
+      function cambia() {
+        return request.resource.data.diff(resource.data).affectedKeys();
       }
 
       // ── Tamaño de los textos ──
@@ -210,7 +219,7 @@ service cloud.firestore {
       match /clientes/{id} {
         allow read: if esDueno();
         allow create, update: if esDueno() && textoCorto('nombre', 120) && textoCorto('telefono', 40) && updatedAtServidor();
-        allow delete: if perfilPuede('pEliminar');
+        allow delete: if perfilPuede('pAnular');
       }
       match /auditoria/{id} {
         allow read, create: if esDueno();
@@ -224,9 +233,11 @@ service cloud.firestore {
       // escritura, y con el permiso que exige borrarlo. Antes una marca falsa
       // ocultaba productos o clientes vivos en los demás equipos.
       function puedeMarcarBorrado(coleccion) {
-        return coleccion in ['productos', 'clientes'] ? perfilPuede('pEliminar')
+        return coleccion == 'productos' ? perfilPuede('pEliminar')
+          : coleccion == 'clientes'    ? perfilPuede('pAnular')
           : coleccion == 'proveedores' ? perfilPuede('pProveedores')
-          : esDueno();
+          : coleccion == 'pedidos'     ? perfilPuede('pPedidos')
+          : perfilAdmin();
       }
       match /eliminados/{id} {
         allow read: if esDueno();
@@ -243,15 +254,27 @@ service cloud.firestore {
       // ── Configuración ──
       // B-02: los ajustes de venta (exigir caja, fiado, vender sin existencias)
       // son controles del dueño: solo los cambia un administrador con su NIP
-      // vigente. Colores y meta diaria siguen como estaban.
+      // vigente. P-07 y P-10: la meta diaria también; los colores, quien tenga
+      // el permiso de personalizarlos.
+      function puedeConfigurar(documento) {
+        return documento in ['ventas', 'metas'] ? perfilAdmin()
+          : documento == 'colores' ? perfilPuede('pColores')
+          : esDueno();
+      }
       match /configuracion/{documento} {
         allow read: if esDueno();
-        allow create, update: if esDueno() && (documento != 'ventas' || perfilAdmin());
-        allow delete: if esDueno() && documento != 'ventas';
+        allow create, update: if puedeConfigurar(documento);
+        allow delete: if documento != 'ventas' && puedeConfigurar(documento);
       }
       match /visitasProveedor/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && planPro();
+        allow create: if perfilPuede('pProvEditar') && planPro();
+      }
+
+      // ── Terminales de cobro: solo un administrador con NIP vigente (P-10) ──
+      match /terminales/{id} {
+        allow read: if esDueno();
+        allow write: if perfilAdmin();
       }
 
       // ── Totales diarios (T-01) ──
@@ -272,7 +295,7 @@ service cloud.firestore {
       // ── Gastos, abonos de clientes y retiros de caja ──
       // Solo se agregan. Un error se corrige ANULANDO (marcar el registro):
       // el único cambio permitido son los campos de anulación, y exige el
-      // permiso sensible de eliminar (claim pEliminar, emitido tras el NIP).
+      // permiso de anular (claim pAnular, emitido tras el NIP).
       match /{coleccion}/{id} {
         allow read: if esDueno() && coleccion in ['gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario'];
         // V-01: el importe (o la cantidad) no puede ser negativo, enorme ni texto.
@@ -281,7 +304,7 @@ service cloud.firestore {
           && (coleccion == 'bajasInventario' ? montoSano('cantidad') : montoSano('monto'));
         allow update: if esDueno()
           && coleccion in ['gastos', 'abonosCliente', 'retirosCaja']
-          && perfilPuede('pEliminar')
+          && perfilPuede('pAnular')
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['anulado', 'anuladoPor', 'anuladoEn', 'updatedAt'])
           && request.resource.data.anulado == true
@@ -289,36 +312,49 @@ service cloud.firestore {
       }
 
       // ── Pedidos: uno recibido ya es historial de compras ──
+      // Crearlo, editarlo y borrarlo pide «gestionar pedidos»; recibirlo, «recibir
+      // mercancía». Quien renombra la clave de un producto corrige los renglones
+      // de los pedidos pendientes.
       match /pedidos/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && planPro() && updatedAtServidor();
-        allow update: if esDueno() && resource.data.get('completado', false) != true && updatedAtServidor();
-        allow delete: if esDueno() && resource.data.get('completado', false) != true;
+        allow create: if perfilPuede('pPedidos') && planPro() && updatedAtServidor();
+        allow update: if resource.data.get('completado', false) != true && updatedAtServidor()
+          && (perfilPuede('pPedidos') || perfilPuede('pRecibir')
+              || (perfilPuede('pEditar') && cambia().hasOnly(['items', 'updatedAt'])));
+        allow delete: if perfilPuede('pPedidos') && resource.data.get('completado', false) != true;
       }
 
       // ── Productos ──
-      // Vender (descontar stock) lo puede hacer cualquier perfil; cambiar
+      // Vender (descontar stock) lo puede hacer cualquier perfil; crear, cambiar
       // precios y borrar exigen que el perfil verificado tenga ese permiso.
+      // El costo también lo cambia quien recibe mercancía.
       match /productos/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && textoCorto('nombre', 120) && updatedAtServidor();
+        allow create: if perfilPuede('pCrear') && textoCorto('nombre', 120) && updatedAtServidor();
         // V-01: cambiar un PRECIO exige el permiso de editar del perfil verificado.
         // El stock se deja libre a propósito (cada venta lo descuenta sin ese
         // permiso) y renombrar un producto sigue permitido a cualquier perfil
         // (A-09). V-05: la marca de tiempo la pone el servidor.
         allow update: if esDueno() && textoCorto('nombre', 120) && updatedAtServidor() && (
-          !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(['precioCompra', 'precioVenta', 'precioKilo'])
+          !cambia().hasAny(['precioCompra', 'precioVenta', 'precioKilo'])
           || perfilPuede('pEditar')
+          || (perfilPuede('pRecibir') && !cambia().hasAny(['precioVenta', 'precioKilo']))
         );
         allow delete: if perfilPuede('pEliminar');
       }
 
-      // ── Proveedores: borrar exige el permiso del perfil verificado ──
+      // ── Proveedores: cada cambio exige su permiso al perfil verificado ──
+      // Además de editarlos: hacer un pedido anota su fecha, las listas frecuentes
+      // son de quien gestiona pedidos, y renombrar la clave de un producto corrige
+      // el catálogo y las listas.
       match /proveedores/{id} {
         allow read: if esDueno();
-        allow update: if esDueno() && proveedorCorto() && updatedAtServidor();
-        allow create: if esDueno() && planPro() && proveedorCorto() && updatedAtServidor();
+        allow update: if proveedorCorto() && updatedAtServidor() && (
+          perfilPuede('pProvEditar')
+          || (perfilPuede('pPedidos') && cambia().hasOnly(['ultimoPedidoEn', 'listasFrecuentes', 'updatedAt']))
+          || (perfilPuede('pEditar') && cambia().hasOnly(['productosAsociados', 'listasFrecuentes', 'updatedAt']))
+        );
+        allow create: if perfilPuede('pProvCrear') && planPro() && proveedorCorto() && updatedAtServidor();
         allow delete: if perfilPuede('pProveedores');
       }
 
@@ -378,7 +414,7 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // ── Resto de colecciones (terminales, clavesProducto…) ──
+      // ── Resto de colecciones (clavesProducto…) ──
       // Las reglas se SUMAN (basta que una permita), por eso este comodín
       // excluye expresamente las colecciones que tienen reglas propias.
       match /{coleccion}/{documento=**} {
@@ -388,7 +424,7 @@ service cloud.firestore {
                              'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
                              'totalesDiarios', 'mercadoPago', 'mpRegistro',
                              'devolucionesVenta', 'turnosCaja', 'contadores', 'clientes',
-                             'paquetesCanjeados', 'eliminados', 'configuracion']);
+                             'paquetesCanjeados', 'eliminados', 'configuracion', 'terminales']);
       }
     }
   }

@@ -5,7 +5,7 @@
 // por lo que no protegen frente a alguien con la sesión de la cuenta abierta y
 // conocimientos técnicos. La frontera real de seguridad son firestore.rules.
 
-import { PERMISOS_BASICO, PERMISOS_PRO, planDeCuenta, perfilesHabilitados } from './planes.js';
+import { VERSION_PERMISOS, permisosAsignados, incluyeCobroConTarjeta, planDeCuenta, perfilesHabilitados } from './planes.js';
 import { mensajeDeError, conCodigo, codigoCompleto } from './errores.js';
 import { LIMITES } from './limites.js';
 
@@ -52,12 +52,74 @@ const BLOQUEO_MAXIMO_MS = 15 * 60 * 1000;
 
 // Requisito de seguridad → permiso local + claim que exigen las reglas
 const REQUISITOS = {
-    editarProductos:     { permiso: 'productos_editar',     claim: 'pEditar' },
-    eliminarProductos:   { permiso: 'productos_eliminar',   claim: 'pEliminar' },
-    eliminarProveedores: { permiso: 'proveedores_eliminar', claim: 'pProveedores' },
-    // Anular un gasto, abono o retiro: lo puede quien también puede eliminar productos
-    anularRegistros:     { permiso: 'productos_eliminar',   claim: 'pEliminar' }
+    crearProductos:      { permiso: 'productos_crear',       claim: 'pCrear' },
+    editarProductos:     { permiso: 'productos_editar',      claim: 'pEditar' },
+    eliminarProductos:   { permiso: 'productos_eliminar',    claim: 'pEliminar' },
+    recibirMercancia:    { permiso: 'mercancia_recibir',     claim: 'pRecibir' },
+    crearProveedores:    { permiso: 'proveedores_crear',     claim: 'pProvCrear' },
+    editarProveedores:   { permiso: 'proveedores_editar',    claim: 'pProvEditar' },
+    eliminarProveedores: { permiso: 'proveedores_eliminar',  claim: 'pProveedores' },
+    gestionarPedidos:    { permiso: 'pedidos_gestionar',     claim: 'pPedidos' },
+    cambiarColores:      { permiso: 'configuracion_colores', claim: 'pColores' },
+    // Anular un gasto, abono o retiro, y eliminar un cliente
+    anularRegistros:     { permiso: 'registros_anular',      claim: 'pAnular' }
 };
+
+// Permiso → los que necesita para poder usarse (P-12). 'a|b' = basta uno de los
+// dos; si falta, el formulario marca el primero.
+const DEPENDENCIAS = {
+    productos_crear:      ['productos'],
+    productos_editar:     ['productos'],
+    productos_eliminar:   ['productos'],
+    mercancia_recibir:    ['productos|pedidos'],
+    ventas_devolver:      ['ventas|reportes_ventas'],
+    caja:                 ['ventas|dashboard'],
+    clientes:             ['ventas|dashboard'],
+    registros_anular:     ['caja|clientes'],
+    proveedores_crear:    ['proveedores'],
+    proveedores_editar:   ['proveedores'],
+    proveedores_eliminar: ['proveedores'],
+    pedidos:              ['proveedores'],
+    pedidos_gestionar:    ['pedidos']
+};
+
+/**
+ * Casillas que deben cambiar junto con la que se acaba de tocar: al marcar un
+ * permiso se marcan los que necesita; al quitarlo se quitan los que sin él ya
+ * no sirven.
+ * @param {Iterable<string>} marcados permisos marcados, ya con el cambio aplicado
+ * @param {string} permiso el que se tocó
+ * @returns {{marcados: Set<string>, agregados: string[], quitados: string[]}}
+ */
+export function ajustarDependencias(marcados, permiso) {
+    const lista = new Set(marcados);
+    const agregados = [], quitados = [];
+    const falta = p => (DEPENDENCIAS[p] || []).find(r => !r.split('|').some(x => lista.has(x)));
+    if (lista.has(permiso)) {
+        const agregarRequisitos = p => {
+            for (let r = falta(p); r; r = falta(p)) {
+                const nuevo = r.split('|')[0];
+                lista.add(nuevo);
+                agregados.push(nuevo);
+                agregarRequisitos(nuevo);
+            }
+        };
+        agregarRequisitos(permiso);
+    } else {
+        const dependeDe = (p, q) => (DEPENDENCIAS[p] || []).some(r => r.split('|').includes(q));
+        const quitarDependientes = q => {
+            for (const p of [...lista]) {
+                if (lista.has(p) && dependeDe(p, q) && falta(p)) {
+                    lista.delete(p);
+                    quitados.push(p);
+                    quitarDependientes(p);
+                }
+            }
+        };
+        quitarDependientes(permiso);
+    }
+    return { marcados: lista, agregados, quitados };
+}
 
 const hayRed = () => (typeof navigator === 'undefined') || navigator.onLine !== false;
 
@@ -102,40 +164,14 @@ export class UsuariosManager {
         this.ultimoResultadoNIP = null;
         this._guardando    = false;
 
-        // Mapa descriptivo de permisos (para UI)
-        this.permisos = {
-            'dashboard':              'Ver Panel de Control',
-            'productos':              'Acceder a Productos',
-            'productos_crear':        'Crear Productos',
-            'productos_editar':       'Editar Productos',
-            'productos_eliminar':     'Eliminar Productos',
-            'ventas':                 'Realizar Ventas',
-            'ventas_devolver':        'Devolver Ventas (repone stock y resta del reporte)',
-            'caja':                   'Caja: abrir y cerrar turno, retiros y gastos',
-            'clientes':               'Clientes: vender a fiado y registrar abonos',
-            'proveedores':            'Acceder a Proveedores',
-            'proveedores_crear':      'Crear Proveedores',
-            'proveedores_editar':     'Editar Proveedores',
-            'proveedores_eliminar':   'Eliminar Proveedores',
-            'reportes':               'Acceder a Reportes',
-            'reportes_ventas':        'Ver Historial de Ventas y Tickets',
-            'reportes_generar':       'Generar Reportes',
-            'pedidos':                'Acceder a Pedidos a Proveedores',
-            'pedidos_gestionar':      'Crear, Editar y Recibir Pedidos',
-            'pedidos_reportes':       'Ver y Exportar Reportes de Compras',
-            'configuracion':          'Acceder a Configuración',
-            'configuracion_colores':  'Personalizar Colores'
-        };
-
         // Mapa sección → sub-permisos que habilitan el acceso a esa sección
         this._seccionSubPermisos = {
             'dashboard':     ['dashboard'],
-            'productos':     ['productos', 'productos_crear', 'productos_editar', 'productos_eliminar'],
+            'productos':     ['productos', 'productos_crear', 'productos_editar', 'productos_eliminar', 'mercancia_recibir'],
             'ventas':        ['ventas'],
-            'proveedores':   ['proveedores', 'proveedores_crear', 'proveedores_editar', 'proveedores_eliminar', 'pedidos', 'pedidos_gestionar', 'pedidos_reportes'],
-            'reportes':      ['reportes', 'reportes_ventas', 'reportes_generar', 'pedidos_reportes'],
-            'pedidos':       ['pedidos', 'pedidos_gestionar', 'pedidos_reportes'],
-            'configuracion': ['configuracion', 'configuracion_colores']
+            'proveedores':   ['proveedores', 'proveedores_crear', 'proveedores_editar', 'proveedores_eliminar', 'pedidos', 'pedidos_gestionar'],
+            'reportes':      ['reportes_ventas', 'reportes_generar', 'pedidos_reportes'],
+            'pedidos':       ['pedidos', 'pedidos_gestionar']
         };
     }
 
@@ -174,19 +210,8 @@ export class UsuariosManager {
             return techo;
         }
 
-        // Empleado: usa el array de permisos asignados, acotado al techo
-        let permisosEmpleado = [];
-
-        if (Array.isArray(usuario.permisos) && usuario.permisos.length > 0) {
-            // Sistema actual: array granular de permisos
-            permisosEmpleado = usuario.permisos;
-        } else if (typeof usuario.accesoTotal === 'boolean') {
-            // Compatibilidad con campo booleano legacy
-            permisosEmpleado = usuario.accesoTotal ? PERMISOS_PRO : PERMISOS_BASICO;
-        }
-
         // Intersección con el techo de la cuenta
-        return permisosEmpleado.filter(p => techo.includes(p));
+        return permisosAsignados(usuario).filter(p => techo.includes(p));
     }
 
     // ─────────────────────────────────────────────────────────
@@ -224,15 +249,11 @@ export class UsuariosManager {
 
         const efectivos = this._resolverPermisosEfectivos(this.usuarioActual);
 
-        // Permiso directo
-        if (efectivos.includes(permiso)) return true;
-
-        // Auto-acceso a sección si tiene algún sub-permiso de esa sección
+        // Una sección se abre si el perfil puede hacer algo en ella (P-12)
         if (this._seccionSubPermisos[permiso]) {
             return this._seccionSubPermisos[permiso].some(p => efectivos.includes(p));
         }
-
-        return false;
+        return efectivos.includes(permiso);
     }
 
     // ─────────────────────────────────────────────────────────
@@ -245,6 +266,21 @@ export class UsuariosManager {
      */
     puedeVerResumenDelDia() {
         return this.esAdministrador() || this.tienePermiso('reportes_generar');
+    }
+
+    /** Precio de compra, margen y utilidad: el administrador y quien tenga el permiso (P-01, P-06) */
+    puedeVerCostos() {
+        return this.tienePermiso('costos');
+    }
+
+    /** Precios de compra dentro de un pedido: también los ve quien hace los pedidos o sus reportes */
+    puedeVerPreciosDePedido() {
+        return ['costos', 'pedidos_gestionar', 'pedidos_reportes'].some(p => this.tienePermiso(p));
+    }
+
+    /** ¿La cuenta puede cobrar con tarjeta? En Básico, solo con el complemento de Mercado Pago */
+    puedeCobrarConTarjeta() {
+        return incluyeCobroConTarjeta(this.obtenerPlan(), window.cuentaComplementoTarjeta);
     }
 
     esAdministrador() {
@@ -450,6 +486,7 @@ export class UsuariosManager {
     /** Compatibilidad: solo el sí/no */
     async verificarNIP(usuarioId, nip) {
         this.ultimoResultadoNIP = await this.verificarNIPDetallado(usuarioId, nip);
+        if (this.ultimoResultadoNIP.ok) this._escribirLocal(this._claveLocal('exigirNIP', 'equipo'), null);
         return this.ultimoResultadoNIP.ok === true;
     }
 
@@ -517,7 +554,7 @@ export class UsuariosManager {
 
     /**
      * Autorización para acciones sensibles (cambiar precios, borrar…).
-     * @param {'editarProductos'|'eliminarProductos'|'eliminarProveedores'} requisito
+     * @param {keyof typeof REQUISITOS} requisito
      * @param {string} accion  texto para los mensajes ("eliminar productos")
      */
     async asegurarAutorizacion(requisito, accion) {
@@ -614,9 +651,18 @@ export class UsuariosManager {
      * @returns {boolean} true si se entró directo
      */
     entrarDirectoSiEsPerfilUnico() {
-        if (!this.soloAdministradorPrincipal()) return false;
+        if (!this.soloAdministradorPrincipal() || this._leerLocal(this._claveLocal('exigirNIP', 'equipo')).activo) return false;
         this.establecerUsuarioActual(this.usuarios[0]);
         return true;
+    }
+
+    /**
+     * A este equipo se le quitó el acceso de un perfil. Si ese era el último
+     * empleado, sin esto el equipo entraría solo como administrador: se pide el
+     * NIP hasta que alguien lo escriba bien.
+     */
+    exigirNIPEnEsteEquipo() {
+        this._escribirLocal(this._claveLocal('exigirNIP', 'equipo'), { activo: true });
     }
 
     // ─────────────────────────────────────────────────────────
@@ -648,8 +694,13 @@ export class UsuariosManager {
      */
     async cargarUsuarios() {
         if (!window.currentUser) return [];
-        const snapshot = await this._coleccionPerfiles().get();
-        this.usuarios = snapshot.docs.map(doc => {
+        this.usuarios = this._leerPerfiles(await this._coleccionPerfiles().get());
+        return this.usuarios;
+    }
+
+    /** Perfiles de una lectura, sin el NIP en claro que guardaban las versiones viejas */
+    _leerPerfiles(snapshot) {
+        return snapshot.docs.map(doc => {
             const { nip, ...datos } = doc.data();
             return {
                 ...datos,
@@ -657,7 +708,43 @@ export class UsuariosManager {
                 nipConfigurado: datos.nipConfigurado === true || (nip !== undefined && nip !== null)
             };
         });
-        return this.usuarios;
+    }
+
+    /**
+     * P-04: sigue los perfiles de la cuenta para que un cambio del administrador
+     * llegue a los demás equipos sin recargar. Solo cuenta lo que confirma el
+     * servidor: sin internet el perfil sigue trabajando con lo que tenía.
+     * @param {(cambio: {tipo: 'sin-acceso'|'permisos'|'lista', motivo?: string, perdidos?: string[]}) => void} alCambiar
+     */
+    iniciarEscucha(alCambiar) {
+        this.detenerEscucha();
+        if (!window.currentUser) return;
+        this._escuchaPerfiles = this._coleccionPerfiles().onSnapshot({ includeMetadataChanges: true }, (snapshot) => {
+            if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites || snapshot.empty) return;
+            this.usuarios = this._leerPerfiles(snapshot);
+            this._compararPerfilEnUso(alCambiar);
+        }, (error) => console.warn('[Perfiles] Se dejó de seguir los cambios de permisos:', error?.code || error));
+    }
+
+    detenerEscucha() {
+        this._escuchaPerfiles?.();
+        this._escuchaPerfiles = null;
+    }
+
+    _compararPerfilEnUso(alCambiar) {
+        const enUso = this.usuarioActual;
+        if (!enUso) return;
+        const vigente = this.obtenerPorId(enUso.id);
+        if (!vigente) { alCambiar({ tipo: 'sin-acceso', motivo: 'eliminado' }); return; }
+        if (!this.perfilHabilitado(enUso.id)) { alCambiar({ tipo: 'sin-acceso', motivo: 'pausado' }); return; }
+
+        const antes   = this._resolverPermisosEfectivos(enUso);
+        const ahora   = this._resolverPermisosEfectivos(vigente);
+        const eraAdmin = Boolean(this.esAdministrador());
+        this.establecerUsuarioActual(vigente);
+        const perdidos = antes.filter(p => !ahora.includes(p));
+        const cambio = perdidos.length > 0 || ahora.length !== antes.length || eraAdmin !== Boolean(this.esAdministrador());
+        alCambiar(cambio ? { tipo: 'permisos', perdidos, dejoDeSerAdmin: eraAdmin && !this.esAdministrador() } : { tipo: 'lista' });
     }
 
     async crearAdministradorPrincipal() {
@@ -782,6 +869,7 @@ export class UsuariosManager {
 
             const nuevoUsuario = {
                 nombre, rol, permisos,
+                permisosV:   VERSION_PERMISOS,
                 esPrincipal: false,
                 createdAt:   firebase.firestore.FieldValue.serverTimestamp()
             };
@@ -796,7 +884,8 @@ export class UsuariosManager {
             }
 
             const usuario = { ...nuevoUsuario, id: docRef.id, nipConfigurado: true };
-            this.usuarios.push(usuario);
+            // La escucha de perfiles pudo agregarlo ya
+            this.usuarios = [...this.usuarios.filter(u => u.id !== usuario.id), usuario];
             return { success: true, usuario, nipGenerado: nipElegido ? null : nip };
         } catch (error) {
             if (docRef) await this._coleccionPerfiles().doc(docRef.id).delete().catch(() => {});
@@ -841,14 +930,17 @@ export class UsuariosManager {
             return { success: false, message: 'El NIP debe tener exactamente 4 dígitos' };
         }
 
-        // Filtrar permisos por techo de cuenta antes de guardar
+        // El formulario solo puede dar permisos del plan de la cuenta
         if (Array.isArray(datosActualizados.permisos)) {
             const techo = this._permisosMaximosCuenta();
             // C-04: el formulario solo manda las casillas que conoce. Se conservan
             // los permisos que el perfil ya tenía y que el formulario no puede
             // mostrar, para no borrarlos al editar sin querer.
             const conocidos = this._permisosConocidos();
-            const preservar = (usuario.permisos || []).filter(p => !conocidos.has(p) && techo.includes(p));
+            // P-11: lo que el plan de hoy no incluye (una cuenta Pro que bajó a Básico)
+            // tampoco se pierde: vuelve a servir si la cuenta regresa al plan.
+            const preservar = permisosAsignados(usuario).filter(p => !techo.includes(p) || !conocidos.has(p));
+            datosActualizados.permisosV = VERSION_PERMISOS;
             datosActualizados.permisos = [...new Set(
                 [...datosActualizados.permisos.filter(p => techo.includes(p)), ...preservar])];
         }
@@ -914,8 +1006,6 @@ export class UsuariosManager {
     // ─────────────────────────────────────────────────────────
     // HELPERS RETROCOMPATIBLES
     // ─────────────────────────────────────────────────────────
-    obtenerPermisos() { return this.permisos; }
-
     /** Conjunto de permisos que el formulario agrupado puede mostrar (C-04) */
     _permisosConocidos() {
         return new Set(Object.values(this.obtenerPermisosAgrupados()).flatMap(g => Object.keys(g)));
@@ -924,41 +1014,47 @@ export class UsuariosManager {
     obtenerPermisosAgrupados() {
         return {
             'General': {
-                'dashboard': 'Ver Panel de Control'
+                'dashboard': 'Ver Panel de Control',
+                'costos':    'Ver costos y utilidad (precio de compra, margen y ganancia)'
             },
             'Productos / Inventario': {
                 'productos':          'Acceder a Productos',
                 'productos_crear':    'Crear Productos',
                 'productos_editar':   'Editar Productos',
-                'productos_eliminar': 'Eliminar Productos'
+                'productos_eliminar': 'Eliminar Productos',
+                'mercancia_recibir':  'Recibir mercancía (Llegó mercancía y recibir pedidos)'
             },
             'Ventas': {
-                'ventas':          'Realizar Ventas',
-                'ventas_devolver': 'Devolver Ventas (repone stock y resta del reporte)',
-                'caja':            'Caja: abrir y cerrar turno, retiros y gastos',
-                'clientes':        'Clientes: vender a fiado y registrar abonos'
+                'ventas':           'Realizar Ventas',
+                'ventas_devolver':  'Devolver Ventas (repone stock y resta del reporte)',
+                'caja':             'Caja: abrir y cerrar turno, retiros y gastos',
+                'clientes':         'Clientes: vender a fiado y registrar abonos',
+                'registros_anular': 'Anular gastos, retiros y abonos, y eliminar clientes'
             },
             'Proveedores': {
                 'proveedores':          'Acceder a Proveedores',
                 'proveedores_crear':    'Crear Proveedores',
-                'proveedores_editar':   'Editar Proveedores',
+                'proveedores_editar':   'Editar Proveedores, su catálogo y sus visitas',
                 'proveedores_eliminar': 'Eliminar Proveedores'
             },
             'Pedidos': {
-                'pedidos':           'Acceder a Pedidos a Proveedores',
-                'pedidos_gestionar': 'Crear, Editar y Recibir Pedidos',
-                'pedidos_reportes':  'Ver y Exportar Reportes de Compras'
+                'pedidos':           'Ver los pedidos a proveedores',
+                'pedidos_gestionar': 'Crear, editar y eliminar pedidos (muestra precios de compra)'
             },
             'Reportes': {
-                'reportes':         'Acceder a Reportes',
                 'reportes_ventas':  'Ver Historial de Ventas y Tickets',
-                'reportes_generar': 'Generar Reportes'
+                'reportes_generar': 'Generar Reportes',
+                'pedidos_reportes': 'Ver y exportar reportes de compras (muestra precios de compra)'
             },
             'Configuración': {
-                'configuracion':         'Acceder a Configuración',
                 'configuracion_colores': 'Personalizar Colores'
             }
         };
+    }
+
+    /** Permisos asignados a un empleado, tal como los muestra el formulario */
+    permisosDePerfil(usuario) {
+        return permisosAsignados(usuario);
     }
 
     // ─────────────────────────────────────────────────────────

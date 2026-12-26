@@ -6,7 +6,7 @@ import { Reloj } from './reloj.js';
 import { codigoCompleto } from './errores.js';
 import {
     fechaLocalDesdeISO, aFechaISOLocal, sumarDiasISO, redondearMoneda, redondearCantidad,
-    esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta
+    esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta, veCostos
 } from './util.js';
 
 export class ReportesManager {
@@ -376,8 +376,9 @@ export class ReportesManager {
     // NEGATIVOS, así que sumar la columna «Total» da el neto del periodo.
 
     generarCSVVentas(reporte) {
+        const conCostos = veCostos();
         const encabezados = ['Fecha', 'Hora', 'Ticket', 'Tipo', 'Método de pago', 'Atendió', 'Cliente (fiado)',
-            'Artículos', 'Productos (cantidad × producto = importe)', 'Total', 'Costo', 'Utilidad'];
+            'Artículos', 'Productos (cantidad × producto = importe)', 'Total', ...(conCostos ? ['Costo', 'Utilidad'] : [])];
         const unidades = item => item.esGranel ? (Number(item.gramos) || 0) / 1000 : Number(item.cantidad) || 0;
         const filas = [];
         const ordenadas = [...(reporte.ventas || [])].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
@@ -404,8 +405,7 @@ export class ReportesManager {
                 items.length,
                 detalle,
                 total,
-                costo,
-                redondearMoneda(total - costo)
+                ...(conCostos ? [costo, redondearMoneda(total - costo)] : [])
             ]);
         }
         return aCSV(encabezados, filas);

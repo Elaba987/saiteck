@@ -4,7 +4,7 @@
 const { FieldValue } = require('firebase-admin/firestore');
 const paquetes = require('./paquetes');
 const p = require('./panelDatos');
-const { planDeDocumento } = require('./planes');
+const { planDeDocumento, incluyeCobroConTarjeta } = require('./planes');
 
 const MAX_CUENTAS = 5000;
 const DIAS_AVISO = 5;            // igual que en public/js/modules/panelSaiTeck.js
@@ -15,7 +15,8 @@ const pesos = n => `$${Number(n).toFixed(2)}`;
 const nombreDe = c => c.negocio || c.contacto || 'Cliente';
 /** Respuesta correcta que además deja una línea en el historial (ver ejecutar) */
 const hecho = (bitacora, datos = {}) => ({ ok: true, ...datos, bitacora });
-const describirPlan = (plan, extra) => NOMBRES_PLAN[plan] + (extra ? ` + ${extra} usuario(s) extra` : '');
+const describirPlan = (plan, extra, tarjeta) => NOMBRES_PLAN[plan] + (extra ? ` + ${extra} usuario(s) extra` : '')
+    + (plan === 'basico' && tarjeta ? ' + cobro con tarjeta' : '');
 const fallo = (error, codigo = 'datos') => ({ ok: false, codigo, error });
 
 // ─── Clientes ──────────────────────────────────────────────────────────────
@@ -31,11 +32,12 @@ async function leerCuentas({ db, auth }, admins) {
     } while (pagina && usuarios.length < MAX_CUENTAS);
     if (usuarios.length === 0) return new Map();
     const docs = await db.getAll(...usuarios.map(u => db.collection('users').doc(u.uid)),
-        { fieldMask: ['accesoTotal', 'licenciaCompleta', 'usuariosExtra'] });
+        { fieldMask: ['accesoTotal', 'licenciaCompleta', 'usuariosExtra', 'complementoTarjeta'] });
     return new Map(usuarios.map((u, i) => {
         const plan = planDeDocumento(docs[i]);
         return [u.uid, {
             uid: u.uid, correo: u.email || '', suspendida: u.disabled === true, plan: plan.id, usuariosExtra: plan.usuariosExtra || 0,
+            cobroTarjeta: incluyeCobroConTarjeta(plan, docs[i].data()?.complementoTarjeta),
             creadaEn: Date.parse(u.metadata?.creationTime) || null,
             ultimoAcceso: Date.parse(u.metadata?.lastRefreshTime || u.metadata?.lastSignInTime) || null
         }];
@@ -108,16 +110,30 @@ async function buscarCuenta(auth, uid) {
 }
 
 const camposDePlan = s => ({
-    accesoTotal: s.plan !== 'basico', licenciaCompleta: s.plan === 'completa', usuariosExtra: s.usuariosExtra
+    accesoTotal: s.plan !== 'basico', licenciaCompleta: s.plan === 'completa', usuariosExtra: s.usuariosExtra,
+    complementoTarjeta: s.complementoTarjeta
 });
 
 async function cambiarPlan({ db, auth }, s) {
     const cuenta = await buscarCuenta(auth, s.uid);
     if (!cuenta) return fallo('La cuenta ya no existe', 'no-existe');
     const ref = db.collection('users').doc(s.uid);
-    const antes = planDeDocumento(await ref.get());
+    const raiz = await ref.get();
+    const antes = planDeDocumento(raiz);
     await ref.set({ ...camposDePlan(s), planCambiadoEn: marca() }, { merge: true });
-    return hecho(`Cambió el plan de ${cuenta.email}: ${describirPlan(antes.id, antes.usuariosExtra)} → ${describirPlan(s.plan, s.usuariosExtra)}`);
+    return hecho(`Cambió el plan de ${cuenta.email}: ${describirPlan(antes.id, antes.usuariosExtra, raiz.data()?.complementoTarjeta === true)} → ${describirPlan(s.plan, s.usuariosExtra, s.complementoTarjeta)}`);
+}
+
+/** Activa o quita el cobro con tarjeta de una cuenta en Básico, sin tocar lo demás de su plan */
+async function cambiarComplemento({ db, auth }, s) {
+    const cuenta = await buscarCuenta(auth, s.uid);
+    if (!cuenta) return fallo('La cuenta ya no existe', 'no-existe');
+    const ref = db.collection('users').doc(s.uid);
+    const raiz = await ref.get();
+    if (planDeDocumento(raiz).id !== 'basico') return fallo('Su plan ya incluye el cobro con tarjeta');
+    if ((raiz.data()?.complementoTarjeta === true) === s.activo) return { ok: true };
+    await ref.set({ complementoTarjeta: s.activo, planCambiadoEn: marca() }, { merge: true });
+    return hecho(`${s.activo ? 'Activó' : 'Quitó'} el cobro con tarjeta de ${cuenta.email}`);
 }
 
 /**
@@ -141,7 +157,7 @@ async function crearCuenta({ db, auth }, s) {
     lote.set(db.collection('users').doc(cuenta.uid), { ...camposDePlan(s), creadoEn: marca() }, { merge: true });
     lote.update(ref, { uid: cuenta.uid, actualizadoEn: marca() });
     await lote.commit();
-    return hecho(`Creó la cuenta ${s.correo} para ${nombreDe(ficha.data())} (${describirPlan(s.plan, s.usuariosExtra)})`,
+    return hecho(`Creó la cuenta ${s.correo} para ${nombreDe(ficha.data())} (${describirPlan(s.plan, s.usuariosExtra, s.complementoTarjeta)})`,
         { correo: s.correo, contrasena });
 }
 
@@ -374,7 +390,7 @@ async function listarBitacora({ db }) {
 }
 
 const MANEJADORES = {
-    listarClientes, guardarCliente, archivarCliente, cambiarPlan, crearCuenta, suspenderCuenta,
+    listarClientes, guardarCliente, archivarCliente, cambiarPlan, cambiarComplemento, crearCuenta, suspenderCuenta,
     registrarPago, listarPagos, anularPago,
     generarLicencias, listarLicencias, anularLicencia, canjearLicencia,
     listarSolicitudes, estadoSolicitud, eliminarSolicitud, listarBitacora

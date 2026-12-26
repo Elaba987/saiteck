@@ -54,12 +54,15 @@ export async function crearEntorno() {
 }
 
 /** Claims que emite nipPerfil tras verificar el NIP (functions/nip.js calcularClaims) */
-export function claimsDe({ perfilId = 'principal', rol = 'administrador', editar = true, eliminar = true, proveedores = true, horas = 8 } = {}) {
+export function claimsDe({ perfilId = 'principal', rol = 'administrador', editar = true, eliminar = true, proveedores = true,
+    anular = true, crear = true, recibir = true, provCrear = true, provEditar = true, pedidos = true, colores = true, horas = 2 } = {}) {
     return {
         perfilId,
         perfilRol: rol,
         perfilHasta: Date.now() + horas * 3600 * 1000,
-        pEditar: editar, pEliminar: eliminar, pProveedores: proveedores
+        pEditar: editar, pEliminar: eliminar, pProveedores: proveedores,
+        pAnular: anular, pCrear: crear, pRecibir: recibir, pProvCrear: provCrear, pProvEditar: provEditar,
+        pPedidos: pedidos, pColores: colores
     };
 }
 
@@ -87,6 +90,7 @@ export function perfilEnUso({ id = 'principal', nombre = 'Dueño', rol = 'admini
             obtenerUsuarioActual: () => ({ id, nombre, rol }),
             tienePermiso: (p) => (permisos ? permisos.includes(p) : true),
             esAdministrador: () => rol === 'administrador',
+            puedeVerCostos: () => (permisos ? permisos.includes('costos') : true),
             asegurarAutorizacion: async () => ({ ok: true })
         },
         notificarVentaNoSincronizada: (...args) => { (globalThis.__avisos ||= []).push(args); }

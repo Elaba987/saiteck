@@ -1,6 +1,6 @@
 // dashboard.js - Panel de control con alertas de stock y próximas visitas
 
-import { escaparHTML, costoVenta, stockFaltante, redondearMoneda, cifraTarjeta } from './util.js';
+import { escaparHTML, costoVenta, stockFaltante, redondearMoneda, cifraTarjeta, veCostos } from './util.js';
 import { calcularPorPedir } from './reposicion.js';
 import { Reloj } from './reloj.js';
 
@@ -68,21 +68,24 @@ export class DashboardManager {
     renderizar(contenedor) {
         const stats = this.obtenerEstadisticas();
         const meta  = window.configuracionManager?.obtenerMetaVentasDiaria() || 0;
-        // Proveedores y pedidos son del plan Pro
-        const veProveedores = window.appInstance?.usuariosManager?.tienePermiso('proveedores') ?? true;
+        // Una tarjeta solo se puede tocar si el perfil entra a esa sección
+        const puedeVer = seccion => window.appInstance?.usuariosManager?.tienePermiso(seccion) ?? true;
+        const enlace = (seccion, etiqueta) => puedeVer(seccion)
+            ? `class="stat-card is-clickable" data-section="${seccion}" role="button" tabindex="0" aria-label="${etiqueta}"` : 'class="stat-card"';
+        const veProveedores = puedeVer('proveedores');   // plan Pro
 
         contenedor.innerHTML = `
-            <div class="stat-card is-clickable" data-section="reportes" role="button" tabindex="0" aria-label="Ver reportes de ventas">
+            <div ${enlace('reportes', 'Ver reportes de ventas')}>
                 <h4>Ventas Hoy</h4>
                 ${cifraTarjeta(`$${stats.ventasHoy.toFixed(2)}`)}
             </div>
-            ${this._tarjetaUtilidad(stats)}
+            ${veCostos() ? this._tarjetaUtilidad(stats) : ''}
             ${veProveedores ? `
             <div class="stat-card is-clickable" data-section="proveedores" role="button" tabindex="0" aria-label="Ver proveedores">
                 <h4>Proveedores Hoy</h4>
                 ${cifraTarjeta(stats.proveedoresHoy)}
             </div>` : ''}
-            <div class="stat-card is-clickable" data-section="productos" role="button" tabindex="0" aria-label="Ver productos por pedir">
+            <div ${enlace('productos', 'Ver productos por pedir')}>
                 <h4>Por pedir</h4>
                 ${cifraTarjeta(stats.productosPorPedir)}
             </div>
@@ -135,8 +138,8 @@ export class DashboardManager {
         if (meta <= 0) {
             contenedor.innerHTML = `
                 <span class="text-muted">
-                    💡 Sin meta diaria configurada —
-                    <a href="#" id="linkIrConfigMeta" class="inline-link">Definir una meta</a>
+                    💡 Sin meta diaria configurada${window.appInstance?.usuariosManager?.esAdministrador() ? `
+                    — <a href="#" id="linkIrConfigMeta" class="inline-link">Definir una meta</a>` : ''}
                 </span>`;
 
             document.getElementById('linkIrConfigMeta')?.addEventListener('click', (e) => {
@@ -197,6 +200,8 @@ export class DashboardManager {
     _renderizarBotonInventario() {
         const contenedor = document.getElementById('dashboardBotonInventario');
         if (!contenedor) return;
+        // El inventario es de Productos: quien no entra ahí tampoco lo descarga aquí
+        if (!(window.appInstance?.usuariosManager?.tienePermiso('productos') ?? true)) { contenedor.innerHTML = ''; return; }
 
         contenedor.innerHTML = `
             <button id="btnDashboardDescargaInventario" class="btn btn-success">
@@ -211,13 +216,36 @@ export class DashboardManager {
     }
 
     // ─── CAJA, GASTOS Y MERMAS DEL DÍA (N-02, N-05, N-03) ───────────────
+
+    /** Botones de caja, gasto y clientes que puede usar el perfil (cajaUI.js atiende el clic) */
+    _botonesDeCaja(miTurno, tamano = '') {
+        const app = window.appInstance;
+        const puede = (p) => app?.usuariosManager?.tienePermiso?.(p) === true;
+        const boton = (accion, variante, texto) =>
+            `<button type="button" class="btn ${variante}${tamano}" data-dashboard-accion="${accion}">${texto}</button>`;
+        const botones = [];
+        if (puede('caja')) {
+            botones.push(miTurno ? boton('caja', 'btn-warning', '🔒 Corte / retiro') : boton('caja', 'btn-primary', '🔓 Abrir caja'));
+            botones.push(boton('gasto', 'btn-secondary', '➖ Gasto'));
+        }
+        if (puede('clientes') && app?.clientesManager?.visible()) botones.push(boton('clientes', 'btn-secondary', '👥 Clientes / fiado'));
+        return botones;
+    }
+
+    /** Los mismos botones en Realizar Venta: el cajero no necesita el Panel de Control (P-02) */
+    renderizarAccionesDeVenta() {
+        const contenedor = document.getElementById('ventaCajaAcciones');
+        if (!contenedor || !this.cajaManager) return;
+        contenedor.innerHTML = this._botonesDeCaja(this.cajaManager.turnoAbiertoActual(), ' btn-sm').join('');
+    }
+
     renderizarCaja(stats = this.obtenerEstadisticas()) {
+        this.renderizarAccionesDeVenta();
         const contenedor = document.getElementById('dashboardCaja');
         if (!contenedor) return;
         if (!this.cajaManager) { contenedor.innerHTML = ''; return; }
 
         const app = window.appInstance;
-        const puede = (p) => app?.usuariosManager?.tienePermiso?.(p) === true;
         const hora = iso => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
         const dinero = n => `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`;
 
@@ -234,16 +262,11 @@ export class DashboardManager {
             ? `<div class="text-muted">Cortes de hoy: ${resumen.cerradosHoy} · ${resumen.diferenciaHoy === 0 ? 'cuadran' : resumen.diferenciaHoy > 0 ? `sobran $${resumen.diferenciaHoy.toFixed(2)}` : `faltan $${Math.abs(resumen.diferenciaHoy).toFixed(2)}`}</div>` : '';
         const movs = [];
         if (stats.gastosHoy) movs.push(`Gastos hoy: ${dinero(stats.gastosHoy)}`);
-        if (stats.mermasHoy) movs.push(`Mermas hoy: ${dinero(stats.mermasHoy)} (costo)`);
+        if (stats.mermasHoy && veCostos()) movs.push(`Mermas hoy: ${dinero(stats.mermasHoy)} (costo)`);
         const movTxt = movs.length ? `<div class="text-muted">${movs.join(' · ')}</div>` : '';
 
-        const botones = [];
-        if (puede('caja')) {
-            botones.push(`<button type="button" class="btn ${miTurno ? 'btn-warning' : 'btn-primary'}" data-dashboard-accion="caja">${miTurno ? '🔒 Corte / retiro' : '🔓 Abrir caja'}</button>`);
-            botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="gasto">➖ Gasto</button>');
-        }
-        if (puede('clientes') && app?.clientesManager?.visible()) botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="clientes">👥 Clientes / fiado</button>');
-        // Resumen de cierre (C-03): incluye utilidades, por eso pide el permiso de reportes
+        const botones = this._botonesDeCaja(miTurno);
+        // Resumen de cierre (C-03): la utilidad solo sale para quien puede ver costos
         if (app?.usuariosManager?.puedeVerResumenDelDia?.() && app?.cierreManager) {
             botones.push('<button type="button" class="btn btn-secondary" data-dashboard-accion="cierre">📋 Resumen del día</button>');
         }
@@ -277,13 +300,14 @@ export class DashboardManager {
         const unidad = p => (p.esGranel ? 'kg' : 'unidades');
         const num = (n, granel) => granel ? Number(n).toFixed(1).replace(/\.0$/, '') : String(n);
 
+        const puedeCorregir = window.appInstance?.usuariosManager?.tienePermiso('productos_editar') ?? true;
         const htmlConciliar = porConciliar.length === 0 ? '' : `
             <div class="list-item">
                 <strong>⚖️ Por conciliar (${porConciliar.length})</strong>
-                <small class="text-muted">Se vendieron sin existencias registradas. Cuenta el producto y corrige su stock.</small>
+                <small class="text-muted">Se vendieron sin existencias registradas. ${puedeCorregir ? 'Cuenta el producto y corrige su stock.' : 'Avisa a quien lleva el inventario.'}</small>
             </div>
             ${porConciliar.map(p => `
-                <div class="list-item list-item-row is-danger" data-conciliar-id="${escaparHTML(p.id)}">
+                <div class="list-item list-item-row is-danger"${puedeCorregir ? ` data-conciliar-id="${escaparHTML(p.id)}"` : ''}>
                     <div class="list-item-main">
                         <span>⚖️</span>
                         <strong>${escaparHTML(p.nombre)}</strong>

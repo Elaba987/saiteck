@@ -8,7 +8,7 @@
 
 import { Reloj } from './reloj.js';
 import {
-    redondearMoneda, esDevolucion, costoVenta, mismoDia, aFechaISOLocal, perfilActual
+    redondearMoneda, esDevolucion, costoVenta, mismoDia, aFechaISOLocal, perfilActual, veCostos
 } from './util.js';
 
 export const dinero = (n) => {
@@ -130,12 +130,14 @@ export class CierreManager {
             L.push(`• Devoluciones: ${c.ventas.devoluciones.cantidad} (${dinero(c.ventas.devoluciones.total)})`);
         }
         L.push('');
-        L.push(`📈 *Utilidad estimada:* ${dinero(c.utilidad.estimada)}`);
-        const resta = [];
-        if (c.utilidad.gastos) resta.push(`gastos ${dinero(c.utilidad.gastos)}`);
-        if (c.utilidad.mermas) resta.push(`mermas ${dinero(c.utilidad.mermas)}`);
-        L.push(`• Utilidad bruta ${dinero(c.utilidad.bruta)}${resta.length ? ` − ${resta.join(' − ')}` : ''}`);
-        L.push('');
+        if (veCostos()) {
+            L.push(`📈 *Utilidad estimada:* ${dinero(c.utilidad.estimada)}`);
+            const resta = [];
+            if (c.utilidad.gastos) resta.push(`gastos ${dinero(c.utilidad.gastos)}`);
+            if (c.utilidad.mermas) resta.push(`mermas ${dinero(c.utilidad.mermas)}`);
+            L.push(`• Utilidad bruta ${dinero(c.utilidad.bruta)}${resta.length ? ` − ${resta.join(' − ')}` : ''}`);
+            L.push('');
+        }
         if (c.caja.efectivoEsperado === null) {
             L.push('🏧 *Efectivo esperado:* no se abrió caja hoy');
         } else {

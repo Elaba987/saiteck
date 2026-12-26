@@ -126,6 +126,7 @@ export const CODIGOS = {
     'MP-011': 'No se pudo registrar la terminal en SaiTeck',
     'MP-012': 'No se pudo actualizar la terminal en SaiTeck',
     'MP-013': 'No se pudo eliminar la terminal de SaiTeck',
+    'MP-014': 'El plan Básico no tiene activo el complemento de cobro con tarjeta',
     'MP-400': 'Mercado Pago rechazó la solicitud por datos inválidos',
     'MP-401': 'Mercado Pago rechazó la autorización (hay que volver a conectar la cuenta)',
     'MP-402': 'La sesión de SaiTeck expiró (volver a iniciar sesión)',

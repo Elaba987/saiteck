@@ -496,3 +496,31 @@ Menú lateral completo en pantallas de poca altura
 ********************************************************************************************************
 ********************************************************************************************************
 
+V 1.7.4 - 25 de Diciembre de 2026
+Permisos de empleados y complemento de cobro con tarjeta
+- Plan Básico: cobrar con tarjeta (Mercado Pago) necesita el complemento de $89. Sin él no aparece el botón, y el
+  servidor rechaza cobros, conexiones y terminales nuevas. Un cobro ya enviado a la terminal se puede terminar o
+  cancelar, y la cuenta y las terminales ya conectadas se conservan. Código de error MP-014.
+- Panel SaiTeck: botón "Activar cobro con tarjeta" por cuenta, casilla al cambiar el plan o crear una cuenta, y
+  registro en el historial. Pro y Licencia completa lo incluyen siempre.
+- Permiso nuevo "Ver costos y utilidad". Sin él no se ven precio de compra, margen ni utilidad en el inicio,
+  Productos, Reportes, archivos descargados, mermas ni resumen del día. Hay que darlo a quien deba verlos.
+- Permiso nuevo "Recibir mercancía": sirve para Llegó mercancía y para recibir pedidos.
+- Permiso nuevo "Anular": gastos, retiros, abonos y clientes ya no dependen de poder eliminar productos.
+- Realizar Venta: botones de caja, gasto, clientes y "Devolver un ticket", sin necesitar el inicio ni Reportes.
+- Los cambios de permisos llegan al momento a los equipos abiertos. Un perfil eliminado sale de la app, y ese
+  equipo pide NIP para volver a entrar. Si hay un cobro en curso, se espera a que termine.
+- Al marcar un permiso se marcan los que necesita, con aviso. Editar un usuario en Básico ya no borra sus permisos
+  del plan Pro. Se quitaron las casillas de Reportes y Configuración, que no hacían nada por sí solas.
+- La meta diaria la cambia solo el administrador. Los botones que el perfil no puede usar ya no aparecen.
+- Reglas: crear productos, proveedores, pedidos, visitas, colores y terminales exige el permiso con NIP vigente.
+  Vender, abrir caja, gastos y abonos siguen funcionando sin internet.
+- Página de ventas: los planes Básico y Pro dicen "IVA incluido", también en las respuestas de Vanessa.
+- Service worker v27.
+- Despliegue: reglas, functions y hosting juntos.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+

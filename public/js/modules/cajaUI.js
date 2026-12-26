@@ -6,7 +6,7 @@
 // contenido se dibuja aquí y los datos viven en los managers; este archivo no
 // guarda ni calcula nada de dinero por su cuenta.
 
-import { escaparHTML as esc, redondearMoneda, leerNumero } from './util.js';
+import { escaparHTML as esc, redondearMoneda, leerNumero, veCostos } from './util.js';
 import { MOTIVOS_BAJA } from './productos.js';
 import { METODOS_ABONO } from './clientes.js';
 import { Reloj } from './reloj.js';
@@ -193,6 +193,7 @@ export class CajaUI {
 
         const c = caja.calcular(turno);
         const retiros = caja.retirosDe(turno.id);
+        const puedeAnular = this.app.usuariosManager.tienePermiso('registros_anular');
         // Conteo ciego: el esperado no se muestra hasta cerrar, para contar sin sesgo.
         cont.innerHTML = `
             <div class="info-panel is-primary">
@@ -208,8 +209,8 @@ export class CajaUI {
             </form>
             ${retiros.length ? `<ul class="caja-lista">${retiros.map(r => `
                 <li><span>${hora(r.fecha)} · ${esc(r.motivo)}</span>
-                    <span>${dinero(r.monto)}
-                        <button type="button" class="btn btn-link btn-sm" data-anular-retiro="${esc(r.id)}">anular</button></span></li>`).join('')}
+                    <span>${dinero(r.monto)}${puedeAnular ? `
+                        <button type="button" class="btn btn-link btn-sm" data-anular-retiro="${esc(r.id)}">anular</button>` : ''}</span></li>`).join('')}
             </ul>` : ''}
 
             <h4 class="caja-subtitulo">Cerrar y hacer el corte</h4>
@@ -401,6 +402,7 @@ export class CajaUI {
         const saldo = mgr.saldoDe(id);
         const etiqueta = { fiado: 'Fiado', devolucion: 'Devolución', abono: 'Abono' };
         const movs = mgr.movimientosDe(id).slice(0, 30);
+        const puedeAnular = this.app.usuariosManager.tienePermiso('registros_anular');
         return `
             <div class="info-panel ${saldo > 0 ? 'is-danger' : 'is-success'}">
                 <strong>${esc(c.nombre)}</strong>${c.telefono ? ` · ${esc(c.telefono)}` : ''}<br>
@@ -419,12 +421,12 @@ export class CajaUI {
                 <li class="${m.anulado ? 'anulado' : ''}">
                     <span>${fechaHora(m.fecha)} · ${etiqueta[m.tipo]}${m.tipo === 'abono' ? ` (${esc(METODOS_ABONO[m.metodo] || m.metodo || '')})` : m.ticket ? ` #${esc(m.ticket)}` : ''}${m.anulado ? ' · anulado' : ''}</span>
                     <span>${dinero(m.monto)}${m.anulado ? '' : ` <small class="text-muted">saldo ${dinero(m.saldoDespues)}</small>`}
-                        ${m.tipo === 'abono' && !m.anulado ? `<button type="button" class="btn btn-link btn-sm" data-anular-abono="${esc(m.id)}">anular</button>` : ''}</span>
+                        ${m.tipo === 'abono' && !m.anulado && puedeAnular ? `<button type="button" class="btn btn-link btn-sm" data-anular-abono="${esc(m.id)}">anular</button>` : ''}</span>
                 </li>`).join('')}</ul>` : '<p class="text-muted">Sin movimientos.</p>'}
             <div class="btn-row">
                 <button type="button" class="btn btn-secondary" data-volver-clientes>← Clientes</button>
                 ${c.eliminado ? '' : `<button type="button" class="btn btn-secondary" data-editar-cliente="${esc(id)}">✏️ Editar</button>
-                <button type="button" class="btn btn-danger" data-eliminar-cliente="${esc(id)}">🗑️ Eliminar</button>`}
+                ${puedeAnular ? `<button type="button" class="btn btn-danger" data-eliminar-cliente="${esc(id)}">🗑️ Eliminar</button>` : ''}`}
                 ${this._modoClientes === 'elegir'
                     ? `<button type="button" class="btn btn-primary" data-elegir-cliente="${esc(id)}">Fiar a ${esc(c.nombre)}</button>` : ''}
             </div>`;
@@ -641,6 +643,9 @@ export class CajaUI {
     }
 
     _previsualizarBaja() {
+        const conCostos = veCostos();
+        document.getElementById('bajaCosto').classList.toggle('hidden', !conCostos);
+        if (!conCostos) return;
         const costo = this.app.productosManager.costoDeBaja(
             this._bajaProductoId, document.getElementById('bajaCantidad').value);
         document.getElementById('bajaCosto').textContent = `Costo que se pierde: ${dinero(costo)}`;
@@ -660,7 +665,7 @@ export class CajaUI {
             });
             if (!r.success) { if (!r.enProceso) this.ui.advertencia(r.message); return; }
             this._cerrar('modalBaja');
-            this.ui.exito(`Baja registrada. Se perdieron ${dinero(r.baja?.costoPerdido ?? 0)} de costo.`);
+            this.ui.exito(veCostos() ? `Baja registrada. Se perdieron ${dinero(r.baja?.costoPerdido ?? 0)} de costo.` : 'Baja registrada');
             this.app.actualizarVistaProductos();
             this.app.actualizarSelectVentas();
             this.app.actualizarDashboard();
