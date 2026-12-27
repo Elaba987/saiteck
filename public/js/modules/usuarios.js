@@ -159,7 +159,6 @@ export class UsuariosManager {
         this.usuarios      = [];
         this.usuarioActual = null;
         this._intentosNIP  = new Map(); // usuarioId → { bloqueadoHasta } impuesto por el servidor
-        this.nipPorMostrar = null;      // NIP recién generado, visible una sola vez
         this.pedirNIP      = null;      // async (usuario, accion) → NIP | null; lo conecta app.js
         this.ultimoResultadoNIP = null;
         this._guardando    = false;
@@ -598,7 +597,8 @@ export class UsuariosManager {
             const perfil = this.obtenerPorId(perfilId);
             if (perfil) perfil.nipConfigurado = true;
             // En este equipo el verificador local queda al día con el NIP nuevo
-            if (this.usuarioActual?.id === perfilId) await this._guardarVerificadorLocal(perfilId, nip);
+            // (quien dio el NIP actual es el dueño del perfil, aunque aún no haya entrado)
+            if (nipActual || this.usuarioActual?.id === perfilId) await this._guardarVerificadorLocal(perfilId, nip);
         }
         return r;
     }
@@ -625,13 +625,40 @@ export class UsuariosManager {
     }
 
     /**
-     * NIP generado que el usuario debe ver UNA sola vez (no se puede consultar
-     * después). Devuelve { perfilId, nombre, nip } o null, y lo olvida.
+     * El perfil en uso cambia su propio NIP. Primero se verifica el actual, que
+     * además renueva la sesión que el servidor exige para guardar el nuevo.
      */
-    consumirNIPGenerado() {
-        const pendiente = this.nipPorMostrar;
-        this.nipPorMostrar = null;
-        return pendiente;
+    async cambiarMiNIP(nipActual, nuevoNIP) {
+        const perfil = this.usuarioActual;
+        if (!perfil) return { success: false, message: 'Selecciona un perfil para continuar' };
+        if (!hayRed()) return { success: false, message: 'Para cambiar un NIP necesitas conexión a internet.' };
+        try {
+            const r = await this._verificarEnServidor(perfil.id, nipActual);
+            if (!r.ok) return { success: false, message: this.mensajeResultadoNIP(r) };
+        } catch (error) {
+            return { success: false, message: mensajeDeError('PER-002', error?.sinConexion
+                ? 'No se pudo contactar al servidor. Revisa tu conexión.' : 'No se pudo actualizar el NIP', error) };
+        }
+        return this.actualizarNIP(perfil.id, nuevoNIP, nipActual);
+    }
+
+    /** ¿Falta que el dueño de la cuenta cree su NIP? (cuenta nueva o NIP reiniciado) */
+    principalSinNIP() {
+        const principal = this.obtenerPorId(ID_ADMIN_PRINCIPAL);
+        return principal && !principal.nipConfigurado && hayRed() ? principal : null;
+    }
+
+    /** Guarda el primer NIP del administrador principal y deja abierta su sesión en el servidor */
+    async crearNIPPrincipal(nip) {
+        const r = await this.actualizarNIP(ID_ADMIN_PRINCIPAL, nip);
+        if (!r.success) return r;
+        try {
+            await this._verificarEnServidor(ID_ADMIN_PRINCIPAL, nip);
+        } catch (error) {
+            // El NIP ya quedó guardado: se pedirá en la primera acción sensible
+            console.warn('[NIP] El NIP se creó, pero no se pudo iniciar la sesión del perfil:', error);
+        }
+        return r;
     }
 
     // ─────────────────────────────────────────────────────────
@@ -673,8 +700,6 @@ export class UsuariosManager {
         await this.cargarUsuarios();
         if (this.usuarios.length === 0) {
             await this.crearAdministradorPrincipal();
-        } else {
-            await this._completarPrincipalSinNIP();
         }
         return true;
     }
@@ -761,39 +786,16 @@ export class UsuariosManager {
 
         try {
             const ref = this._coleccionPerfiles().doc(ID_ADMIN_PRINCIPAL);
-            const existente = await window.db.runTransaction(async tx => {
+            await window.db.runTransaction(async tx => {
                 const snap = await tx.get(ref);
-                if (snap.exists) return true;
-                tx.set(ref, adminPrincipal);
-                return false;
+                if (!snap.exists) tx.set(ref, adminPrincipal);
             });
 
             await this.cargarUsuarios();
             const usuario = this.obtenerPorId(ID_ADMIN_PRINCIPAL);
-            // Si otro dispositivo lo creó primero, él se encarga del NIP
-            if (!existente) await this._completarPrincipalSinNIP();
             return { success: true, usuario };
         } catch (error) {
             return { success: false, message: mensajeDeError('PER-003', 'No se pudo crear el administrador principal', error) };
-        }
-    }
-
-    /**
-     * El administrador principal nace sin NIP y se le asigna uno aleatorio en el
-     * servidor. Se muestra UNA vez (consumirNIPGenerado). Si el alta se
-     * interrumpió antes de asignarlo, se reintenta aquí en el siguiente arranque.
-     */
-    async _completarPrincipalSinNIP() {
-        const principal = this.obtenerPorId(ID_ADMIN_PRINCIPAL);
-        if (!principal || principal.nipConfigurado || !hayRed()) return;
-
-        const nip = this.generarNIPAleatorio();
-        try {
-            const r = await this._guardarNIPServidor(ID_ADMIN_PRINCIPAL, nip);
-            // 'sin-permiso': otro dispositivo se adelantó y ya lo configuró
-            if (r.ok) this.nipPorMostrar = { perfilId: ID_ADMIN_PRINCIPAL, nombre: principal.nombre, nip };
-        } catch (error) {
-            console.warn('[NIP] No se pudo asignar el NIP del administrador principal:', error);
         }
     }
 

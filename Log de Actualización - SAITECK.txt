@@ -524,3 +524,18 @@ Permisos de empleados y complemento de cobro con tarjeta
 ********************************************************************************************************
 ********************************************************************************************************
 
+V 1.7.5 - 26 de Diciembre de 2026
+Crear y cambiar tu NIP
+- Configuración → Cuenta: botón "Cambiar mi NIP" para cualquier perfil, también para el administrador principal, que
+  antes no podía cambiarlo desde la app. Pide el NIP actual y el nuevo dos veces. También está en el Panel SaiTeck.
+- Cuenta nueva: el dueño crea su NIP la primera vez que entra, en lugar de recibir uno al azar.
+- Usuarios: el NIP que asigna el administrador es temporal. La persona crea el suyo al entrar con él. A los usuarios
+  que ya existen no se les pide, salvo que se les restablezca el NIP.
+- Cada cambio hecho por la propia persona queda en Auditoría (nunca el NIP).
+- Service worker v28.
+- Despliegue: functions y hosting juntos.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

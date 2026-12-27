@@ -516,18 +516,82 @@ class TiendaApp {
         }
     }
 
-    /** El NIP generado (administrador principal o usuario nuevo) se ve UNA sola vez */
-    async _mostrarNIPGenerado() {
-        const generado = this.usuariosManager.consumirNIPGenerado();
-        if (!generado) return;
-        await this.uiManager.dialogo({
-            tipo:    'advertencia',
-            titulo:  'Anota este NIP',
-            mensaje: `NIP de ${generado.nombre}. Por seguridad no se guarda a la vista: no podrás consultarlo después.`,
-            detalles: [{ etiqueta: 'NIP', valor: generado.nip, destacado: true }],
-            nota:    'Si lo pierdes, el administrador podrá asignar uno nuevo a los usuarios; el del administrador principal se restablece desde la consola de Firebase.',
-            botones: [{ id: 'ok', texto: 'Ya lo anoté', variante: 'primary', predeterminado: true }]
+    /**
+     * Pide un NIP nuevo dos veces hasta que coincidan.
+     * @returns {Promise<string|null>} null si se cancela
+     */
+    async _pedirNIPNuevo(perfilId, { titulo, texto, obligatorio = false, anterior = null }) {
+        const comun = { capturar: true, titulo, sinCancelar: obligatorio };
+        let aviso = '';
+        for (;;) {
+            const nuevo = await this.solicitarNIP(perfilId, { ...comun, texto, aviso });
+            if (nuevo === null) return null;
+            if (nuevo === anterior) { aviso = 'Elige un NIP distinto al anterior.'; continue; }
+            const repetido = await this.solicitarNIP(perfilId, { ...comun, texto: 'Escríbelo otra vez para confirmarlo' });
+            if (repetido === null) return null;
+            if (repetido === nuevo) return nuevo;
+            aviso = 'Los NIP no coinciden. Inténtalo de nuevo.';
+        }
+    }
+
+    /** Primer inicio de sesión de la cuenta: el dueño crea su NIP */
+    async _crearNIPPrincipal() {
+        const principal = this.usuariosManager.principalSinNIP();
+        if (!principal) return;
+        const nip = await this._pedirNIPNuevo(principal.id, {
+            titulo: 'Crea tu NIP', obligatorio: true,
+            texto: 'Elige 4 dígitos que recuerdes. Protege las acciones importantes de tu negocio.'
         });
+        if (nip === null) return;
+        const r = await this.usuariosManager.crearNIPPrincipal(nip);
+        if (r.success) this.uiManager.exito('Tu NIP quedó guardado. No lo compartas.');
+        else this.uiManager.error(`${r.message} Te lo pediremos de nuevo la próxima vez que entres.`);
+    }
+
+    /**
+     * El NIP con el que entró se lo dio un administrador: elige el suyo.
+     * Si la red falla, entra con el temporal y se le vuelve a pedir después.
+     * @returns {Promise<boolean>} false si canceló
+     */
+    async _reemplazarNIPTemporal(perfil, nipTemporal) {
+        const nip = await this._pedirNIPNuevo(perfil.id, {
+            titulo: 'Crea tu NIP', anterior: nipTemporal,
+            texto: `${perfil.nombre}, tu NIP es temporal. Elige 4 dígitos que solo tú conozcas.`
+        });
+        if (nip === null) return false;
+        const r = await this.usuariosManager.actualizarNIP(perfil.id, nip, nipTemporal);
+        if (r.success) {
+            this.auditoriaManager.registrar('USUARIO_NIP_CAMBIO', { nombre: perfil.nombre }, perfil);
+            this.uiManager.exito('Tu NIP quedó guardado. Úsalo la próxima vez que entres.');
+        } else {
+            this.uiManager.error(`${r.message} Por ahora sigue sirviendo tu NIP temporal.`);
+        }
+        return true;
+    }
+
+    /** Configuración → Cuenta y Panel SaiTeck: el perfil en uso cambia su NIP */
+    async cambiarMiNIP() {
+        const perfil = this.usuariosManager.obtenerUsuarioActual();
+        if (!perfil || this._cambiandoNIP) return;
+        if (navigator.onLine === false) {
+            this.uiManager.advertencia('Para cambiar tu NIP necesitas conexión a internet.');
+            return;
+        }
+        this._cambiandoNIP = true;
+        try {
+            const actual = await this.solicitarNIP(perfil.id, {
+                capturar: true, titulo: 'Cambiar mi NIP', texto: 'Escribe tu NIP actual' });
+            if (actual === null) return;
+            const nuevo = await this._pedirNIPNuevo(perfil.id, {
+                titulo: 'Cambiar mi NIP', texto: 'Escribe tu NIP nuevo', anterior: actual });
+            if (nuevo === null) return;
+            const r = await this.usuariosManager.cambiarMiNIP(actual, nuevo);
+            if (!r.success) { this.uiManager.error(`Tu NIP no cambió. ${r.message}`); return; }
+            this.auditoriaManager.registrar('USUARIO_NIP_CAMBIO', { nombre: perfil.nombre });
+            this.uiManager.exito('Tu NIP cambió. Úsalo desde ahora en todos tus equipos.');
+        } finally {
+            this._cambiandoNIP = false;
+        }
     }
 
     /** Lo llama StorageManager cuando una escucha en tiempo real falla */
@@ -760,7 +824,6 @@ class TiendaApp {
             this._revisarCobroTarjetaPendiente();
             this._actualizarAccesoPanelSaiTeck();
             this._avisarVentasRechazadasGuardadas();
-            this._mostrarNIPGenerado();
             this._mostrarRetornoOAuthMP();
             this._tareasEnSegundoPlano();
         } catch (error) {
@@ -811,7 +874,7 @@ class TiendaApp {
         const modal = document.getElementById('modalNIP');
         if (!modal) return;
         modal.addEventListener('click', (e) => {
-            if (e.target === modal) this.cerrarModalNIP();
+            if (e.target === modal && !modal.querySelector('.nip-key.invisible')) this.cerrarModalNIP();
         });
     }
 
@@ -880,9 +943,11 @@ class TiendaApp {
     /**
      * Teclado de NIP.
      *  · Normal: verifica el NIP del perfil (servidor, o este equipo si no hay red)
-     *    y devuelve true/false.
+     *    y devuelve false o { nip, nipTemporal }.
      *  · opciones.capturar: solo captura los 4 dígitos y los devuelve (string) o
-     *    null si se cancela; sirve para volver a autorizar una acción sensible.
+     *    null si se cancela; sirve para volver a autorizar una acción sensible y
+     *    para elegir un NIP nuevo.
+     *  · opciones.titulo, texto y aviso cambian lo que se lee; sinCancelar quita la salida.
      */
     async solicitarNIP(perfilId, opciones = {}) {
         const resultado = await this._solicitarNIP(perfilId, opciones);
@@ -900,10 +965,12 @@ class TiendaApp {
             const inputs        = [1,2,3,4].map(i => document.getElementById(`nip${i}`));
             const errorElement  = document.getElementById('nipError');
 
-            nombreElement.textContent = opciones.capturar && opciones.accion
+            modal.querySelector('.nip-modal-header h3').textContent = `🔒 ${opciones.titulo || 'Ingresa tu NIP'}`;
+            modal.querySelector('.nip-key[data-digit="cancel"]').classList.toggle('invisible', opciones.sinCancelar === true);
+            nombreElement.textContent = opciones.texto || (opciones.capturar && opciones.accion
                 ? `${perfil.nombre} · confirma para ${opciones.accion}`
-                : perfil.nombre;
-            errorElement.textContent  = '';
+                : perfil.nombre);
+            errorElement.textContent  = opciones.aviso ? `❌ ${opciones.aviso}` : '';
             let nipActual = '';
             let verificando = false;
             inputs.forEach(inp => inp.value = '');
@@ -935,7 +1002,7 @@ class TiendaApp {
                     if (detalle.ok) {
                         modal.classList.add('hidden');
                         modal.style.display = 'none';
-                        resolve(true);
+                        resolve({ nip: nipActual, nipTemporal: detalle.nipTemporal === true });
                     } else {
                         errorElement.textContent = detalle.codigo === 'bloqueado'
                             ? `⏳ ${this.usuariosManager.mensajeResultadoNIP(detalle)}`
@@ -973,6 +1040,7 @@ class TiendaApp {
                 } else if (e.key === 'Backspace') {
                     if (nipActual.length > 0) { nipActual = nipActual.slice(0,-1); actualizarDisplay(); errorElement.textContent = ''; }
                 } else if (e.key === 'Escape') {
+                    if (opciones.sinCancelar) return;
                     document.removeEventListener('keydown', handleKeyPress);
                     modal.classList.add('hidden'); modal.style.display = 'none'; resolve(false);
                 } else if (e.key === 'Enter' && nipActual.length === 4) {
@@ -1009,8 +1077,7 @@ class TiendaApp {
         const contenedor = document.getElementById('profilesList');
         try {
             await this.usuariosManager.inicializar();
-            // Si se acaba de crear el NIP, se muestra una sola vez antes de entrar
-            await this._mostrarNIPGenerado();
+            await this._crearNIPPrincipal();
         } catch (error) {
             const mensaje = mensajeDeError('PER-007', 'No se pudieron cargar los perfiles. Revisa tu conexión.', error);
             contenedor.innerHTML = `
@@ -1063,13 +1130,13 @@ class TiendaApp {
 
         if (this._solicitandoPerfil) return;
         this._solicitandoPerfil = true;
-        let nipValido = false;
         try {
-            nipValido = await this.solicitarNIP(perfilId);
+            const entrada = await this.solicitarNIP(perfilId);
+            if (!entrada) return;
+            if (entrada.nipTemporal && !await this._reemplazarNIPTemporal(perfil, entrada.nip)) return;
         } finally {
             this._solicitandoPerfil = false;
         }
-        if (!nipValido) return;
 
         this.usuariosManager.establecerUsuarioActual(perfil);
         this._iniciarSesionDePerfil(perfil);
@@ -1314,6 +1381,9 @@ class TiendaApp {
         this.inicializarCodigos();
         this.inicializarPaquetes();
         this.panelSaiTeck.inicializar();
+        for (const id of ['btnCambiarMiNIP', 'btnCambiarMiNIPPanel']) {
+            document.getElementById(id)?.addEventListener('click', () => this.cambiarMiNIP());
+        }
         document.getElementById('btnActivarLicencia')?.addEventListener('click', () => this.activarLicencia());
         this.inicializarProveedores();
         this.inicializarReportes();
@@ -5328,8 +5398,8 @@ class TiendaApp {
             if (nip) {
                 await this.uiManager.dialogo({
                     tipo:    'advertencia',
-                    titulo:  usuarioId ? 'NIP restablecido' : 'NIP del nuevo usuario',
-                    mensaje: `Entrega este NIP a ${nombre}. No se podrá consultar después.`,
+                    titulo:  usuarioId ? 'NIP restablecido' : 'NIP temporal del nuevo usuario',
+                    mensaje: `Entrega este NIP a ${nombre}. Cuando entre con él, creará el suyo. No se podrá consultar después.`,
                     detalles: [{ etiqueta: 'NIP', valor: nip, destacado: true }],
                     botones: [{ id: 'ok', texto: 'Ya lo anoté', variante: 'primary', predeterminado: true }]
                 });

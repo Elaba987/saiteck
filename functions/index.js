@@ -479,7 +479,9 @@ exports.mpRenovarTokens = onSchedule(
 //   guardar   → { accion, perfilId, nip, nipActual? }
 //               Crea o cambia el NIP. Primer NIP del perfil "principal": libre
 //               (alta de la cuenta). Resto: administrador con sesión vigente,
-//               o el propio perfil con su NIP actual.
+//               o el propio perfil con su NIP actual. Si lo asigna otra persona
+//               queda como temporal: 'verificar' responde nipTemporal y la app
+//               pide al dueño del perfil crear el suyo.
 //   eliminar  → { accion, perfilId }
 //               Borra el perfil y su hash (solo administrador vigente).
 //
@@ -618,7 +620,7 @@ exports.nipPerfil = onRequest(
                     } else if (seg.fallos || seg.rondas || seg.bloqueadoHasta) {
                         tx.set(segRef, { fallos: 0, rondas: 0, bloqueadoHasta: 0 }, { merge: true });
                     }
-                    return { ok: true, perfil };
+                    return { ok: true, perfil, nipTemporal: seg.nipTemporal === true };
                 }
 
                 // accion === 'guardar'
@@ -654,7 +656,10 @@ exports.nipPerfil = onRequest(
                 }
 
                 const registro = await nip.hashearNIP(solicitud.nip);
-                tx.set(segRef, { ...registro, fallos: 0, rondas: 0, bloqueadoHasta: 0, actualizadoEn: marca() });
+                tx.set(segRef, {
+                    ...registro, fallos: 0, rondas: 0, bloqueadoHasta: 0, actualizadoEn: marca(),
+                    nipTemporal: nip.asignadoPorOtro(perfilId, token)
+                });
                 tx.update(perfilRef, perfil.nip !== undefined
                     ? { nip: Delete(), nipConfigurado: true }
                     : { nipConfigurado: true });
@@ -684,6 +689,7 @@ exports.nipPerfil = onRequest(
                 ok: true,
                 perfil: datosPublicosPerfil(perfilId, resultado.perfil),
                 vigenteHasta: claims.perfilHasta,
+                ...(resultado.nipTemporal ? { nipTemporal: true } : {}),
                 ...(administraSaiTeck ? { administraSaiTeck: true } : {})
             });
         } catch (err) {
