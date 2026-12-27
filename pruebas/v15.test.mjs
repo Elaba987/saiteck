@@ -329,3 +329,39 @@ test('A-14 y A-15: la deuda de un cliente borrado se ve y se abona; el excedente
     assert.equal(cl.saldoDe('ana'), -100);
     assert.equal(cl.totalPorCobrar(), 40, 'el saldo a favor de una persona no reduce lo que deben otras');
 });
+
+// ─── V 1.7.7: semana de siete días completos y auditoría legible ──────────
+test('"De la Semana" coincide entre Ventas y Entradas y Salidas, y Auditoría usa los mismos días', async () => {
+    const { ReportesManager } = await modulo('reportes.js');
+    const { Reloj } = await modulo('reloj.js');
+    const real = Reloj.ahora;
+    const ahora = new Date();
+    ahora.setHours(15, 0, 0, 0);
+    Reloj.ahora = () => new Date(ahora);
+    try {
+        const dia = (dias, h, min = 0) => new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - dias, h, min).toISOString();
+        const fechas = [dia(7, 18), dia(7, 23, 59), dia(6, 0), dia(6, 9), dia(0, 14)];
+        const ventas = fechas.map((fecha, i) => ({ fecha, total: 10 ** i, pago: 10 ** i, cambio: 0, metodoPago: 'efectivo', items: [] }));
+        const vm = new m.VentasManager();
+        vm.ventas = ventas;
+        const rep = new ReportesManager(vm);
+        const semana = rep.generarReporte('semanal');
+        assert.equal(semana.totalVentas, 11100); // hace 6 días desde las 0:00, sin nada de hace 7
+        assert.equal(rep.generarReporteFlujo('semanal').totalVentas, semana.totalVentas);
+
+        const aud = new m.AuditoriaManager();
+        aud.registros = fechas.map(fecha => ({ fecha }));
+        assert.equal(aud.filtrar({ periodo: 'semana' }).length, 3);
+    } finally { Reloj.ahora = real; }
+});
+
+test('Los detalles de auditoría se muestran sin nombres internos', () => {
+    const texto = d => m.detallesLegibles(d).map(x => `${x.etiqueta}: ${x.valor}`).join(' | ');
+    assert.equal(texto({ metodoPago: 'Efectivo', saldoAntes: '$10.00', vacio: '' }), 'Forma de pago: Efectivo | Saldo antes: $10.00');
+    assert.equal(texto({ stockMinimoAntes: 'undefined', stockMinimoDespues: '5' }), 'Mínimo antes: Sin definir | Mínimo después: 5');
+    assert.equal(texto({ esGranelAntes: 'false', esGranelDespues: 'true' }), 'A granel antes: No | A granel después: Sí');
+    assert.equal(texto({ tipo: 'manual', camposEditados: 'telefono, diasReparto' }), 'Tipo: Fecha fija | Datos modificados: teléfono, días de reparto');
+    assert.equal(texto({ origen: 'paquete:ab12cd34' }), 'Origen: Paquete de productos');
+    assert.equal(texto({ datoSinEtiqueta: 1 }), 'Dato sin etiqueta: 1');
+    assert.deepEqual(m.detallesLegibles(undefined), []);
+});

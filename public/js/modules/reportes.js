@@ -120,10 +120,9 @@ export class ReportesManager {
     }
 
     generarReporteSemanal() {
-        const ahora = Reloj.ahora();
-        const semanaAtras = new Date(ahora);
-        semanaAtras.setDate(ahora.getDate() - 7);
-        const ventasFiltradas = this.ventasManager.obtenerVentasPorRango(semanaAtras, ahora);
+        // Los mismos siete días completos que Compras y Entradas y Salidas (C-14)
+        const { inicio, fin } = rangoDePeriodo('semanal');
+        const ventasFiltradas = this.ventasManager.obtenerVentasPorRango(inicio, fin);
         return this.crearReporte('Ventas de la Semana', ventasFiltradas);
     }
 

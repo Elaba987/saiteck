@@ -554,3 +554,18 @@ Reinicio del NIP del administrador principal
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.7.7 - 26 de Diciembre de 2026
+Reportes y Auditoría más claros
+- Reportes → Ventas "De la Semana" cuenta siete días completos, desde las 0:00 de hace 6 días hasta ahora, igual que
+  Compras y Entradas y Salidas. Antes empezaba a la hora actual de hace 7 días y los totales podían no coincidir.
+- Auditoría: "Última semana" cuenta los mismos siete días.
+- Auditoría: los detalles se leen en español claro ("Forma de pago", "Saldo antes") en lugar de nombres internos
+  ("metodoPago", "saldoAntes"), en la tabla, la línea de tiempo y el archivo CSV. También en los registros anteriores.
+- Service worker v30.
+- Despliegue: solo hosting.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

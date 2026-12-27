@@ -3,6 +3,7 @@
 import { descargarArchivoTexto } from './descargas.js';
 import { StorageManager } from './storage.js';
 import { celdaCSV } from './util.js';
+import { rangoDePeriodo } from './fechasUtil.js';
 
 /** Máximo que se espera la confirmación del servidor antes de seguir (queda en cola) */
 const ESPERA_REGISTRO_MS = 4000;
@@ -121,6 +122,93 @@ export const TIPOS_OPERACION = {
 export const CATEGORIAS_OPERACION = [
     'Productos', 'Ventas', 'Clientes', 'Caja', 'Proveedores', 'Pedidos', 'Terminales', 'Usuarios', 'Sesión', 'Configuración'
 ];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DETALLES LEGIBLES
+// Los registros guardan los detalles con nombres internos y nunca se modifican,
+// así que se traducen al mostrarlos: también quedan claros los ya guardados.
+// Al agregar un detalle nuevo a un registro, agrega aquí su nombre.
+// ─────────────────────────────────────────────────────────────────────────────
+const ETIQUETAS_DETALLE = {
+    // Productos
+    nombre: 'Nombre', clave: 'Clave', producto: 'Producto', tipo: 'Tipo',
+    precioCompra: 'Costo', precioVenta: 'Precio de venta', stock: 'Stock',
+    nombreAntes: 'Nombre antes', nombreDespues: 'Nombre después',
+    claveAntes: 'Clave antes', claveDespues: 'Clave después',
+    precioCompraAntes: 'Costo antes', precioCompraDespues: 'Costo después',
+    precioVentaAntes: 'Precio antes', precioVentaDespues: 'Precio después',
+    stockAntes: 'Stock antes', stockDespues: 'Stock después',
+    stockMinimoAntes: 'Mínimo antes', stockMinimoDespues: 'Mínimo después',
+    esGranelAntes: 'A granel antes', esGranelDespues: 'A granel después',
+    cantidad: 'Cantidad', primero: 'Primero', ultimo: 'Último', origen: 'Origen',
+    detalle: 'Detalle', motivo: 'Motivo', nota: 'Nota', costoPerdido: 'Costo perdido',
+    faltante: 'Faltante',
+    // Ventas y cobros con tarjeta
+    ticket: 'Ticket', ticketOriginal: 'Ticket original', total: 'Total', importe: 'Importe',
+    metodoPago: 'Forma de pago', items: 'Productos', stockRepuesto: 'Regresó al inventario',
+    sinConexion: 'Sin internet', incidencias: 'Avisos', terminal: 'Terminal',
+    terminalId: 'Número de terminal', orderId: 'Folio de Mercado Pago', monto: 'Monto',
+    simulado: 'Simulado', cuentaMP: 'Cuenta de Mercado Pago',
+    // Caja, gastos y clientes
+    fondo: 'Fondo inicial', turnoDe: 'Caja de', turnosRepetidos: 'Turnos repetidos',
+    esperado: 'Debía haber', contado: 'Se contó', resultado: 'Resultado',
+    fiado: 'Ventas a fiado', tarjeta: 'Ventas con tarjeta', concepto: 'Concepto',
+    cliente: 'Cliente', medio: 'Forma de pago', saldoAntes: 'Saldo antes', saldoDespues: 'Saldo después',
+    antes: 'Antes', despues: 'Después', telefono: 'Teléfono',
+    // Proveedores y pedidos
+    proveedor: 'Proveedor', fecha: 'Fecha de visita', fechaVisita: 'Fecha de visita',
+    proximaVisita: 'Próxima visita', nuevaFecha: 'Próxima visita', camposEditados: 'Datos modificados',
+    lista: 'Lista', productos: 'Productos', productosRecibidos: 'Productos recibidos',
+    productosPedidos: 'Productos pedidos', recepcionParcial: 'Llegó incompleto o distinto',
+    stockSumado: 'Se sumó al inventario', sinActualizarStock: 'No se sumó al inventario',
+    costosActualizados: 'Costos actualizados', titulo: 'Reporte', formato: 'Formato',
+    pedidos: 'Pedidos', tickets: 'Tickets',
+    // Usuarios y configuración
+    perfil: 'Perfil', rol: 'Rol', permisos: 'Permisos', usuarioNombre: 'Usuario',
+    rolAntes: 'Rol antes', rolDespues: 'Rol después', accion: 'Cambio', meta: 'Meta diaria',
+    colores: 'Colores', primario: 'Color principal', secundario: 'Color secundario',
+    sidebar: 'Color del menú', paneles: 'Color de los paneles'
+};
+
+// Campos de un proveedor, como aparecen en `camposEditados`
+const CAMPOS_PROVEEDOR = {
+    nombre: 'nombre', telefono: 'teléfono', email: 'correo', tipoReparto: 'tipo de reparto',
+    diasReparto: 'días de reparto', frecuenciaReparto: 'frecuencia',
+    fechaVisita: 'fecha de visita', visitaRealizada: 'estado de la visita'
+};
+
+const TIPOS_REPARTO = { constante: 'Reparto constante', manual: 'Fecha fija' };
+
+/** 'algunDatoNuevo' → 'Algun dato nuevo', para un detalle que no tenga etiqueta */
+const separarPalabras = clave => {
+    const texto = String(clave).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+    return texto.charAt(0).toUpperCase() + texto.slice(1);
+};
+
+const propio = (mapa, clave) => Object.hasOwn(mapa, clave) ? mapa[clave] : undefined;
+
+function valorLegible(clave, valor) {
+    if (valor === true  || valor === 'true')  return 'Sí';
+    if (valor === false || valor === 'false') return 'No';
+    if (typeof valor === 'object') return JSON.stringify(valor);
+    const texto = String(valor);
+    // Un dato que no existía se guardó como texto (ej. producto sin mínimo)
+    if (/(Antes|Despues)$/.test(clave) && (texto === 'undefined' || texto === 'null')) return 'Sin definir';
+    if (clave === 'camposEditados') return texto.split(', ').map(c => propio(CAMPOS_PROVEEDOR, c) || c).join(', ');
+    if (clave === 'tipo') return propio(TIPOS_REPARTO, texto) || texto;
+    if (clave === 'origen' && texto.startsWith('paquete:')) return 'Paquete de productos';
+    return texto;
+}
+
+/** Detalles de un registro como los lee una persona: [{ etiqueta, valor }] */
+export function detallesLegibles(detalles) {
+    return Object.entries(detalles || {})
+        .filter(([, v]) => v !== undefined && v !== null && v !== '')
+        .map(([clave, v]) => ({
+            etiqueta: propio(ETIQUETAS_DETALLE, clave) || separarPalabras(clave),
+            valor:    valorLegible(clave, v)
+        }));
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 export class AuditoriaManager {
@@ -304,9 +392,9 @@ export class AuditoriaManager {
                 new Date(r.fecha).toDateString() === ahora.toDateString()
             );
         } else if (filtros.periodo === 'semana') {
-            const hace7 = new Date(ahora);
-            hace7.setDate(ahora.getDate() - 7);
-            resultado = resultado.filter(r => new Date(r.fecha) >= hace7);
+            // Siete días completos, igual que "De la Semana" en Reportes
+            const { inicio } = rangoDePeriodo('semanal');
+            resultado = resultado.filter(r => new Date(r.fecha) >= inicio);
         } else if (filtros.periodo === 'mes') {
             resultado = resultado.filter(r => {
                 const f = new Date(r.fecha);
@@ -386,8 +474,8 @@ export class AuditoriaManager {
         const encabezado = ['Fecha', 'Hora', 'Usuario', 'Rol', 'Categoria', 'Operacion', 'Detalles'];
         const filas = registros.map(r => {
             const fecha  = new Date(r.fecha);
-            const detStr = Object.entries(r.detalles || {})
-                .map(([k, v]) => `${k}: ${v}`)
+            const detStr = detallesLegibles(r.detalles)
+                .map(d => `${d.etiqueta}: ${d.valor}`)
                 .join(' | ');
             return [
                 fecha.toLocaleDateString('es-MX'),

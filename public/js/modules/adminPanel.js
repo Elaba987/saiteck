@@ -1,6 +1,6 @@
 // adminPanel.js - Módulo de UI para el panel de administración y auditoría
 
-import { TIPOS_OPERACION, CATEGORIAS_OPERACION, LIMITE_REGISTROS } from './auditoria.js';
+import { TIPOS_OPERACION, CATEGORIAS_OPERACION, LIMITE_REGISTROS, detallesLegibles } from './auditoria.js';
 import { escaparHTML as esc } from './util.js';
 
 // Íconos por categoría, usados tanto en las tarjetas de estadísticas como en
@@ -543,38 +543,9 @@ export class AdminPanelManager {
     // ─── HELPERS INTERNOS ─────────────────────────────────────────────────
 
     _renderizarDetalles(detalles) {
-        if (!detalles || Object.keys(detalles).length === 0) return '-';
-
-        // Mapeo de claves técnicas a etiquetas legibles
-        const etiquetas = {
-            nombre:            'Nombre',
-            clave:             'Clave',
-            precioCompra:      'P. Compra',
-            precioVentaAntes:  'Precio antes',
-            precioVentaDespues:'Precio después',
-            stockAntes:        'Stock antes',
-            stockDespues:      'Stock después',
-            stock:             'Stock',
-            tipo:              'Tipo',
-            total:             'Total',
-            items:             'Productos',
-            proveedor:         'Proveedor',
-            fecha:             'Fecha visita',
-            colores:           'Colores',
-            meta:              'Meta $',
-            usuarioNombre:     'Usuario',
-            rolAntes:          'Rol antes',
-            rolDespues:        'Rol después',
-            cantidad:          'Cantidad',
-        };
-
-        const pares = Object.entries(detalles)
-            .filter(([, v]) => v !== undefined && v !== null && v !== '')
-            .map(([k, v]) => {
-                const etiq  = etiquetas[k] || k;
-                const valor = typeof v === 'object' ? JSON.stringify(v) : String(v);
-                return `<span class="admin-detalle-tag"><strong>${esc(etiq)}:</strong> ${esc(valor)}</span>`;
-            });
+        const pares = detallesLegibles(detalles).map(d =>
+            `<span class="admin-detalle-tag"><strong>${esc(d.etiqueta)}:</strong> ${esc(d.valor)}</span>`);
+        if (pares.length === 0) return '-';
 
         return `<div class="admin-detalles-lista">${pares.join('')}</div>`;
     }
