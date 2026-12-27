@@ -573,6 +573,7 @@
             <section id="saiteck" class="section hidden">
                 <div class="card">
                     <h3>🏢 Panel SaiTeck</h3>
+                    <button type="button" id="btnCambiarMiNIPPanel" class="btn btn-secondary btn-sm mb-md">Cambiar mi NIP</button>
                     <div class="detalle-tabs" id="stkPestanas">
                         <button type="button" class="detalle-tab-btn active" data-stk-tab="clientes">Clientes</button>
                         <button type="button" class="detalle-tab-btn" data-stk-tab="licencias">Licencias</button>
@@ -711,6 +712,7 @@
                             </div>
                             <div class="config-item-actions">
                                 <button id="btnChangeProfile" class="btn btn-primary">Cambiar Perfil</button>
+                                <button type="button" id="btnCambiarMiNIP" class="btn btn-secondary">Cambiar mi NIP</button>
                                 <button id="btnConfigLogout" class="btn btn-danger">Cerrar Sesión</button>
                             </div>
                         </div>
@@ -1540,7 +1542,8 @@
                 </div>
 
                 <div class="nip-field-container">
-                    <h5>🔒 NIP de Acceso (4 dígitos)</h5>
+                    <h5>🔒 NIP temporal (4 dígitos)</h5>
+                    <small class="field-hint mb-sm">La persona crea el suyo al entrar con este.</small>
                     <div class="nip-display">
                         <span id="displayNIP" class="nip-value hidden-nip">••••</span>
                         <button type="button" class="nip-toggle" id="toggleNIP" title="Mostrar/Ocultar NIP">👁️</button>

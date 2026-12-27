@@ -137,8 +137,16 @@ function adminVigente(token, ahora) {
     return token?.perfilRol === 'administrador' && Number(token?.perfilHasta) > ahora;
 }
 
+/**
+ * ¿El NIP lo asigna alguien distinto al dueño del perfil? Entonces es temporal.
+ * El del principal nunca lo asigna otra persona.
+ */
+function asignadoPorOtro(perfilId, token) {
+    return perfilId !== ID_PRINCIPAL && token?.perfilId !== perfilId;
+}
+
 module.exports = {
     ITERACIONES, MAX_INTENTOS, ID_PRINCIPAL, VIGENCIA_CLAIMS_MS,
     nipValido, validarSolicitudNip, hashearNIP, coincideConHash, coincideConTextoPlano,
-    segundosDeBloqueo, registrarFallo, permisosEfectivos, calcularClaims, adminVigente
+    segundosDeBloqueo, registrarFallo, permisosEfectivos, calcularClaims, adminVigente, asignadoPorOtro
 };
