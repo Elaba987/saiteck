@@ -12,6 +12,11 @@
 // visible está aquí; no hay que tocar el HTML.
 
 (() => {
+    // Los planes están en la página principal: si está abierta la tienda, primero regresa.
+    function aPlanes(hacer) {
+        if (location.hash !== '#tienda') return hacer();
+        location.hash = '#planes'; setTimeout(hacer, 120);
+    }
     const C = window.SAITECK_CONTACTO || { whatsapp: '', whatsappVisible: '', correo: '' };
     const WA_URL = C.whatsapp
         ? `https://wa.me/${C.whatsapp}?text=${encodeURIComponent('Hola, vengo de la página de SaiTeck y tengo una pregunta.')}`
@@ -47,7 +52,7 @@
         computadora: 'dispositivo', compu: 'dispositivo', laptop: 'dispositivo', pc: 'dispositivo', ipad: 'dispositivo',
         android: 'dispositivo', iphone: 'dispositivo', equipo: 'dispositivo', dispositivos: 'dispositivo',
         lector: 'escaner', pistola: 'escaner', escanear: 'escaner', scanner: 'escaner', codigo: 'escaner', barras: 'escaner',
-        kilo: 'granel', kilos: 'granel', gramos: 'granel', peso: 'granel', bascula: 'granel', pesar: 'granel',
+        kilo: 'granel', kilos: 'granel', gramos: 'granel', peso: 'granel', bascula: 'bascula', basculas: 'bascula', pesar: 'granel',
         credito_cliente: 'fiado', fiar: 'fiado', deben: 'fiado', deudas: 'fiado', abonos: 'fiado', apuntar: 'fiado',
         proveedor: 'proveedores', surtir: 'proveedores', pedidos: 'proveedores', pedido: 'proveedores', surtido: 'proveedores',
         internet: 'internet', wifi: 'internet', conexion: 'internet', offline: 'internet', linea: 'internet',
@@ -69,18 +74,19 @@
         soporte: 'soporte', ayuda: 'soporte', actualizaciones: 'soporte', actualizacion: 'soporte', versiones: 'soporte',
         renovacion: 'renovar', renovar: 'renovar', anual: 'anual', ano: 'anual', anio: 'anual',
         hola: 'saludo', buenas: 'saludo', buenos: 'saludo', hey: 'saludo', saludos: 'saludo', que_tal: 'saludo',
+        auditoria: 'auditoria', auditar: 'auditoria', bitacora: 'auditoria', historial: 'auditoria', movimientos: 'auditoria', robo: 'auditoria', robos: 'auditoria', roban: 'auditoria', vigilar: 'auditoria', supervisar: 'auditoria',
         gracias: 'gracias', grax: 'gracias', thanks: 'gracias',
         incluye: 'incluye', trae: 'incluye', tiene: 'incluye', viene: 'incluye', ofrece: 'incluye', contiene: 'incluye',
         colores: 'personalizar', color: 'personalizar', logo: 'personalizar', personalizar: 'personalizar',
         inventario: 'inventario', stock: 'inventario', existencias: 'inventario', agotado: 'inventario', agotarse: 'inventario',
-        ticket: 'ticket', tickets: 'ticket', recibo: 'ticket', nota: 'ticket', imprimir: 'ticket', impresora: 'ticket',
+        ticket: 'ticket', tickets: 'ticket', recibo: 'ticket', nota: 'ticket', imprimir: 'impresora', impresora: 'impresora', impresoras: 'impresora', miniprinter: 'impresora',
         sucursales: 'sucursales', sucursal: 'sucursales', tiendas: 'sucursales', negocios: 'sucursales'
     };
 
     const ESPECIALES = { 'que tal': 'saludo', 'mercado pago': 'tarjeta', 'a credito': 'fiado', 'sin internet': 'internet',
         'usuario extra': 'extra', 'usuario adicional': 'extra', 'usuarios extra': 'extra', 'usuarios adicionales': 'extra',
         'mas usuarios': 'extra', 'pago unico': 'licencia', 'un solo pago': 'licencia', 'una sola vez': 'licencia',
-        'plan anual': 'anual', 'codigo de barras': 'escaner', 'punto de venta': 'pos', 'inteligencia artificial': 'ia' };
+        'plan anual': 'anual', 'codigo de barras': 'escaner', 'punto de venta': 'pos', 'inteligencia artificial': 'ia', 'quien hizo': 'auditoria', 'no estoy': 'auditoria' };
 
     function distancia(a, b) {
         if (Math.abs(a.length - b.length) > 2) return 9;
@@ -143,7 +149,7 @@
             nombre: 'plan Pro',
             precio: 'El plan Pro cuesta <b>$379 al mes</b>, con IVA incluido, y ya incluye el cobro con tarjeta con Mercado Pago Point.',
             usuarios: 'El plan Pro incluye al administrador y <b>3 usuarios adicionales</b>. Cada usuario extra cuesta $49 al mes.',
-            incluye: 'El <b>Pro ($379/mes)</b> trae todo lo del Básico, más el cobro con tarjeta incluido, proveedores y agenda de visitas, pedidos a proveedores, reportes avanzados de ganancias, compras y flujo de dinero, y 3 usuarios adicionales.',
+            incluye: 'El <b>Pro ($379/mes)</b> trae todo lo del Básico, más el cobro con tarjeta incluido, proveedores y agenda de visitas, pedidos a proveedores, reportes avanzados de ganancias, compras y flujo de dinero, auditoría de movimientos, y 3 usuarios adicionales.',
             tarjeta: 'Sí, el Pro ya incluye el cobro con tarjeta en terminales Mercado Pago Point, sin costo extra en SaiTeck.',
             chips: ['¿Y la licencia permanente?', '¿Cuántos usuarios trae?', 'Quiero contratar']
         },
@@ -222,6 +228,12 @@
         { id: 'escaner', claves: [['escaner']], peso: 1, r: [
             'Sí. La pantalla de ventas recibe el código en cuanto lo escaneas con un lector de código de barras. Si no tienes lector, puedes escanear con la cámara de tu celular o tableta.'],
           chips: ['¿Puedo vender por kilo?', '¿Cuánto cuesta?'] },
+        { id: 'impresora', claves: [['impresora']], peso: 1.3, r: [
+            'La impresora de tickets todavía no está lista en SaiTeck, la estamos preparando. Por ahora cada venta genera su ticket en pantalla y lo puedes consultar en el historial.'],
+          chips: ['Ir a la tienda'] },
+        { id: 'bascula', claves: [['bascula']], peso: 1.3, r: [
+            'Puedes usar la báscula que ya tienes, no necesita conectarse. Pesas el producto, escribes los gramos en SaiTeck y él calcula el importe. Si te falta una, está en la Tienda SaiTeck.'],
+          chips: ['Ir a la tienda'] },
         { id: 'granel', claves: [['granel']], peso: 1, r: [
             'Sí. Escribe los gramos o el importe que pide el cliente y SaiTeck calcula el otro valor con el precio por kilo, descontando lo correcto de tu inventario.'] },
         { id: 'fiado', claves: [['fiado']], peso: 1, r: [
@@ -237,7 +249,11 @@
             'Los proveedores vienen en el <b>plan Pro</b> y en la licencia: catálogo de proveedores, agenda de visitas y pedidos desde tu lista frecuente. El Básico no los incluye.'],
           chips: ['¿Qué trae el Pro?', '¿Cuánto cuesta el Pro?'] },
         { id: 'reportes', claves: [['reportes']], peso: 1, r: [
-            'Todos los planes traen el tablero del día y el reporte de ventas y tickets. Los reportes avanzados de ganancias, compras y flujo de dinero vienen en el <b>Pro</b> y en la licencia.'] },
+            'Todos los planes traen el tablero del día, el reporte de ventas, los tickets y la descarga a Excel. El <b>Pro</b> y la licencia suman gráficas, los productos más vendidos con su ganancia, compras a proveedores, entradas y salidas de dinero y el resumen del día para mandarlo por WhatsApp.'],
+          chips: ['¿Qué es la auditoría?', '¿Qué trae el Pro?'] },
+        { id: 'auditoria', claves: [['auditoria']], peso: 1.3, r: [
+            'La auditoría guarda quién hizo qué y a qué hora: ventas, devoluciones, cambios de precio, mermas, retiros, cortes de caja y entradas al sistema. Puedes buscar por fecha, persona o tipo de movimiento y descargarla para Excel. Viene en el <b>Pro</b> y en la licencia.'],
+          chips: ['¿Qué trae el Pro?', '¿Cada empleado tiene su acceso?'] },
         { id: 'ticket', claves: [['ticket']], peso: 0.9, r: [
             'Cada venta genera su ticket con folio, productos, forma de pago y quién atendió, y puedes consultar el historial de tickets.'] },
         { id: 'seguridad', claves: [['seguridad']], peso: 1, r: [
@@ -261,7 +277,7 @@
         { id: 'cambiar_plan', claves: [['cambiar', 'plan'], ['subir', 'plan'], ['bajar', 'plan']], peso: 1.1, r: [
             'Sí, puedes subir al Pro cuando lo necesites. Si regresas al Básico, tu información se conserva y los usuarios que pasen del límite solo quedan en pausa, no se borran.'] },
         { id: 'terminal', claves: [['donde', 'tarjeta'], ['empezar', 'tarjeta'], ['consigo']], peso: 1.2, r: [
-            'La terminal Mercado Pago Point se compra directamente con Mercado Pago. Después la vinculas a tu cuenta de Mercado Pago y SaiTeck le manda los cobros. Las comisiones por cobro las cobra Mercado Pago.'] },
+            'La terminal Mercado Pago Point la puedes pedir en la Tienda SaiTeck o comprar directamente con Mercado Pago. Después la vinculas a tu cuenta de Mercado Pago y SaiTeck le manda los cobros. Las comisiones por cobro las cobra Mercado Pago.'] },
         { id: 'personalizar', claves: [['personalizar']], peso: 0.9, r: [
             'Puedes poner los colores de tu negocio en el sistema, y se ven igual en todos tus dispositivos.'] },
         { id: 'anual', claves: [['anual']], peso: 0.8, accion: 'contacto', r: [
@@ -425,7 +441,9 @@
             if (r.usuarios > 1) html += ` Como son ${r.usuarios}, sumarías ${r.usuarios - 1} usuario extra a $49 al mes.`;
         }
         ctx.entidad = plan;
-        return { html: html + ' ¿Quieres que te contactemos?', chips: ['Quiero contratar', plan === 'pro' ? '¿Qué trae la licencia?' : '¿Qué trae el Pro?'] };
+        const detail = { plan, usuarios: r.usuarios, tarjeta: r.tarjeta };
+        aPlanes(() => window.dispatchEvent(new CustomEvent('saiteck:recomendacion', { detail })));
+        return { html: html + ' Ya te dejé el presupuesto armado en la página.', chips: ['Quiero contratar', plan === 'pro' ? '¿Qué trae la licencia?' : '¿Qué trae el Pro?'] };
     }
 
     // ------------------------------------------------------------------
@@ -450,11 +468,16 @@
                     chips: ['¿Cuánto cuesta?', '¿Qué plan me conviene?', '¿Qué hace SaiTeck?']
                 });
             }
-            setTimeout(() => input.focus(), 250);
+            if (matchMedia('(pointer: fine)').matches) setTimeout(() => input.focus(), 250); // en celular no abre el teclado solo
         }
     }
     toggle.addEventListener('click', () => abrir(!raiz.classList.contains('open')));
     document.getElementById('vanessaClose').addEventListener('click', () => abrir(false));
+
+    // Botones de la página que abren el chat
+    document.getElementById('pideAyuda')?.addEventListener('click', () => { abrir(true); enviar('¿Qué plan me conviene?'); });
+    document.getElementById('pregunta')?.addEventListener('click', () => abrir(true));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && raiz.classList.contains('open')) { abrir(false); toggle.focus(); } });
 
     const bajar = () => { cuerpo.scrollTop = cuerpo.scrollHeight; };
 
@@ -474,7 +497,7 @@
         if (resp.contacto && C.whatsapp) {
             const a = document.createElement('a');
             a.className = 'vanessa-wa'; a.href = WA_URL; a.target = '_blank'; a.rel = 'noopener';
-            a.textContent = '💬 Escribir por WhatsApp';
+            a.textContent = 'Escribir por WhatsApp';
             cuerpo.appendChild(a);
         }
         if (resp.chips && resp.chips.length) {
@@ -493,12 +516,17 @@
 
     // Botones con acción propia
     const ATAJOS = {
-        'Ver la comparativa': () => { location.hash = '#planes'; document.querySelector('.compare-wrap')?.scrollIntoView({ behavior: 'smooth' }); return { html: 'Te llevé a la tabla comparativa de los planes. 👇', chips: ['¿Qué plan me conviene?'] }; },
+        'Ir a la tienda': () => { location.hash = '#tienda'; return { html: 'Ya estás en la Tienda SaiTeck. Agrega lo que necesites y pídelo por WhatsApp.', chips: ['¿Qué plan me conviene?'] }; },
+        'Ver la comparativa': () => { aPlanes(() => { const t = document.querySelector('.comparar'); if (t) { t.open = true; t.scrollIntoView({ behavior: 'smooth' }); } }); return { html: 'Te llevé a la tabla comparativa de los planes. 👇', chips: ['¿Qué plan me conviene?'] }; },
         'Quiero contratar': () => ({ html: conContacto('¡Excelente! Escríbenos por {contacto}, o deja tus datos en el formulario de contacto y te llamamos.'), chips: [], contacto: true }),
         'Precios': () => responder('precios'),
         'Planes': () => responder('diferencia entre planes'),
         'Paquetes de productos': () => responder('paquetes de productos')
     };
+
+    // "Tienda" también es un paquete: aquí se distingue cuando preguntan por la tienda de equipo.
+    const PIDE_TIENDA = /tienda saiteck|^(ver |ir a )?(la )?tienda\W*$|accesorios|(vend|compr|consig)\w* .*(lector|esc[aá]ner|terminal|b[aá]scula|celular|tablet|laptop|computadora|pc|equipo)/i;
+    const enTienda = () => ({ html: 'En la <b>Tienda SaiTeck</b> encuentras lector de códigos, terminal, báscula, celular, tableta, laptop y PC, además de los planes y paquetes. Armas tu pedido y lo cierras por WhatsApp. Confirmamos precio y existencia antes de que pagues.', chips: ['Ir a la tienda', '¿Qué plan me conviene?'] });
 
     function enviar(texto) {
         texto = texto.trim();
@@ -508,9 +536,9 @@
         escribiendo.className = 'vanessa-msg escribiendo';
         escribiendo.innerHTML = '<span></span><span></span><span></span>';
         cuerpo.appendChild(escribiendo); bajar();
-        const resp = ATAJOS[texto] ? ATAJOS[texto]() : responder(texto);
+        const resp = ATAJOS[texto] ? ATAJOS[texto]() : PIDE_TIENDA.test(texto) ? enTienda() : responder(texto);
         if (!resp.contacto && resp.html.indexOf('no entendí') === -1) fallos = 0;
-        setTimeout(() => { escribiendo.remove(); agregarVanessa(resp); }, 450 + Math.min(resp.html.length, 400));
+        setTimeout(() => { escribiendo.remove(); agregarVanessa(resp); }, 350);
     }
 
     form.addEventListener('submit', (e) => {
