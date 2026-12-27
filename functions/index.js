@@ -604,7 +604,12 @@ exports.nipPerfil = onRequest(
 
                 if (accion === 'verificar') {
                     const r = await evaluarNip(seg, perfil, solicitud.nip, ahora);
-                    if (r.estado === 'sin-nip')   return { ok: false, codigo: 'sin-nip' };
+                    if (r.estado === 'sin-nip') {
+                        if (perfilId !== nip.ID_PRINCIPAL) return { ok: false, codigo: 'sin-nip' };
+                        // Se borró su hash en la consola: la app le pedirá crear otro al recargar
+                        tx.update(perfilRef, { nipConfigurado: false });
+                        return { ok: false, codigo: 'nip-reiniciado' };
+                    }
                     if (r.estado === 'bloqueado') {
                         if (r.nuevo) tx.set(segRef, r.nuevo, { merge: true });
                         return { ok: false, codigo: 'bloqueado', segundos: r.segundos };
@@ -626,6 +631,14 @@ exports.nipPerfil = onRequest(
                 // accion === 'guardar'
                 const sinNip = !seg.hash && (perfil.nip === undefined || perfil.nip === null);
                 let autorizado = false;
+
+                // La app lo creyó sin NIP porque solo se borró nipConfigurado. El hash
+                // manda: no se pisa el NIP anterior y se corrige la marca del perfil.
+                if (!sinNip && perfilId === nip.ID_PRINCIPAL && !solicitud.nipActual && perfil.nipConfigurado !== true) {
+                    tx.update(perfilRef, { nipConfigurado: true });
+                    return { ok: false, codigo: 'ya-tiene-nip',
+                        error: 'Tu cuenta ya tenía un NIP y sigue siendo el mismo.' };
+                }
 
                 if (sinNip) {
                     // Alta: el principal nace con la cuenta; los demás los crea un administrador

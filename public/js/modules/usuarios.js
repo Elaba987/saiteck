@@ -498,6 +498,8 @@ export class UsuariosManager {
                 return r.restantes ? `NIP incorrecto. Te quedan ${r.restantes} intentos.` : 'NIP incorrecto.';
             case 'sin-nip':
                 return 'Este perfil aún no tiene NIP. Pide al administrador que se lo asigne.';
+            case 'nip-reiniciado':
+                return 'Tu NIP se reinició. Recarga la página para crear uno nuevo.';
             case 'sin-verificador':
                 return 'Sin internet: la primera vez que se usa un perfil en este dispositivo hay que ingresar con conexión.';
             case 'perfil-inexistente':

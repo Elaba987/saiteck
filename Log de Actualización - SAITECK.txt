@@ -539,3 +539,18 @@ Crear y cambiar tu NIP
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.7.6 - 26 de Diciembre de 2026
+Reinicio del NIP del administrador principal
+- Si el NIP nuevo no se pudo guardar, la app lo dice en un cuadro que hay que cerrar. Antes salía un aviso breve y
+  dejaba entrar como si hubiera cambiado.
+- Si la cuenta ya tenía un NIP, se conserva el anterior y se corrige el perfil, en lugar de pedir crearlo cada vez.
+- Para reiniciar un NIP olvidado basta borrar en Firestore el documento users/{cuenta}/seguridad/principal: al
+  escribir cualquier NIP, la app avisa que se recargue y pide crear uno nuevo.
+- Service worker v29.
+- Despliegue: functions y hosting juntos.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

@@ -544,8 +544,15 @@ class TiendaApp {
         });
         if (nip === null) return;
         const r = await this.usuariosManager.crearNIPPrincipal(nip);
-        if (r.success) this.uiManager.exito('Tu NIP quedó guardado. No lo compartas.');
-        else this.uiManager.error(`${r.message} Te lo pediremos de nuevo la próxima vez que entres.`);
+        if (r.success) { this.uiManager.exito('Tu NIP quedó guardado. No lo compartas.'); return; }
+        // Con un aviso que se cierra solo, parecería que el NIP nuevo sí sirve
+        await this.uiManager.dialogo({
+            tipo:    'advertencia',
+            titulo:  'Tu NIP nuevo no se guardó',
+            mensaje: r.message,
+            nota:    'El NIP que acabas de escribir no servirá. Si ya tenías uno y no lo recuerdas, pide a SaiTeck que lo reinicie.',
+            botones: [{ id: 'ok', texto: 'Entendido', variante: 'primary', predeterminado: true }]
+        });
     }
 
     /**
