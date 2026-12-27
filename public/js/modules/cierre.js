@@ -55,9 +55,12 @@ export class CierreManager {
         const deudores = clientes ? clientes.clientesConDeuda().slice(0, 3)
             .map(c => ({ nombre: c.nombre, saldo: c.saldo })) : [];
 
-        // Caja: cada turno del día, con su esperado (el cerrado conserva el suyo)
+        // Caja: cada turno que tocó este día, aunque se abriera la noche anterior (D-06),
+        // con su esperado (el cerrado conserva el suyo)
+        const inicioDia = new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate());
+        const finDia = new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + 1);
         const turnos = (caja?.turnos || [])
-            .filter(t => mismoDia(t.apertura, fecha) && !t.duplicadoDe)
+            .filter(t => new Date(t.apertura) < finDia && (!t.cierre || new Date(t.cierre) >= inicioDia) && !t.duplicadoDe)
             .filter(t => t.estado !== 'abierto' || caja.turnosAbiertos().some(a => a.id === t.id))   // sin repetidos (A-11)
             .sort((a, b) => new Date(a.apertura) - new Date(b.apertura))
             .map(t => {
@@ -66,6 +69,7 @@ export class CierreManager {
                 return {
                     usuario: t.usuario?.nombre || '',
                     estado: t.estado,
+                    abiertaAntes: mismoDia(t.apertura, fecha) ? null : t.apertura,
                     fondo: Number(t.fondo) || 0,
                     esperado: redondearMoneda(esperado),
                     contado: cerrado ? Number(t.contado) || 0 : null,
@@ -146,7 +150,9 @@ export class CierreManager {
                 const cierre = t.estado === 'cerrado'
                     ? ` · contado ${dinero(t.contado)} · ${t.diferencia === 0 ? 'cuadra' : t.diferencia > 0 ? `sobra ${dinero(t.diferencia)}` : `falta ${dinero(-t.diferencia)}`}`
                     : ' · sigue abierta';
-                L.push(`• ${t.usuario}: esperado ${dinero(t.esperado)}${cierre}`);
+                const desde = t.abiertaAntes
+                    ? ` (abierta el ${new Date(t.abiertaAntes).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})` : '';
+                L.push(`• ${t.usuario}${desde}: esperado ${dinero(t.esperado)}${cierre}`);
             }
         }
         L.push('');

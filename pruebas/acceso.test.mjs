@@ -165,6 +165,8 @@ test('la licencia permanente quita el vencimiento y no revive una fecha vieja', 
 });
 
 // ─── Reglas ──────────────────────────────────────────────────────────────
+const marca = () => firebase.firestore.FieldValue.serverTimestamp();
+const ahora = () => ({ fecha: new Date().toISOString(), createdAt: marca() });
 const venta = { total: 10, metodoPago: 'efectivo', pago: 10, cambio: 0, items: [{ clave: '1', cantidad: 1 }] };
 
 test('reglas: una cuenta vencida no lee ni escribe pasado el margen de 7 días', async () => {
@@ -176,7 +178,7 @@ test('reglas: una cuenta vencida no lee ni escribe pasado el margen de 7 días',
         const propia = usarCuenta(entorno, uid, claimsDe());
         const comprobar = entra ? assertSucceeds : assertFails;
         await comprobar(propia.collection(`users/${uid}/productos`).get());
-        await comprobar(propia.doc(`users/${uid}/ventas/v1`).set(venta));
+        await comprobar(propia.doc(`users/${uid}/ventas/v1`).set({ ...venta, ...ahora() }));
         await comprobar(propia.doc(`users/${uid}/productos/p`).set({ nombre: 'Pan', stock: 1 }));
         await comprobar(propia.doc(`users/${uid}/clavesProducto/k`).set({ x: 1 }));
         await assertSucceeds(propia.doc(`users/${uid}`).get());                       // siempre sabe su estado
@@ -195,10 +197,10 @@ test('reglas: leer el vencimiento no topa con el límite de consultas en lotes g
     for (let i = 0; i < 400; i++) lote.set(propia.doc(`users/${uid}/productos/p${i}`), { nombre: `P${i}`, stock: 1 });
     await assertSucceeds(lote.commit());
     // Venta con devolución en la misma cuenta: la regla que más documentos consulta
-    await assertSucceeds(propia.doc(`users/${uid}/ventas/v1`).set(venta));
+    await assertSucceeds(propia.doc(`users/${uid}/ventas/v1`).set({ ...venta, ...ahora() }));
     const dev = propia.batch();
-    dev.set(propia.doc(`users/${uid}/ventas/d1`), { tipo: 'devolucion', ventaOriginalId: 'v1', total: -10, metodoPago: 'efectivo', items: venta.items });
-    dev.set(propia.doc(`users/${uid}/devolucionesVenta/v1`), { ventaOriginalId: 'v1', totalDevuelto: 10 });
+    dev.set(propia.doc(`users/${uid}/ventas/d1`), { tipo: 'devolucion', ventaOriginalId: 'v1', total: -10, metodoPago: 'efectivo', items: venta.items, ...ahora() });
+    dev.set(propia.doc(`users/${uid}/devolucionesVenta/v1`), { ventaOriginalId: 'v1', totalDevuelto: 10, ultimaDevolucionId: 'd1' });
     for (let i = 0; i < 50; i++) dev.update(propia.doc(`users/${uid}/productos/p${i}`), { stock: 2 });
     await assertSucceeds(dev.commit());
 });

@@ -30,14 +30,14 @@
 
             <form id="loginForm" class="auth-form">
                 <div class="form-group">
-                    <label>Email</label>
+                    <label for="loginEmail">Email</label>
                     <input type="email" id="loginEmail" required placeholder="correo@ejemplo.com">
                 </div>
                 <div class="form-group">
-                    <label>Contraseña</label>
+                    <label for="loginPassword">Contraseña</label>
                     <input type="password" id="loginPassword" required placeholder="••••••••">
                 </div>
-                <div id="loginError" class="auth-error"></div>
+                <div id="loginError" class="auth-error" role="alert"></div>
                 <button type="submit" class="btn btn-primary btn-block">Iniciar Sesión</button>
             </form>
 
@@ -64,6 +64,36 @@
             <button type="button" id="btnAccesoRevisar" class="btn btn-primary btn-block">Ya pagué, revisar mi cuenta</button>
             <button type="button" id="btnAccesoLicencia" class="btn btn-secondary btn-block">Activar licencia con clave</button>
             <p class="acceso-cuenta"><span id="accesoCuenta"></span> · <button type="button" id="btnAccesoSalir" class="btn-link">Cerrar sesión</button></p>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════
+         PRIMER INGRESO: CONTRASEÑA PROPIA Y TÉRMINOS (js/modules/bienvenida.js)
+    ═══════════════════════════════════════════════════════ -->
+    <div id="bienvenidaContainer" class="auth-container hidden">
+        <div class="auth-card">
+            <img src="img/logo_saiteck.png" alt="SaiTeck" class="auth-logo">
+            <p class="subtitle">Tu cuenta está lista. Cambia la contraseña temporal por una que solo tú conozcas.</p>
+            <form id="formBienvenida" class="auth-form">
+                <input type="email" id="bienvenidaCorreo" class="hidden" autocomplete="username" tabindex="-1" aria-hidden="true">
+                <div class="form-group">
+                    <label for="bienvenidaClave">Nueva contraseña</label>
+                    <input type="password" id="bienvenidaClave" required minlength="8" autocomplete="new-password">
+                    <small class="field-hint">Mínimo 8 caracteres.</small>
+                </div>
+                <div class="form-group">
+                    <label for="bienvenidaClave2">Escríbela otra vez</label>
+                    <input type="password" id="bienvenidaClave2" required minlength="8" autocomplete="new-password">
+                </div>
+                <label class="check-label">
+                    <input type="checkbox" id="bienvenidaTerminos" required>
+                    <span>Leí y acepto los <a href="/home/terminos-y-condiciones.html" target="_blank" rel="noopener">Términos y Condiciones</a>
+                    y el <a href="/home/aviso-de-privacidad.html" target="_blank" rel="noopener">Aviso de Privacidad</a>.</span>
+                </label>
+                <div id="bienvenidaError" class="auth-error" role="alert"></div>
+                <button type="submit" id="btnBienvenida" class="btn btn-primary btn-block">Guardar y entrar</button>
+                <button type="button" id="btnBienvenidaSalir" class="btn btn-secondary btn-block">Cerrar sesión</button>
+            </form>
         </div>
     </div>
 
@@ -242,7 +272,7 @@
                     </div>
                     <div class="search-bar">
                         <input type="text" id="buscarProducto" placeholder="Buscar por nombre o clave...">
-                        <select id="ordenarStock">
+                        <select id="ordenarStock" aria-label="Ordenar productos por existencias">
                             <option value="">Sin ordenar</option>
                             <option value="mayor">Mayor stock</option>
                             <option value="menor">Menor stock</option>
@@ -387,33 +417,33 @@
                     <div class="collapsible-form-body" id="bodyRegistrarProveedor">
                         <form id="formProveedor">
                             <div class="form-group">
-                                <label>Nombre del Proveedor *</label>
+                                <label for="nombreProveedor">Nombre del Proveedor *</label>
                                 <input type="text" id="nombreProveedor" required>
                             </div>
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label>Teléfono (opcional)</label>
+                                    <label for="telefonoProveedor">Teléfono (opcional)</label>
                                     <input type="tel" id="telefonoProveedor">
                                 </div>
                                 <div class="form-group">
-                                    <label>Email (opcional)</label>
+                                    <label for="emailProveedor">Email (opcional)</label>
                                     <input type="email" id="emailProveedor">
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label>Tipo de Reparto</label>
+                                <label for="tipoReparto">Tipo de Reparto</label>
                                 <select id="tipoReparto">
                                     <option value="manual">Manual (Fecha específica)</option>
                                     <option value="constante">Constante (Días programados)</option>
                                 </select>
                             </div>
                             <div class="form-group" id="grupoFechaManual">
-                                <label>Próxima Visita</label>
+                                <label for="fechaVisita">Próxima Visita</label>
                                 <input type="date" id="fechaVisita">
                             </div>
                             <div id="grupoDiasConstantes" class="hidden">
-                                <label>Días de Reparto</label>
-                                <div class="checkbox-grid">
+                                <label id="etiquetaDias1">Días de Reparto</label>
+                                <div class="checkbox-grid" role="group" aria-labelledby="etiquetaDias1">
                                     <label><input type="checkbox" name="diasReparto" value="0"> Domingo</label>
                                     <label><input type="checkbox" name="diasReparto" value="1"> Lunes</label>
                                     <label><input type="checkbox" name="diasReparto" value="2"> Martes</label>
@@ -423,7 +453,7 @@
                                     <label><input type="checkbox" name="diasReparto" value="6"> Sábado</label>
                                 </div>
                                 <div class="form-group">
-                                    <label>Frecuencia de Reparto</label>
+                                    <label for="frecuenciaReparto">Frecuencia de Reparto</label>
                                     <select id="frecuenciaReparto">
                                         <option value="1">Cada semana</option>
                                         <option value="2">Cada 2 semanas (quincenal)</option>
@@ -488,7 +518,7 @@
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Tipo de Datos</label>
+                            <label for="tipoDatoReporte">Tipo de Datos</label>
                             <select id="tipoDatoReporte">
                                 <option value="ventas">💰 Ventas</option>
                                 <option value="compras">🛒 Compras a Proveedores</option>
@@ -496,7 +526,7 @@
                             </select>
                         </div>
                         <div class="form-group">
-                            <label>Tipo de Reporte</label>
+                            <label for="tipoReporte">Tipo de Reporte</label>
                             <select id="tipoReporte">
                                 <option value="diario">Del Día</option>
                                 <option value="semanal">De la Semana</option>
@@ -511,7 +541,7 @@
                     </div>
 
                     <div id="opcionProveedorReporte" class="form-group field-narrow hidden">
-                        <label>Proveedor</label>
+                        <label for="proveedorReporteSelect">Proveedor</label>
                         <select id="proveedorReporteSelect">
                             <option value="">Todos los proveedores</option>
                         </select>
@@ -520,18 +550,18 @@
                     <div id="opcionesFecha" class="hidden">
                         <div id="opcionFechaEspecifica" class="hidden">
                             <div class="form-group">
-                                <label>Seleccionar Fecha</label>
+                                <label for="fechaEspecifica">Seleccionar Fecha</label>
                                 <input type="date" id="fechaEspecifica">
                             </div>
                         </div>
                         <div id="opcionRangoFechas" class="hidden">
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label>Fecha Inicio</label>
+                                    <label for="fechaInicio">Fecha Inicio</label>
                                     <input type="date" id="fechaInicio">
                                 </div>
                                 <div class="form-group">
-                                    <label>Fecha Fin</label>
+                                    <label for="fechaFin">Fecha Fin</label>
                                     <input type="date" id="fechaFin">
                                 </div>
                             </div>
@@ -539,7 +569,7 @@
                         <div id="opcionMesEspecifico" class="hidden">
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label>Mes</label>
+                                    <label for="mesEspecifico">Mes</label>
                                     <select id="mesEspecifico">
                                         <option value="0">Enero</option>
                                         <option value="1">Febrero</option>
@@ -556,14 +586,14 @@
                                     </select>
                                 </div>
                                 <div class="form-group">
-                                    <label>Año</label>
+                                    <label for="añoMesEspecifico">Año</label>
                                     <input type="number" id="añoMesEspecifico" min="2020" max="2100">
                                 </div>
                             </div>
                         </div>
                         <div id="opcionAñoEspecifico" class="hidden">
                             <div class="form-group">
-                                <label>Año</label>
+                                <label for="añoEspecifico">Año</label>
                                 <input type="number" id="añoEspecifico" min="2020" max="2100">
                             </div>
                         </div>
@@ -858,14 +888,14 @@
                         </p>
                         <div class="form-row">
                             <div class="form-group">
-                                <label>Color Principal</label>
+                                <label for="colorPrimario">Color Principal</label>
                                 <div class="color-picker-group">
                                     <input type="color" id="colorPrimario" value="#667eea">
                                     <span id="colorPrimarioText">#667eea</span>
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label>Color Secundario</label>
+                                <label for="colorSecundario">Color Secundario</label>
                                 <div class="color-picker-group">
                                     <input type="color" id="colorSecundario" value="#764ba2">
                                     <span id="colorSecundarioText">#764ba2</span>
@@ -874,14 +904,14 @@
                         </div>
                         <div class="form-row">
                             <div class="form-group">
-                                <label>Color Sidebar</label>
+                                <label for="colorSidebar">Color Sidebar</label>
                                 <div class="color-picker-group">
                                     <input type="color" id="colorSidebar" value="#2d3748">
                                     <span id="colorSidebarText">#2d3748</span>
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label>Color de Éxito</label>
+                                <label for="colorExito">Color de Éxito</label>
                                 <div class="color-picker-group">
                                     <input type="color" id="colorExito" value="#48bb78">
                                     <span id="colorExitoText">#48bb78</span>
@@ -890,14 +920,14 @@
                         </div>
                         <div class="form-row">
                             <div class="form-group">
-                                <label>Color de Peligro</label>
+                                <label for="colorPeligro">Color de Peligro</label>
                                 <div class="color-picker-group">
                                     <input type="color" id="colorPeligro" value="#f56565">
                                     <span id="colorPeligroText">#f56565</span>
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label>Color de Advertencia</label>
+                                <label for="colorAdvertencia">Color de Advertencia</label>
                                 <div class="color-picker-group">
                                     <input type="color" id="colorAdvertencia" value="#ed8936">
                                     <span id="colorAdvertenciaText">#ed8936</span>
@@ -950,7 +980,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>➕ Registrar producto</h3>
-                <button class="modal-close" id="cerrarModalAltaRapida">×</button>
+                <button type="button" class="modal-close" id="cerrarModalAltaRapida" aria-label="Cerrar">×</button>
             </div>
             <form id="formAltaRapida">
                 <p id="altaRapidaCodigo" class="section-desc"></p>
@@ -993,7 +1023,7 @@
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h3>📦 Llegó mercancía</h3>
-                <button class="modal-close" id="cerrarModalLlegada">×</button>
+                <button type="button" class="modal-close" id="cerrarModalLlegada" aria-label="Cerrar">×</button>
             </div>
             <p class="field-hint">Escanea o busca cada producto, anota cuántos llegaron y, si quieres, su costo. Se suma al stock de una sola vez.</p>
             <div class="form-group">
@@ -1032,7 +1062,7 @@
         <div class="modal-content modal-xl">
             <div class="modal-header">
                 <h3>🔑 Cargar paquete de productos</h3>
-                <button class="modal-close" id="cerrarModalPaquete">×</button>
+                <button type="button" class="modal-close" id="cerrarModalPaquete" aria-label="Cerrar">×</button>
             </div>
 
             <div id="paqueteCanje">
@@ -1107,7 +1137,7 @@
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h3 id="modalStkTitulo"></h3>
-                <button class="modal-close" id="cerrarModalStk" aria-label="Cerrar">×</button>
+                <button type="button" class="modal-close" id="cerrarModalStk" aria-label="Cerrar">×</button>
             </div>
             <div id="modalStkContenido"></div>
         </div>
@@ -1117,7 +1147,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>🏷️ Códigos y etiquetas</h3>
-                <button class="modal-close" id="cerrarModalCodigos">×</button>
+                <button type="button" class="modal-close" id="cerrarModalCodigos" aria-label="Cerrar">×</button>
             </div>
             <div class="config-section">
                 <h4>Crear códigos nuevos</h4>
@@ -1150,7 +1180,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>➖ Registrar gasto</h3>
-                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+                <button type="button" class="modal-close" data-cerrar-modal aria-label="Cerrar">×</button>
             </div>
             <form id="formGasto">
                 <div class="form-group">
@@ -1180,7 +1210,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>🏧 Caja</h3>
-                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+                <button type="button" class="modal-close" data-cerrar-modal aria-label="Cerrar">×</button>
             </div>
             <div id="cajaContenido"></div>
         </div>
@@ -1191,7 +1221,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>👥 Clientes</h3>
-                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+                <button type="button" class="modal-close" data-cerrar-modal aria-label="Cerrar">×</button>
             </div>
             <div id="clientesContenido"></div>
         </div>
@@ -1202,7 +1232,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>📉 Baja de inventario</h3>
-                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+                <button type="button" class="modal-close" data-cerrar-modal aria-label="Cerrar">×</button>
             </div>
             <p id="bajaProducto" class="section-desc"></p>
             <form id="formBaja">
@@ -1233,7 +1263,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>📋 Resumen del día</h3>
-                <button type="button" class="modal-close" data-cerrar-modal>×</button>
+                <button type="button" class="modal-close" data-cerrar-modal aria-label="Cerrar">×</button>
             </div>
             <div class="form-group field-narrow">
                 <label for="cierreFecha">Día</label>
@@ -1252,7 +1282,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>↩ Devolver un ticket</h3>
-                <button class="modal-close" id="cerrarModalBuscarTicket" aria-label="Cerrar">×</button>
+                <button type="button" class="modal-close" id="cerrarModalBuscarTicket" aria-label="Cerrar">×</button>
             </div>
             <div class="form-group">
                 <label for="buscarTicket">Número de ticket o producto</label>
@@ -1267,7 +1297,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>↩ Devolución</h3>
-                <button class="modal-close" id="cerrarModalDevolucion">×</button>
+                <button type="button" class="modal-close" id="cerrarModalDevolucion" aria-label="Cerrar">×</button>
             </div>
             <p id="devolucionResumen" class="section-desc"></p>
             <p class="field-hint">
@@ -1294,17 +1324,17 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>Editar Producto</h3>
-                <button class="modal-close" id="cerrarModalEditarProducto">×</button>
+                <button type="button" class="modal-close" id="cerrarModalEditarProducto" aria-label="Cerrar">×</button>
             </div>
             <form id="formEditarProducto">
                 <input type="hidden" id="editProductoId">
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Clave</label>
+                        <label for="editClave">Clave</label>
                         <input type="number" id="editClave" required>
                     </div>
                     <div class="form-group">
-                        <label>Nombre</label>
+                        <label for="editNombre">Nombre</label>
                         <input type="text" id="editNombre" required>
                     </div>
                 </div>
@@ -1316,19 +1346,19 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group" id="grupoEditPrecioCompra">
-                        <label>Precio de Compra</label>
+                        <label for="editPrecioCompra">Precio de Compra</label>
                         <input type="number" step="0.01" id="editPrecioCompra" required>
                         <small class="field-hint">
                             Se usa automáticamente en Catálogo de Proveedores y Pedidos.
                         </small>
                     </div>
                     <div class="form-group">
-                        <label id="labelEditPrecioVenta">Precio de Venta</label>
+                        <label id="labelEditPrecioVenta" for="editPrecioVenta">Precio de Venta</label>
                         <input type="number" step="0.01" id="editPrecioVenta" required>
                     </div>
                 </div>
                 <div class="form-group">
-                    <label id="labelEditStock">Stock</label>
+                    <label id="labelEditStock" for="editStock">Stock</label>
                     <input type="number" step="0.001" id="editStock" required>
                 </div>
                 <div class="form-group">
@@ -1345,34 +1375,34 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>Editar Proveedor</h3>
-                <button class="modal-close" id="cerrarModalEditarProveedor">×</button>
+                <button type="button" class="modal-close" id="cerrarModalEditarProveedor" aria-label="Cerrar">×</button>
             </div>
             <form id="formEditarProveedor">
                 <input type="hidden" id="editProveedorId">
                 <input type="hidden" id="editTipoRepartoProveedor">
                 <div class="form-group">
-                    <label>Nombre</label>
+                    <label for="editNombreProveedor">Nombre</label>
                     <input type="text" id="editNombreProveedor" required>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Teléfono</label>
+                        <label for="editTelefonoProveedor">Teléfono</label>
                         <input type="tel" id="editTelefonoProveedor">
                     </div>
                     <div class="form-group">
-                        <label>Email</label>
+                        <label for="editEmailProveedor">Email</label>
                         <input type="email" id="editEmailProveedor">
                     </div>
                 </div>
                 <div id="editGrupoFechaManual">
                     <div class="form-group">
-                        <label>Próxima Visita</label>
+                        <label for="editFechaVisita">Próxima Visita</label>
                         <input type="date" id="editFechaVisita">
                     </div>
                 </div>
                 <div id="editGrupoDiasConstantes" class="hidden">
-                    <label>Días de Reparto</label>
-                    <div class="checkbox-grid">
+                    <label id="etiquetaDias2">Días de Reparto</label>
+                    <div class="checkbox-grid" role="group" aria-labelledby="etiquetaDias2">
                         <label><input type="checkbox" name="editDiasReparto" value="0"> Domingo</label>
                         <label><input type="checkbox" name="editDiasReparto" value="1"> Lunes</label>
                         <label><input type="checkbox" name="editDiasReparto" value="2"> Martes</label>
@@ -1382,7 +1412,7 @@
                         <label><input type="checkbox" name="editDiasReparto" value="6"> Sábado</label>
                     </div>
                     <div class="form-group">
-                        <label>Frecuencia de Reparto</label>
+                        <label for="editFrecuenciaReparto">Frecuencia de Reparto</label>
                         <select id="editFrecuenciaReparto">
                             <option value="1">Cada semana</option>
                             <option value="2">Cada 2 semanas (quincenal)</option>
@@ -1400,12 +1430,12 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>Programar Siguiente Visita</h3>
-                <button class="modal-close" id="cerrarModalSiguienteVisita">×</button>
+                <button type="button" class="modal-close" id="cerrarModalSiguienteVisita" aria-label="Cerrar">×</button>
             </div>
             <input type="hidden" id="siguienteVisitaId">
             <p>¿Desea programar la siguiente visita de este proveedor?</p>
             <div class="form-group">
-                <label>Fecha de la siguiente visita</label>
+                <label for="siguienteVisitaFecha">Fecha de la siguiente visita</label>
                 <input type="date" id="siguienteVisitaFecha">
             </div>
             <div class="btn-row form-actions">
@@ -1423,7 +1453,7 @@
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h3 id="detalleProveedorNombre">Proveedor</h3>
-                <button class="modal-close" id="cerrarModalDetalleProveedor">×</button>
+                <button type="button" class="modal-close" id="cerrarModalDetalleProveedor" aria-label="Cerrar">×</button>
             </div>
 
             <p class="text-soft text-sm">
@@ -1448,7 +1478,7 @@
             <div id="panelDetalle_catalogo">
                 <form id="formCatalogoProducto" class="catalogo-form">
                     <div class="form-group">
-                        <label>Producto</label>
+                        <label for="catalogoProductoSelect">Producto</label>
                         <select id="catalogoProductoSelect" required>
                             <option value="">-- Seleccione un producto --</option>
                         </select>
@@ -1479,11 +1509,11 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>🛒 Nuevo Pedido desde Catálogo</h3>
-                <button class="modal-close" id="cerrarModalPedidoCatalogo">×</button>
+                <button type="button" class="modal-close" id="cerrarModalPedidoCatalogo" aria-label="Cerrar">×</button>
             </div>
 
             <div class="form-group">
-                <label>Proveedor</label>
+                <label for="pedidoCatalogoProveedor">Proveedor</label>
                 <select id="pedidoCatalogoProveedor">
                     <option value="">-- Selecciona un proveedor --</option>
                 </select>
@@ -1491,7 +1521,7 @@
 
             <!-- Solo visible en modo "Lista Frecuente" (nueva o editar) -->
             <div class="form-group hidden" id="pedidoCatalogoNombreListaGroup">
-                <label>Nombre de la Lista Frecuente</label>
+                <label for="pedidoCatalogoNombreLista">Nombre de la Lista Frecuente</label>
                 <input type="text" id="pedidoCatalogoNombreLista"
                        placeholder="Ej: Pedido semanal, Insumos de limpieza...">
             </div>
@@ -1517,13 +1547,13 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>✅ Recibir Pedido — <span id="recepcionPedidoProveedor"></span></h3>
-                <button class="modal-close" id="cerrarModalRecepcionPedido">×</button>
+                <button type="button" class="modal-close" id="cerrarModalRecepcionPedido" aria-label="Cerrar">×</button>
             </div>
 
             <p class="section-desc">
                 Revisa qué productos llegaron. Puedes ajustar la cantidad recibida y el precio de compra real
-                de cada uno — ese precio ajustado solo aplica a este pedido (Compras, Salidas), nunca cambia
-                el precio de compra guardado en Productos.
+                de cada uno. Si el precio cambió, al confirmar te preguntamos si también quieres actualizar el
+                costo guardado en Productos; si no lo eliges, solo se guarda en este pedido.
             </p>
 
             <div id="recepcionPedidoContenedor"></div>
@@ -1539,18 +1569,18 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3 id="tituloModalUsuario">Crear Usuario</h3>
-                <button class="modal-close" id="cerrarModalUsuario">×</button>
+                <button type="button" class="modal-close" id="cerrarModalUsuario" aria-label="Cerrar">×</button>
             </div>
             <form id="formUsuario">
                 <input type="hidden" id="usuarioId">
 
                 <div class="form-group">
-                    <label>Nombre del Usuario *</label>
+                    <label for="nombreUsuario">Nombre del Usuario *</label>
                     <input type="text" id="nombreUsuario" required placeholder="Ej: Juan Pérez">
                 </div>
 
                 <div class="form-group">
-                    <label>Rol *</label>
+                    <label for="rolUsuario">Rol *</label>
                     <select id="rolUsuario" required>
                         <option value="empleado">Empleado</option>
                         <option value="administrador">Administrador</option>
@@ -1599,11 +1629,11 @@
                 <h3>🔒 Ingresa tu NIP</h3>
                 <p id="nipUsuarioNombre"></p>
             </div>
-            <div class="nip-input-container">
-                <input type="password" class="nip-digit" maxlength="1" id="nip1" readonly>
-                <input type="password" class="nip-digit" maxlength="1" id="nip2" readonly>
-                <input type="password" class="nip-digit" maxlength="1" id="nip3" readonly>
-                <input type="password" class="nip-digit" maxlength="1" id="nip4" readonly>
+            <div class="nip-input-container" aria-hidden="true">
+                <input type="password" class="nip-digit" maxlength="1" id="nip1" readonly tabindex="-1">
+                <input type="password" class="nip-digit" maxlength="1" id="nip2" readonly tabindex="-1">
+                <input type="password" class="nip-digit" maxlength="1" id="nip3" readonly tabindex="-1">
+                <input type="password" class="nip-digit" maxlength="1" id="nip4" readonly tabindex="-1">
             </div>
             <div class="nip-keypad">
                 <button class="nip-key" data-digit="1">1</button>
@@ -1615,11 +1645,11 @@
                 <button class="nip-key" data-digit="7">7</button>
                 <button class="nip-key" data-digit="8">8</button>
                 <button class="nip-key" data-digit="9">9</button>
-                <button class="nip-key delete" data-digit="clear">⌫</button>
+                <button class="nip-key delete" data-digit="clear" aria-label="Borrar un número">⌫</button>
                 <button class="nip-key" data-digit="0">0</button>
-                <button class="nip-key delete" data-digit="cancel">✕</button>
+                <button class="nip-key delete" data-digit="cancel" aria-label="Cancelar">✕</button>
             </div>
-            <div id="nipError" class="nip-error"></div>
+            <div id="nipError" class="nip-error" role="alert"></div>
         </div>
     </div>
 
@@ -1628,7 +1658,7 @@
         <div class="escaner-container">
             <div class="escaner-header">
                 <span class="escaner-titulo">📷 Escanear Código</span>
-                <button class="escaner-close" id="btnCerrarEscaner">✕</button>
+                <button type="button" class="escaner-close" id="btnCerrarEscaner" aria-label="Cerrar">✕</button>
             </div>
             <div class="escaner-visor">
                 <video id="escanerVideo" autoplay playsinline muted></video>
@@ -1659,7 +1689,7 @@
                     <h3>Cobro con Tarjeta</h3>
                     <p>Mercado Pago Point</p>
                 </div>
-                <button class="mp-modal-close" id="btnCerrarModalTarjeta" title="Cerrar">✕</button>
+                <button type="button" class="mp-modal-close" id="btnCerrarModalTarjeta" title="Cerrar" aria-label="Cerrar">✕</button>
             </div>
 
             <div id="cobrarTarjetaContenido">
@@ -1680,14 +1710,14 @@
                     <span class="mp-brand-icon">🖥️</span>
                     Registrar Terminal
                 </h3>
-                <button class="mp-modal-close" id="btnCerrarModalTerminal" title="Cerrar">✕</button>
+                <button type="button" class="mp-modal-close" id="btnCerrarModalTerminal" title="Cerrar" aria-label="Cerrar">✕</button>
             </div>
 
             <form id="formTerminal">
                 <input type="hidden" id="terminalId">
 
                 <div class="form-group">
-                    <label>Nombre de la Terminal *</label>
+                    <label for="terminalNombre">Nombre de la Terminal *</label>
                     <input type="text" id="terminalNombre" required
                            placeholder="Ej: Caja Principal, Terminal 1…">
                     <small class="field-hint">
@@ -1696,7 +1726,7 @@
                 </div>
 
                 <div class="form-group">
-                    <label>Terminal ID *</label>
+                    <label for="terminalDeviceId">Terminal ID *</label>
                     <input type="text" id="terminalDeviceId" required
                            placeholder="Ej: NEWLAND_N950__N950NCB801293324">
 
@@ -1754,43 +1784,6 @@
     <script src="vendor/firebase-firestore-compat.js"></script>
     <script src="js/firebase-config.js"></script>
     <script type="module" src="js/app.js"></script>
-
-    <!-- Listeners de cierre de modales MP/Terminal -->
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-
-            document.getElementById('btnCerrarModalTarjeta')?.addEventListener('click', () => {
-                if (window.appInstance) {
-                    window.appInstance._cancelarCobroTarjeta?.();
-                } else {
-                    const m = document.getElementById('modalCobrarTarjeta');
-                    if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
-                }
-            });
-
-            const cerrarTerminal = () => {
-                if (window.appInstance) {
-                    window.appInstance.cerrarModal?.('modalTerminal');
-                } else {
-                    const m = document.getElementById('modalTerminal');
-                    if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
-                }
-            };
-            document.getElementById('btnCerrarModalTerminal')?.addEventListener('click', cerrarTerminal);
-            document.getElementById('btnCancelarTerminal')?.addEventListener('click', cerrarTerminal);
-
-            document.getElementById('modalCobrarTarjeta')?.addEventListener('click', (e) => {
-                if (e.target === document.getElementById('modalCobrarTarjeta')) {
-                    window.appInstance?._cancelarCobroTarjeta?.();
-                }
-            });
-            document.getElementById('modalTerminal')?.addEventListener('click', (e) => {
-                if (e.target === document.getElementById('modalTerminal')) {
-                    cerrarTerminal();
-                }
-            });
-        });
-    </script>
 
 </body>
 </html>

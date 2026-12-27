@@ -71,7 +71,7 @@ export class DashboardManager {
         // Una tarjeta solo se puede tocar si el perfil entra a esa sección
         const puedeVer = seccion => window.appInstance?.usuariosManager?.tienePermiso(seccion) ?? true;
         const enlace = (seccion, etiqueta) => puedeVer(seccion)
-            ? `class="stat-card is-clickable" data-section="${seccion}" role="button" tabindex="0" aria-label="${etiqueta}"` : 'class="stat-card"';
+            ? `class="stat-card is-clickable" data-section="${seccion}" role="button" tabindex="0" title="${etiqueta}"` : 'class="stat-card"';
         const veProveedores = puedeVer('proveedores');   // plan Pro
 
         contenedor.innerHTML = `
@@ -81,7 +81,7 @@ export class DashboardManager {
             </div>
             ${veCostos() ? this._tarjetaUtilidad(stats) : ''}
             ${veProveedores ? `
-            <div class="stat-card is-clickable" data-section="proveedores" role="button" tabindex="0" aria-label="Ver proveedores">
+            <div class="stat-card is-clickable" data-section="proveedores" role="button" tabindex="0" title="Ver proveedores">
                 <h4>Proveedores Hoy</h4>
                 ${cifraTarjeta(stats.proveedoresHoy)}
             </div>` : ''}

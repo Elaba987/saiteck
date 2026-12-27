@@ -43,6 +43,8 @@ export const CODIGOS = {
     'SES-001': 'No se pudo iniciar sesión (correo o contraseña, o sin conexión)',
     'SES-002': 'No se pudo cerrar la sesión',
     'SES-003': 'No se pudo leer el plan de la cuenta (se usa el último conocido)',
+    'SES-004': 'No se pudo limpiar o comprobar la copia local al cerrar sesión (se conserva)',
+    'SES-005': 'No se pudo guardar la contraseña nueva o la aceptación de los términos',
 
     // ── Perfiles y NIP ──
     'PER-001': 'No se pudo validar la autorización con NIP',

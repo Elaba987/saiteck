@@ -120,12 +120,14 @@ function milisegundos(fecha) {
 
 /** Igual que en el navegador: principal + los primeros usuarios adicionales por fecha de alta */
 function perfilesHabilitados(perfiles, plan) {
+    // W-03: hay un solo principal. Otro perfil marcado así cuenta como adicional.
+    const principal = perfiles.find(p => p.id === 'principal') || perfiles.find(p => p.esPrincipal);
     const secundarios = perfiles
-        .filter(p => !p.esPrincipal)
+        .filter(p => p !== principal)
         .sort((a, b) => (milisegundos(a.createdAt) - milisegundos(b.createdAt))
             || String(a.id).localeCompare(String(b.id)));
     return new Set([
-        ...perfiles.filter(p => p.esPrincipal).map(p => p.id),
+        ...(principal ? [principal.id] : []),
         ...secundarios.slice(0, plan.usuariosAdicionales).map(p => p.id)
     ]);
 }

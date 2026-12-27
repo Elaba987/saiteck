@@ -34,7 +34,10 @@ export function instalarGlobales() {
 }
 
 /** Importa un módulo de public/js/modules */
-export function modulo(nombre) {
+export async function modulo(nombre) {
+    // En Node la caché vive en memoria y se vacía al soltar una consulta: aquí no hay
+    // copia en disco de la que seguir, así que no se releva la lectura completa.
+    (await import(path.join(MODULOS, 'storage.js'))).StorageManager.relevarLecturaCompleta = false;
     return import(path.join(MODULOS, nombre));
 }
 

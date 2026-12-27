@@ -90,9 +90,15 @@ function siguientePago({ periodo, proximoPago, diaPago }, fechaDelPago) {
  * Con vencimiento automático, quien pagó ya vencido estuvo sin servicio: su periodo
  * empieza el día en que pagó. Sin él se respeta su día de pago, salvo que al
  * activarle el vencimiento la fecha resultara ya pasada.
- * @param {object} opciones { yaVence, activar, hoy }
+ * D-04: un pago nunca acorta el acceso. Si la cuenta tiene acceso más allá de la
+ * fecha de su ficha (o la ficha no tiene fecha), el periodo se suma a ese día.
+ * @param {object} opciones { yaVence, activar, hoy, accesoHasta }
  */
-function cubrirPago(cliente, fechaDelPago, { yaVence = false, activar = false, hoy = hoyMexico() } = {}) {
+function cubrirPago(cliente, fechaDelPago, { yaVence = false, activar = false, hoy = hoyMexico(), accesoHasta = null } = {}) {
+    const periodico = cliente.periodo === 'mensual' || cliente.periodo === 'anual';
+    if (periodico && yaVence && accesoHasta && accesoHasta > (cliente.proximoPago || '')) {
+        cliente = { ...cliente, proximoPago: accesoHasta, diaPago: Number(accesoHasta.slice(8)) };
+    }
     const siguiente = siguientePago(cliente, fechaDelPago);
     const atrasado = cliente.proximoPago && siguiente !== cliente.proximoPago && cliente.proximoPago < fechaDelPago;
     if (atrasado && (yaVence || (activar && siguiente < hoy))) {
@@ -101,9 +107,39 @@ function cubrirPago(cliente, fechaDelPago, { yaVence = false, activar = false, h
     return { proximoPago: siguiente, diaPago: cliente.diaPago || (siguiente ? Number(siguiente.slice(8)) : null) };
 }
 
+/**
+ * D-05: al anular un pago, los que siguen se vuelven a calcular desde la fecha que
+ * había antes de él. Así el orden en que se anulan no cambia el resultado.
+ * @param {object} anulado  el pago que se anula
+ * @param {object[]} vivos  pagos sin anular, cada uno con su `id`
+ * @param {string} periodo  de la ficha, para pagos que no guardaron el suyo
+ * @returns {{ultimo: string, final: {proximoPago, diaPago}, cambios: object[]}} `ultimo`: hasta dónde
+ *          llegaba la cadena; `cambios`: { id, ...campos } de los pagos que siguen
+ */
+function rehacerPagos(anulado, vivos, periodo) {
+    let fecha = anulado.proximoAnterior ?? null, dia = anulado.diaAnterior ?? null;
+    let acceso = anulado.accesoAnterior ?? null, ultimo = anulado.proximoNuevo;
+    const cambios = [], pendientes = vivos.filter(v => v.proximoNuevo !== v.proximoAnterior);
+    for (;;) {
+        const i = pendientes.findIndex(v => (v.proximoAnterior ?? null) === ultimo);
+        if (i < 0) break;
+        const [v] = pendientes.splice(i, 1);
+        ultimo = v.proximoNuevo;
+        const cubre = cubrirPago({ periodo: v.periodo || periodo, proximoPago: fecha, diaPago: dia }, v.fecha,
+            { yaVence: Boolean(v.accesoAnterior), hoy: v.fecha });
+        const cambio = { id: v.id, proximoAnterior: fecha, diaAnterior: dia, proximoNuevo: cubre.proximoPago };
+        if (v.accesoAnterior && acceso) cambio.accesoAnterior = acceso;
+        cambios.push(cambio);
+        fecha = cubre.proximoPago;
+        dia = cubre.diaPago;
+        if (v.accesoAnterior) acceso = { accesoHasta: fecha, enPrueba: false, configurado: true };
+    }
+    return { ultimo, final: { proximoPago: fecha, diaPago: dia, acceso }, cambios };
+}
+
 // ─── Solicitudes del panel ─────────────────────────────────────────────────
 
-const ACCIONES_CLIENTE = ['canjearLicencia'];
+const ACCIONES_CLIENTE = ['canjearLicencia', 'aceptarTerminos'];
 const ACCIONES_ADMIN = [
     'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan', 'cambiarComplemento', 'crearCuenta', 'suspenderCuenta', 'cambiarAcceso',
     'registrarPago', 'listarPagos', 'anularPago',
@@ -160,6 +196,13 @@ function validarPanel(datos) {
         case 'canjearLicencia':
             s.clave = normalizarClaveLicencia(d.clave);
             if (!s.clave) return mal('La clave no tiene el formato correcto (LIC-XXXX-XXXX-XXXX-XXXX)', 'clave-formato');
+            break;
+
+        case 'aceptarTerminos':
+            // La versión es la fecha de «Última actualización» de los Términos
+            if (!fechaValida(d.version)) return mal('Versión de los términos no válida');
+            s.version = d.version;
+            s.claveCambiada = d.claveCambiada === true;
             break;
 
         case 'guardarCliente': {
@@ -278,6 +321,7 @@ function validarPanel(datos) {
 
 const MS_MINIMO_HUMANO = 3000;
 const MAX_POR_CONEXION = 8;      // por día; varias personas pueden compartir la misma red móvil
+const MAX_POR_RED = 60;           // solicitudes por día desde la dirección que agrega Google
 const MAX_POR_DIA = 300;         // tope general: frena un ataque aunque cambie de conexión
 
 /**
@@ -304,20 +348,35 @@ function validarFormulario(cuerpo) {
     return { ok: true, id, datos };
 }
 
+/**
+ * De dónde viene una solicitud (W-06). `visitante` la declara la petición y se
+ * puede falsificar llamando directo a la función; `red` es la última dirección de
+ * x-forwarded-for, la que agrega Google, y no se puede fingir. Detrás del hosting
+ * `red` es de un servidor compartido por muchos visitantes: por eso su tope es mayor.
+ */
+function conexionesDe(req) {
+    const saltos = String(req.get('x-forwarded-for') || '').split(',').map(x => x.trim()).filter(Boolean);
+    return {
+        visitante: String(req.get('fastly-client-ip') || saltos[0] || req.ip || '').trim(),
+        red: saltos[saltos.length - 1] || String(req.ip || '')
+    };
+}
+
 /** Identifica la conexión sin guardar la IP; cambia cada día */
 function huellaConexion(ip, dia) {
     return crypto.createHash('sha256').update(`saiteck-solicitud:${dia}:${ip || 'sin-ip'}`).digest('hex').slice(0, 24);
 }
 
-/** ¿Cabe otra solicitud hoy? registro = { total, conexiones: { huella: n } } */
-function cabeSolicitud(registro, conexion) {
+/** ¿Cabe otra solicitud hoy? registro = { total, conexiones: { huella: n }, redes: { huella: n } } */
+function cabeSolicitud(registro, conexion, red = null) {
     return (Number(registro?.total) || 0) < MAX_POR_DIA
-        && (Number(registro?.conexiones?.[conexion]) || 0) < MAX_POR_CONEXION;
+        && (Number(registro?.conexiones?.[conexion]) || 0) < MAX_POR_CONEXION
+        && (red === null || (Number(registro?.redes?.[red]) || 0) < MAX_POR_RED);
 }
 
 module.exports = {
-    MAX_LICENCIAS_POR_LOTE, MAX_POR_CONEXION, MAX_POR_DIA, ACCIONES_ADMIN,
+    MAX_LICENCIAS_POR_LOTE, MAX_POR_CONEXION, MAX_POR_RED, MAX_POR_DIA, ACCIONES_ADMIN,
     generarClaveLicencia, normalizarClaveLicencia, huellaLicencia, generarContrasena,
-    fechaValida, hoyMexico, sumarMeses, sumarDias, siguientePago, cubrirPago, leerAcceso,
-    validarPanel, validarFormulario, huellaConexion, cabeSolicitud
+    fechaValida, hoyMexico, sumarMeses, sumarDias, siguientePago, cubrirPago, rehacerPagos, leerAcceso,
+    validarPanel, validarFormulario, conexionesDe, huellaConexion, cabeSolicitud
 };

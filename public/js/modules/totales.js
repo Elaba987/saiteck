@@ -13,7 +13,7 @@
 
 import { StorageManager } from './storage.js';
 import { Reloj } from './reloj.js';
-import { primerDiaDeVentana } from './historial.js';
+import { primerDiaDeVentana, VENTANA_VENTAS_DIAS } from './historial.js';
 import {
     sumarDiasISO, diaDeVenta, esDevolucion, costoVenta, redondearMoneda
 } from './util.js';
@@ -21,6 +21,8 @@ import {
 export const COLECCION_TOTALES = 'totalesDiarios';
 const VERSION = 1;
 const DIAS_POR_TROZO = 31;
+const DIAS_A_COMPROBAR = 60;       // resúmenes recientes en los que se busca un hueco
+const HUECO_MAXIMO_DIAS = 400;     // un hueco mayor es un día suelto muy antiguo, no un faltante
 
 /** Campos que se suman entre días */
 export const CAMPOS_TOTALES = [
@@ -74,6 +76,22 @@ const inicioDelDiaISO = (dia) => {
     return new Date(a, m - 1, d).toISOString();
 };
 
+/**
+ * La compactación escribe todos los días seguidos, así que un salto entre dos
+ * resúmenes delata uno suelto (D-02): lo hecho de verdad llega hasta antes del salto.
+ * @param {string[]} dias  del más reciente al más antiguo
+ * @returns {string|null}
+ */
+export function ultimoSinHueco(dias) {
+    const validos = dias.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
+    let ultimo = validos[0] ?? null;
+    for (let i = 1; i < validos.length; i++) {
+        const esperado = sumarDiasISO(validos[i], 1);
+        if (validos[i - 1] !== esperado && sumarDiasISO(validos[i], HUECO_MAXIMO_DIAS) > validos[i - 1]) ultimo = validos[i];
+    }
+    return ultimo;
+}
+
 export class TotalesDiariosManager {
     constructor() {
         this._cache = new Map();
@@ -85,9 +103,12 @@ export class TotalesDiariosManager {
     /** Último día ya compactado (todos los anteriores también lo están), o null */
     async ultimoDiaCompactado({ forzar = false } = {}) {
         if (!forzar && this._ultimoDia !== undefined) return this._ultimoDia;
+        // D-02: solo cuentan los días que ya salieron de la ventana. Un resumen de
+        // hoy (así lo dejaba «Recalcular día») no significa que lo anterior esté hecho.
         const snap = await StorageManager.getUserCollection(COLECCION_TOTALES)
-            .orderBy('dia', 'desc').limit(1).get();
-        this._ultimoDia = snap.empty ? null : snap.docs[0].data().dia;
+            .where('dia', '<', primerDiaDeVentana(Reloj.ahora()))
+            .orderBy('dia', 'desc').limit(DIAS_A_COMPROBAR).get();
+        this._ultimoDia = ultimoSinHueco(snap.docs.map(d => d.data().dia));
         return this._ultimoDia;
     }
 
@@ -161,6 +182,7 @@ export class TotalesDiariosManager {
      * servidor y sobrescribiendo `totalesDiarios/{dia}` (C-15). Sirve cuando una
      * venta de ese día se sincronizó después de compactarlo (un equipo que pasó
      * mucho tiempo sin conexión). Es una acción de administrador.
+     * Los días recientes no se recalculan: sus reportes salen de los tickets.
      * @param {string} dia  'YYYY-MM-DD'
      * @returns {Promise<{success: boolean, dia: string, totales?: object, message?: string}>}
      */
@@ -168,7 +190,15 @@ export class TotalesDiariosManager {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ''))) {
             return { success: false, dia, message: 'Indica un día válido (YYYY-MM-DD)' };
         }
+        if (dia >= primerDiaDeVentana(Reloj.ahora())) {
+            return { success: false, dia, message: `Los últimos ${VENTANA_VENTAS_DIAS} días no necesitan recalcularse: sus reportes salen directo de los tickets.` };
+        }
         try {
+            // Un día que todavía no se compacta lo hace la compactación, en orden
+            const ultimo = await this.ultimoDiaCompactado({ forzar: true });
+            if (!ultimo || dia > ultimo) {
+                return { success: false, dia, message: 'Ese día todavía no tiene resumen. Se crea solo al abrir la app con internet; inténtalo en unos minutos.' };
+            }
             // Un día de margen a cada lado: el `dia` de una venta puede diferir un poco de su `fecha`
             const ventas = await StorageManager.leerRango('ventas', 'fecha',
                 inicioDelDiaISO(sumarDiasISO(dia, -1)), inicioDelDiaISO(sumarDiasISO(dia, 1)));

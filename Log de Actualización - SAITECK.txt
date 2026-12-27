@@ -590,3 +590,39 @@ Pruebas gratis y periodos de uso que se bloquean solos
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.8.1 - 27 de Diciembre de 2026
+Correcciones de la auditoría completa de la V 1.8
+Datos
+- Cerrar sesión ya no borra gastos, retiros, abonos ni ventas que falten por enviar: se comprueba antes de salir y, si queda
+  algo, se avisa y se conserva en el equipo.
+- "Recalcular día" y los resúmenes diarios solo aceptan días que ya salieron de los 45 con detalle: los reportes antiguos
+  no se quedan vacíos.
+- Un producto con precio vacío o dañado ya no impide entrar: se marca "Revisar datos" y no se vende hasta corregirlo.
+- Importes de medio centavo se redondean siempre hacia arriba.
+Pantallas y permisos
+- Al cambiar de perfil se limpia todo lo que veía el anterior, y el botón "Atrás" ya no abre Administración.
+- Auditoría: consulta periodos antiguos completos (hasta 5,000 registros), los filtros cambian solo con "Aplicar" y el
+  archivo descargado es lo mismo que se ve.
+- Resumen del día: incluye la caja que se abrió antes de medianoche.
+- Caja: el cajero ya no ve cuánto debería haber, y cerrar pide confirmación.
+- Cobro más rápido en tiendas con miles de ventas.
+- Buscar productos y proveedores funciona sin acentos. Poner una venta en espera limpia el pago capturado.
+- Ventanas: se usan con teclado y lector de pantalla, y avisan antes de tirar lo que se estaba escribiendo.
+- Primer ingreso de una cuenta nueva: pide cambiar la contraseña temporal y aceptar los términos. En las demás cuentas, el
+  administrador los acepta una vez. Se guarda la versión y la fecha.
+Panel SaiTeck
+- Un pago ya no puede acortar el acceso, anular pagos en cualquier orden deja la fecha correcta y suspender corta la sesión
+  abierta en el momento.
+Seguridad
+- Las reglas rechazan ventas, devoluciones, auditoría, cortes de caja y resúmenes con datos inventados.
+- Una cuenta no puede crear perfiles principales de más para pasar el límite de su plan.
+- El formulario de la página limita también por red. La política de contenido (CSP) ya bloquea, no solo observa.
+- Modo sin conexión: la copia guardada es siempre de una sola versión. Librerías actualizadas sin cambios mayores.
+- Service worker v32. Nuevos campos en users/{uid}: suspendida, claveTemporal y terminos (los escribe solo el servidor).
+- Despliegue: reglas + functions + hosting juntos. Sin permisos, secretos ni variables nuevas.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
