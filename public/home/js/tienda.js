@@ -1,18 +1,18 @@
-// Tienda SaiTeck: catálogo, pedido y envío por WhatsApp. Los productos están en datos.js.
+// Tienda SaikiTeck: catálogo, pedido y envío por WhatsApp. Los productos están en datos.js.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
   const pesos = n => '$' + n.toLocaleString('es-MX');
-  const CLAVE = 'saiteck-landing-pedido';
+  const CLAVE = 'saikiteck-landing-pedido';
 
   const catalogo = [
-    ...Object.entries(PLANES).map(([k, p]) => ({ id: 'plan-' + k, grupo: 'saiteck', familia: 'plan', nombre: p.unico ? p.nombre : 'Plan ' + p.nombre, img: p.img, foto: true, texto: p.unico ? 'Todo el sistema, un solo pago.' : k === 'pro' ? 'Tu negocio, completo.' : 'Lo esencial del mostrador.', precio: p.precio, mensual: !p.unico })),
-    { id: 'usuario', grupo: 'saiteck', varios: true, nombre: 'Usuario adicional', img: 'addon-usuario', foto: true, texto: 'Con su propio NIP y permisos.' },
-    { id: 'tarjeta', grupo: 'saiteck', nombre: 'Cobro con tarjeta', img: 'addon-mercado-pago', foto: true, texto: 'Para el plan Básico.' },
-    ...PAQUETES.map(p => ({ id: 'paquete-' + p.id, grupo: 'saiteck', familia: 'paquete', nombre: `Paquete ${p.id}`, img: p.img, foto: true, texto: `${p.nombre} listos para vender.`, precio: p.precio })),
+    ...Object.entries(PLANES).map(([k, p]) => ({ id: 'plan-' + k, grupo: 'saikiteck', familia: 'plan', nombre: p.unico ? p.nombre : 'Plan ' + p.nombre, img: p.img, foto: true, texto: p.unico ? 'Todo el sistema, un solo pago.' : k === 'pro' ? 'Tu negocio, completo.' : 'Lo esencial del mostrador.', precio: p.precio, mensual: !p.unico })),
+    { id: 'usuario', grupo: 'saikiteck', varios: true, nombre: 'Usuario adicional', img: 'addon-usuario', foto: true, texto: 'Con su propio NIP y permisos.' },
+    { id: 'tarjeta', grupo: 'saikiteck', nombre: 'Cobro con tarjeta', img: 'addon-mercado-pago', foto: true, texto: 'Para el plan Básico.' },
+    ...PAQUETES.map(p => ({ id: 'paquete-' + p.id, grupo: 'saikiteck', familia: 'paquete', nombre: `Paquete ${p.id}`, img: p.img, foto: true, texto: `${p.nombre} listos para vender.`, precio: p.precio })),
     ...EQUIPO.map(e => ({ ...e, varios: true }))
   ];
-  const GRUPOS = [['saiteck', 'SaiTeck'], ['cobrar', 'Para cobrar'], ['equipo', 'Equipo']];
+  const GRUPOS = [['saikiteck', 'SaikiTeck'], ['cobrar', 'Para cobrar'], ['equipo', 'Equipo']];
   const busca = id => catalogo.find(p => p.id === id.split(':')[0]);
 
   let pedido = new Map();
@@ -73,7 +73,7 @@
     $('lineas').innerHTML = ls.map(l => `<li data-id="${l.id}"><img src="img/${l.img}.webp" alt=""><div><b>${l.nombre}</b><span>${cuesta(l)}</span></div>${l.varios ? `<div class="paso"><button data-d="-1" aria-label="Quitar uno: ${l.nombre}">−</button><output>${l.n}</output><button data-d="1" aria-label="Agregar uno: ${l.nombre}">+</button></div>` : `<button class="quita" data-d="-1" aria-label="Quitar ${l.nombre}">Quitar</button>`}</li>`).join('') || '<li class="nada">Todavía no agregas nada.</li>';
     $('totales').innerHTML = total.map(t => { const [a, ...b] = t.split(' '); return `<p><b>${a}</b> ${b.join(' ')}</p>`; }).join('') + (porCotizar ? `<p>${total.length ? 'Más el' : 'El'} equipo, que te cotizamos por WhatsApp.</p>` : '');
     $('enviaPedido').hidden = !ls.length;
-    $('enviaPedido').href = `https://wa.me/${CONTACTO.whatsapp}?text=${encodeURIComponent(`Hola. Quiero pedir en la Tienda SaiTeck:\n${ls.map(l => `${l.n} × ${l.nombre}${l.modelo ? ` (${l.modelo})` : ''}: ${cuesta(l)}`).join('\n')}${total.length ? `\nTotal en la página: ${total.join(' y ')}.` : ''}`)}`;
+    $('enviaPedido').href = `https://wa.me/${CONTACTO.whatsapp}?text=${encodeURIComponent(`Hola. Quiero pedir en la Tienda SaikiTeck:\n${ls.map(l => `${l.n} × ${l.nombre}${l.modelo ? ` (${l.modelo})` : ''}: ${cuesta(l)}`).join('\n')}${total.length ? `\nTotal en la página: ${total.join(' y ')}.` : ''}`)}`;
     const piezas = ls.reduce((s, l) => s + l.n, 0);
     $('verPedido').textContent = `Ver pedido (${piezas})`;
     $('verPedido').hidden = $('local').hidden || !piezas;
@@ -93,7 +93,7 @@
 
   // Desde el armador: el plan elegido entra al pedido.
   $('aTienda').addEventListener('click', () => {
-    const s = window.SAITECK_SEL, p = PLANES[s.plan], extra = Math.max(0, s.personas - 1 - p.incluidos);
+    const s = window.SAIKITECK_SEL, p = PLANES[s.plan], extra = Math.max(0, s.personas - 1 - p.incluidos);
     ['usuario', 'tarjeta', ...PAQUETES.map(q => 'paquete-' + q.id)].forEach(k => pedido.delete(k));
     agrega('plan-' + s.plan);
     if (extra) agrega('usuario', extra);

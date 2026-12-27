@@ -168,8 +168,8 @@ export class MercadoPagoManager {
         const repetir  = referencia && previo?.huella === huella && Date.now() - previo.en < VIGENCIA_ORDER_MS;
         const intento  = repetir ? previo : {
             huella,
-            clave:       `SAITECK_ORD_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-            externalRef: `SAITECK_${Date.now()}`,
+            clave:       `SAIKITECK_ORD_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+            externalRef: `SAIKITECK_${Date.now()}`,
             en:          Date.now()
         };
         const { externalRef, clave: idempotencyKey } = intento;
@@ -274,7 +274,7 @@ export class MercadoPagoManager {
     async cancelarOrder(orderId) {
         if (!orderId) return { success: false, mensaje: 'No hay un cobro que cancelar' };
 
-        const idempotencyKey = `SAITECK_CANCEL_${orderId}_${Date.now()}`;
+        const idempotencyKey = `SAIKITECK_CANCEL_${orderId}_${Date.now()}`;
         let resp  = null;
         let error = null;
 
@@ -512,7 +512,7 @@ export class MercadoPagoManager {
      * El Firebase ID Token se verifica en el servidor antes de llamar a MP.
      */
     async _mp(method, path, body = null, idempotencyKey = null, extra = {}) {
-        const iKey = idempotencyKey || `SAITECK_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        const iKey = idempotencyKey || `SAIKITECK_${Date.now()}_${Math.random().toString(36).slice(2)}`;
         return this._post(this._proxyUrl, { method, path, body, idempotencyKey: iKey, ...extra }, iKey);
     }
 

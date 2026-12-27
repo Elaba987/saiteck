@@ -1,5 +1,5 @@
 {
-  "name": "saiteck-functions",
+  "name": "saikiteck-functions",
   "description": "Firebase Cloud Functions — Mercado Pago Point (OAuth, webhooks) y NIP",
   "scripts": {
     "serve": "firebase emulators:start --only functions",

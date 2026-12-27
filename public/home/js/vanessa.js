@@ -17,9 +17,9 @@
         if (location.hash !== '#tienda') return hacer();
         location.hash = '#planes'; setTimeout(hacer, 120);
     }
-    const C = window.SAITECK_CONTACTO || { whatsapp: '', whatsappVisible: '', correo: '' };
+    const C = window.SAIKITECK_CONTACTO || { whatsapp: '', whatsappVisible: '', correo: '' };
     const WA_URL = C.whatsapp
-        ? `https://wa.me/${C.whatsapp}?text=${encodeURIComponent('Hola, vengo de la página de SaiTeck y tengo una pregunta.')}`
+        ? `https://wa.me/${C.whatsapp}?text=${encodeURIComponent('Hola, vengo de la página de SaikiTeck y tengo una pregunta.')}`
         : '';
     const CONTACTO_HTML = [
         C.whatsapp && `<a href="${WA_URL}" target="_blank" rel="noopener">WhatsApp ${C.whatsappVisible}</a>`,
@@ -142,7 +142,7 @@
             precio: 'El plan Básico cuesta <b>$169 al mes</b>, con IVA incluido. Si quieres cobrar con tarjeta, le agregas Mercado Pago Point por $89 al mes más.',
             usuarios: 'El plan Básico incluye al administrador y <b>1 usuario adicional</b>. Si necesitas más, cada usuario extra cuesta $49 al mes.',
             incluye: 'El <b>Básico ($169/mes)</b> trae ventas y caja, devoluciones, inventario con venta por pieza y a granel, clientes y fiado, el tablero del día, el reporte de ventas y tickets, y 1 usuario adicional. No incluye proveedores, pedidos ni reportes avanzados.',
-            tarjeta: 'En el Básico el cobro con tarjeta es un complemento de <b>$89 al mes</b>. Con eso cobras en una terminal Mercado Pago Point desde SaiTeck.',
+            tarjeta: 'En el Básico el cobro con tarjeta es un complemento de <b>$89 al mes</b>. Con eso cobras en una terminal Mercado Pago Point desde SaikiTeck.',
             chips: ['¿Qué trae el Pro?', 'Cobrar con tarjeta', 'Quiero contratar']
         },
         pro: {
@@ -150,7 +150,7 @@
             precio: 'El plan Pro cuesta <b>$379 al mes</b>, con IVA incluido, y ya incluye el cobro con tarjeta con Mercado Pago Point.',
             usuarios: 'El plan Pro incluye al administrador y <b>3 usuarios adicionales</b>. Cada usuario extra cuesta $49 al mes.',
             incluye: 'El <b>Pro ($379/mes)</b> trae todo lo del Básico, más el cobro con tarjeta incluido, proveedores y agenda de visitas, pedidos a proveedores, reportes avanzados de ganancias, compras y flujo de dinero, auditoría de movimientos, y 3 usuarios adicionales.',
-            tarjeta: 'Sí, el Pro ya incluye el cobro con tarjeta en terminales Mercado Pago Point, sin costo extra en SaiTeck.',
+            tarjeta: 'Sí, el Pro ya incluye el cobro con tarjeta en terminales Mercado Pago Point, sin costo extra en SaikiTeck.',
             chips: ['¿Y la licencia permanente?', '¿Cuántos usuarios trae?', 'Quiero contratar']
         },
         licencia: {
@@ -188,7 +188,7 @@
         tarjeta: {
             nombre: 'cobro con tarjeta',
             precio: 'El cobro con tarjeta viene <b>incluido en el Pro y en la licencia</b>. En el Básico es un complemento de <b>$89 al mes</b>. La terminal Mercado Pago Point se compra aparte con Mercado Pago, y sus comisiones las cobra Mercado Pago.',
-            incluye: 'Con el cobro con tarjeta, SaiTeck manda el cobro a tu terminal <b>Mercado Pago Point</b> y ves en pantalla cuando se aprueba. El dinero llega directo a tu propia cuenta de Mercado Pago. Viene incluido en Pro y licencia; en Básico cuesta $89 al mes.',
+            incluye: 'Con el cobro con tarjeta, SaikiTeck manda el cobro a tu terminal <b>Mercado Pago Point</b> y ves en pantalla cuando se aprueba. El dinero llega directo a tu propia cuenta de Mercado Pago. Viene incluido en Pro y licencia; en Básico cuesta $89 al mes.',
             chips: ['¿Dónde consigo la terminal?', '¿Qué trae el Pro?']
         }
     };
@@ -203,7 +203,7 @@
         { id: 'saludo', claves: [['saludo']], peso: 0.5, r: [
             '¡Hola! 😊 Soy Vanessa. Te ayudo con precios, planes, cobro con tarjeta, paquetes de productos o cómo empezar. ¿Qué te gustaría saber?',
             '¡Hola! ¿En qué te ayudo? Puedo contarte de los planes, la licencia permanente o los paquetes de productos.'],
-          chips: ['¿Cuánto cuesta?', '¿Qué plan me conviene?', '¿Qué hace SaiTeck?'] },
+          chips: ['¿Cuánto cuesta?', '¿Qué plan me conviene?', '¿Qué hace SaikiTeck?'] },
         { id: 'gracias', claves: [['gracias']], peso: 0.5, r: [
             '¡Con gusto! Si te queda alguna duda, aquí sigo. 😊',
             '¡A ti! Cuando quieras empezar, escríbenos y te ayudamos.'],
@@ -215,31 +215,31 @@
             'La diferencia principal: el <b>Básico ($169/mes)</b> cubre ventas, caja, inventario, fiado y el reporte de ventas, con 1 usuario adicional. El <b>Pro ($379/mes)</b> suma cobro con tarjeta incluido, proveedores y pedidos, reportes avanzados de ganancias y 3 usuarios adicionales. La <b>licencia</b> es todo el Pro en un solo pago de $6,990, con 5 usuarios adicionales.'],
           chips: ['¿Qué plan me conviene?', 'Ver la comparativa'] },
         { id: 'recomendar', claves: [['recomendar'], ['cual', 'conviene']], peso: 1.3, accion: 'recomendar' },
-        { id: 'que_es', claves: [['que', 'saiteck'], ['pos'], ['que', 'hace'], ['para', 'que', 'sirve'], ['funciones'], ['como', 'funciona']], peso: 0.9, r: [
-            'SaiTeck es un punto de venta e inventario para tiendas pequeñas y medianas. Con él cobras rápido con lector o cámara, controlas tu inventario, llevas el fiado de tus clientes, haces tu corte de caja y ves cuánto ganaste, desde el celular, la tableta o la computadora.'],
+        { id: 'que_es', claves: [['que', 'saikiteck'], ['pos'], ['que', 'hace'], ['para', 'que', 'sirve'], ['funciones'], ['como', 'funciona']], peso: 0.9, r: [
+            'SaikiTeck es un punto de venta e inventario para tiendas pequeñas y medianas. Con él cobras rápido con lector o cámara, controlas tu inventario, llevas el fiado de tus clientes, haces tu corte de caja y ves cuánto ganaste, desde el celular, la tableta o la computadora.'],
           chips: ['¿Cuánto cuesta?', '¿Necesito instalar algo?', '¿Funciona con mi lector?'] },
         { id: 'empezar', claves: [['empezar'], ['quiero', 'contratar'], ['como', 'empiezo']], peso: 1.1, accion: 'contacto', r: [
             '¡Qué gusto! Empezar es fácil: 1) nos escribes, 2) activamos tu cuenta y 3) registras tus productos, a mano o con un paquete de productos. Escríbenos por {contacto} o llena el formulario de contacto.'] },
         { id: 'contacto', claves: [['contacto']], peso: 1, accion: 'contacto', r: [
             'Puedes escribirnos por {contacto}. También puedes dejar tus datos en el formulario de contacto y te respondemos.'] },
         { id: 'dispositivos', claves: [['dispositivo'], ['instalar']], peso: 1, r: [
-            'No necesitas instalar nada ni comprar equipo especial. SaiTeck se abre desde el navegador de tu celular, tableta o computadora, y si quieres lo puedes instalar como app en la pantalla de inicio.'],
+            'No necesitas instalar nada ni comprar equipo especial. SaikiTeck se abre desde el navegador de tu celular, tableta o computadora, y si quieres lo puedes instalar como app en la pantalla de inicio.'],
           chips: ['¿Funciona con mi lector?', '¿Funciona sin internet?'] },
         { id: 'escaner', claves: [['escaner']], peso: 1, r: [
             'Sí. La pantalla de ventas recibe el código en cuanto lo escaneas con un lector de código de barras. Si no tienes lector, puedes escanear con la cámara de tu celular o tableta.'],
           chips: ['¿Puedo vender por kilo?', '¿Cuánto cuesta?'] },
         { id: 'impresora', claves: [['impresora']], peso: 1.3, r: [
-            'La impresora de tickets todavía no está lista en SaiTeck, la estamos preparando. Por ahora cada venta genera su ticket en pantalla y lo puedes consultar en el historial.'],
+            'La impresora de tickets todavía no está lista en SaikiTeck, la estamos preparando. Por ahora cada venta genera su ticket en pantalla y lo puedes consultar en el historial.'],
           chips: ['Ir a la tienda'] },
         { id: 'bascula', claves: [['bascula']], peso: 1.3, r: [
-            'Puedes usar la báscula que ya tienes, no necesita conectarse. Pesas el producto, escribes los gramos en SaiTeck y él calcula el importe. Si te falta una, está en la Tienda SaiTeck.'],
+            'Puedes usar la báscula que ya tienes, no necesita conectarse. Pesas el producto, escribes los gramos en SaikiTeck y él calcula el importe. Si te falta una, está en la Tienda SaikiTeck.'],
           chips: ['Ir a la tienda'] },
         { id: 'granel', claves: [['granel']], peso: 1, r: [
-            'Sí. Escribe los gramos o el importe que pide el cliente y SaiTeck calcula el otro valor con el precio por kilo, descontando lo correcto de tu inventario.'] },
+            'Sí. Escribe los gramos o el importe que pide el cliente y SaikiTeck calcula el otro valor con el precio por kilo, descontando lo correcto de tu inventario.'] },
         { id: 'fiado', claves: [['fiado']], peso: 1, r: [
             'Sí, en todos los planes. Cada cliente tiene su cuenta con lo que se llevó, lo que abonó y lo que debe, sin libretas ni diferencias.'] },
         { id: 'caja', claves: [['caja']], peso: 0.9, r: [
-            'SaiTeck calcula el cambio al instante, tiene botón de "Pago exacto" y te deja hacer apertura y corte de caja con tus gastos registrados. Viene en todos los planes.'] },
+            'SaikiTeck calcula el cambio al instante, tiene botón de "Pago exacto" y te deja hacer apertura y corte de caja con tus gastos registrados. Viene en todos los planes.'] },
         { id: 'devoluciones', claves: [['devoluciones']], peso: 1, r: [
             'Sí, las devoluciones se hacen en pocos pasos y el inventario se ajusta solo. Vienen en todos los planes.'] },
         { id: 'inventario', claves: [['inventario']], peso: 0.9, r: [
@@ -257,27 +257,27 @@
         { id: 'ticket', claves: [['ticket']], peso: 0.9, r: [
             'Cada venta genera su ticket con folio, productos, forma de pago y quién atendió, y puedes consultar el historial de tickets.'] },
         { id: 'seguridad', claves: [['seguridad']], peso: 1, r: [
-            'Tu información se guarda en la nube: si se descompone tu equipo, entras desde otro y todo sigue ahí. La ven tú y las personas a las que des acceso, y cada empleado entra con su propio NIP y ve solo lo que tú le permites. El administrador de SaiTeck tiene acceso técnico y solo lo usa para darte soporte cuando lo pides, corregir fallas o atender un problema de seguridad. Lee el <a href="aviso-de-privacidad.html">aviso de privacidad</a>.'] },
+            'Tu información se guarda en la nube: si se descompone tu equipo, entras desde otro y todo sigue ahí. La ven tú y las personas a las que des acceso, y cada empleado entra con su propio NIP y ve solo lo que tú le permites. El administrador de SaikiTeck tiene acceso técnico y solo lo usa para darte soporte cuando lo pides, corregir fallas o atender un problema de seguridad. Lee el <a href="aviso-de-privacidad.html">aviso de privacidad</a>.'] },
         { id: 'internet', claves: [['internet']], peso: 1, r: [
             'Sí, puedes <b>seguir vendiendo sin internet</b> en el equipo donde ya habías entrado: las ventas se guardan ahí y se sincronizan solas al volver la conexión. Necesitas internet para entrar por primera vez, ver los cambios de otros dispositivos y cobrar con tarjeta.'] },
         { id: 'usuarios_general', claves: [['usuario']], peso: 0.8, r: [
             'Cada persona entra con su propio NIP de 4 dígitos y tú decides qué puede ver, crear o borrar. Usuarios adicionales al administrador: Básico 1, Pro 3 y licencia 5. ¿Necesitas más? $49 al mes cada uno ($490 en pago único con la licencia).'],
           chips: ['¿Qué plan me conviene?'] },
         { id: 'paquetes', claves: [['paquete'], ['capturar'], ['mano']], peso: 1, r: [
-            'Con un <b>paquete de productos</b> no capturas producto por producto: recibes una clave de un solo uso que carga productos comunes a tu SaiTeck, con código de barras y precio sugerido. Hay tres:<br>• <b>Arranque:</b> 100 productos, $125<br>• <b>Tienda:</b> 250 productos, $250<br>• <b>Completo:</b> 500 productos, $350 (gratis con la licencia)<br>Todos son pago único.'],
+            'Con un <b>paquete de productos</b> no capturas producto por producto: recibes una clave de un solo uso que carga productos comunes a tu SaikiTeck, con código de barras y precio sugerido. Hay tres:<br>• <b>Arranque:</b> 100 productos, $125<br>• <b>Tienda:</b> 250 productos, $250<br>• <b>Completo:</b> 500 productos, $350 (gratis con la licencia)<br>Todos son pago único.'],
           chips: ['¿Cómo se usa la clave?', '¿Puedo editar los productos?'] },
         { id: 'clave', claves: [['clave'], ['como', 'usa']], peso: 0.9, r: [
-            'Es muy sencillo: compras tu paquete, recibes una clave de un solo uso, la escribes en SaiTeck, revisas la lista y la cargas. Antes de cargarlos puedes ajustar los productos a tu tienda.'] },
+            'Es muy sencillo: compras tu paquete, recibes una clave de un solo uso, la escribes en SaikiTeck, revisas la lista y la cargas. Antes de cargarlos puedes ajustar los productos a tu tienda.'] },
         { id: 'editar', claves: [['editar'], ['modificar'], ['cambiar', 'precio']], peso: 0.8, r: [
             'Sí. Puedes revisar y ajustar los productos del paquete antes de cargarlos, y después editarlos cuando quieras desde tu inventario.'] },
         { id: 'renovar', claves: [['renovar'], ['despues', 'primer'], ['primer', 'anual']], peso: 1.1, r: [
             'La licencia incluye soporte y actualizaciones el primer año. Después puedes renovarlos por <b>$650 al año</b>, o no renovar y seguir usando tu sistema en la versión que tienes, sin funciones nuevas.'] },
         { id: 'soporte', claves: [['soporte']], peso: 0.9, r: [
-            'Hablas directo con el equipo que desarrolla SaiTeck. Escríbenos por {contacto} y te ayudamos.'] },
+            'Hablas directo con el equipo que desarrolla SaikiTeck. Escríbenos por {contacto} y te ayudamos.'] },
         { id: 'cambiar_plan', claves: [['cambiar', 'plan'], ['subir', 'plan'], ['bajar', 'plan']], peso: 1.1, r: [
             'Sí, puedes subir al Pro cuando lo necesites. Si regresas al Básico, tu información se conserva y los usuarios que pasen del límite solo quedan en pausa, no se borran.'] },
         { id: 'terminal', claves: [['donde', 'tarjeta'], ['empezar', 'tarjeta'], ['consigo']], peso: 1.2, r: [
-            'La terminal Mercado Pago Point la puedes pedir en la Tienda SaiTeck o comprar directamente con Mercado Pago. Después la vinculas a tu cuenta de Mercado Pago y SaiTeck le manda los cobros. Las comisiones por cobro las cobra Mercado Pago.'] },
+            'La terminal Mercado Pago Point la puedes pedir en la Tienda SaikiTeck o comprar directamente con Mercado Pago. Después la vinculas a tu cuenta de Mercado Pago y SaikiTeck le manda los cobros. Las comisiones por cobro las cobra Mercado Pago.'] },
         { id: 'personalizar', claves: [['personalizar']], peso: 0.9, r: [
             'Puedes poner los colores de tu negocio en el sistema, y se ven igual en todos tus dispositivos.'] },
         { id: 'anual', claves: [['anual']], peso: 0.8, accion: 'contacto', r: [
@@ -294,7 +294,7 @@
         { id: 'sucursales', claves: [['sucursales']], peso: 1, accion: 'contacto', r: [
             'Cada plan es para un negocio. Si tienes varias tiendas, escríbenos por {contacto} y vemos la mejor opción para ti.'] },
         { id: 'ia', claves: [['ia'], ['eres', 'persona']], peso: 1.2, r: [
-            'Soy la asistente virtual de SaiTeck: contesto las dudas más comunes al momento. Si quieres hablar con una persona, escríbenos por {contacto}.'] }
+            'Soy la asistente virtual de SaikiTeck: contesto las dudas más comunes al momento. Si quieres hablar con una persona, escríbenos por {contacto}.'] }
     ];
 
     // ------------------------------------------------------------------
@@ -393,7 +393,7 @@
     // Recomendación de plan en 3 preguntas
     function iniciarRecomendacion() {
         ctx.recomendando = { paso: 1 };
-        return { html: '¡Te ayudo a elegir! Primero: ¿cuántas personas, además de ti, van a cobrar o usar SaiTeck?', chips: ['Solo yo', '1 persona', '2 o 3', 'Más de 3'] };
+        return { html: '¡Te ayudo a elegir! Primero: ¿cuántas personas, además de ti, van a cobrar o usar SaikiTeck?', chips: ['Solo yo', '1 persona', '2 o 3', 'Más de 3'] };
     }
     const SI = (t, cs) => cs.has('si') || cs.has('claro') || cs.has('obvio') || /\bsi\b/.test(normalizar(t));
     const NO = (cs) => cs.has('no') || cs.has('nel') || cs.has('nop');
@@ -442,7 +442,7 @@
         }
         ctx.entidad = plan;
         const detail = { plan, usuarios: r.usuarios, tarjeta: r.tarjeta };
-        aPlanes(() => window.dispatchEvent(new CustomEvent('saiteck:recomendacion', { detail })));
+        aPlanes(() => window.dispatchEvent(new CustomEvent('saikiteck:recomendacion', { detail })));
         return { html: html + ' Ya te dejé el presupuesto armado en la página.', chips: ['Quiero contratar', plan === 'pro' ? '¿Qué trae la licencia?' : '¿Qué trae el Pro?'] };
     }
 
@@ -464,8 +464,8 @@
             if (!iniciado) {
                 iniciado = true;
                 agregarVanessa({
-                    html: '¡Hola! Soy Vanessa, la asistente virtual de SaiTeck. 😊 Pregúntame lo que quieras sobre precios, planes, cobro con tarjeta o paquetes de productos.',
-                    chips: ['¿Cuánto cuesta?', '¿Qué plan me conviene?', '¿Qué hace SaiTeck?']
+                    html: '¡Hola! Soy Vanessa, la asistente virtual de SaikiTeck. 😊 Pregúntame lo que quieras sobre precios, planes, cobro con tarjeta o paquetes de productos.',
+                    chips: ['¿Cuánto cuesta?', '¿Qué plan me conviene?', '¿Qué hace SaikiTeck?']
                 });
             }
             if (matchMedia('(pointer: fine)').matches) setTimeout(() => input.focus(), 250); // en celular no abre el teclado solo
@@ -516,7 +516,7 @@
 
     // Botones con acción propia
     const ATAJOS = {
-        'Ir a la tienda': () => { location.hash = '#tienda'; return { html: 'Ya estás en la Tienda SaiTeck. Agrega lo que necesites y pídelo por WhatsApp.', chips: ['¿Qué plan me conviene?'] }; },
+        'Ir a la tienda': () => { location.hash = '#tienda'; return { html: 'Ya estás en la Tienda SaikiTeck. Agrega lo que necesites y pídelo por WhatsApp.', chips: ['¿Qué plan me conviene?'] }; },
         'Ver la comparativa': () => { aPlanes(() => { const t = document.querySelector('.comparar'); if (t) { t.open = true; t.scrollIntoView({ behavior: 'smooth' }); } }); return { html: 'Te llevé a la tabla comparativa de los planes. 👇', chips: ['¿Qué plan me conviene?'] }; },
         'Quiero contratar': () => ({ html: conContacto('¡Excelente! Escríbenos por {contacto}, o deja tus datos en el formulario de contacto y te llamamos.'), chips: [], contacto: true }),
         'Precios': () => responder('precios'),
@@ -525,8 +525,8 @@
     };
 
     // "Tienda" también es un paquete: aquí se distingue cuando preguntan por la tienda de equipo.
-    const PIDE_TIENDA = /tienda saiteck|^(ver |ir a )?(la )?tienda\W*$|accesorios|(vend|compr|consig)\w* .*(lector|esc[aá]ner|terminal|b[aá]scula|celular|tablet|laptop|computadora|pc|equipo)/i;
-    const enTienda = () => ({ html: 'En la <b>Tienda SaiTeck</b> encuentras lector de códigos, terminal, báscula, celular, tableta, laptop y PC, además de los planes y paquetes. Armas tu pedido y lo cierras por WhatsApp. Confirmamos precio y existencia antes de que pagues.', chips: ['Ir a la tienda', '¿Qué plan me conviene?'] });
+    const PIDE_TIENDA = /tienda saikiteck|^(ver |ir a )?(la )?tienda\W*$|accesorios|(vend|compr|consig)\w* .*(lector|esc[aá]ner|terminal|b[aá]scula|celular|tablet|laptop|computadora|pc|equipo)/i;
+    const enTienda = () => ({ html: 'En la <b>Tienda SaikiTeck</b> encuentras lector de códigos, terminal, báscula, celular, tableta, laptop y PC, además de los planes y paquetes. Armas tu pedido y lo cierras por WhatsApp. Confirmamos precio y existencia antes de que pagues.', chips: ['Ir a la tienda', '¿Qué plan me conviene?'] });
 
     function enviar(texto) {
         texto = texto.trim();
@@ -547,6 +547,6 @@
         enviar(t);
     });
 
-    // Para pruebas desde la consola: SaiTeckVanessa.responder('cuanto cuesta')
-    window.SaiTeckVanessa = { responder, conceptos, TEMAS, FICHAS };
+    // Para pruebas desde la consola: SaikiTeckVanessa.responder('cuanto cuesta')
+    window.SaikiTeckVanessa = { responder, conceptos, TEMAS, FICHAS };
 })();

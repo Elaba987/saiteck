@@ -19,7 +19,7 @@ service cloud.firestore {
     match /clavesCanje/{id}       { allow read, write: if false; }
     match /canjeIntentos/{id}     { allow read, write: if false; }
 
-    // ── Panel SaiTeck (V 1.7) ──
+    // ── Panel SaikiTeck (V 1.7) ──
     // Clientes con sus contactos y pagos, claves de licencia y solicitudes de la
     // página de ventas: solo las Cloud Functions (panelSaiTeck, solicitudLanding).
     match /clientesSaiTeck/{documento=**}    { allow read, write: if false; }
@@ -49,7 +49,7 @@ service cloud.firestore {
         let ruta = /databases/$(database)/documents/users/$(uid);
         return !exists(ruta) || (get(ruta).data.get('suspendida', false) != true && fechaVigente(get(ruta).data));
       }
-      // suspendida (V 1.8.1): la pone el Panel SaiTeck. Deshabilitar la cuenta en
+      // suspendida (V 1.8.1): la pone el Panel SaikiTeck. Deshabilitar la cuenta en
       // Authentication no corta un token ya emitido; esto sí, en el momento.
       function fechaVigente(cuenta) {
         let hasta = cuenta.get('accesoHasta', null);
@@ -66,7 +66,7 @@ service cloud.firestore {
       // (pago único), equivale a Pro. usuariosExtra: usuarios comprados aparte,
       // se suman a los del plan. complementoTarjeta: cobro con tarjeta contratado
       // aparte en Básico. La app solo puede crearlo como Básico.
-      // Cambiar el plan se hace desde el Panel SaiTeck, con una clave de
+      // Cambiar el plan se hace desde el Panel SaikiTeck, con una clave de
       // licencia o en la consola de Firebase, que no pasan por estas reglas.
       // maxUsuarios ya no se usa (el plan fija los usuarios adicionales: Básico 1, Pro 3, Licencia completa 5; lo
       // aplica nipPerfil).

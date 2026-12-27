@@ -191,7 +191,7 @@
   });
 
   // ---------- planes ----------
-  const sel = window.SAITECK_SEL = { plan: 'basico', personas: 2, tarjeta: false, paquete: '' };
+  const sel = window.SAIKITECK_SEL = { plan: 'basico', personas: 2, tarjeta: false, paquete: '' };
   let resumen = '';
   $('tarjetas').innerHTML = Object.entries(PLANES).map(([k, p]) => `<button class="plan" role="radio" data-k="${k}"><img src="img/${p.img}.webp" alt="" loading="lazy" width="900" height="619"><span class="n">${p.nombre}</span><span class="p">${pesos(p.precio, 0)}<small>${p.periodo}</small></span><span>${p.texto}</span></button>`).join('');
   $('paquetes').innerHTML = PAQUETES.map(p => `<button class="extra pack" data-q="${p.id}"><img src="img/${p.img}.webp" alt="" loading="lazy" width="800" height="800"><b>${p.nombre}</b><span>${p.id}, <i>$${p.precio}</i></span></button>`).join('');
@@ -220,7 +220,7 @@
       b.querySelector('i').textContent = p.unico && b.dataset.q === 'Completo' ? 'incluido' : '$' + PAQUETES[i].precio;
     });
     const m = suma(false), u = suma(true);
-    resumen = `Me interesa SaiTeck ${p.nombre} para ${sel.personas} ${sel.personas > 1 ? 'personas' : 'persona'}${conTarjeta ? ', con cobro con tarjeta' : ''}${paquete ? `, con el paquete ${paquete.id}` : ''}. Total en la página: ${[m && `${pesos(m, 0)} al mes`, u && `${pesos(u, 0)} una sola vez`].filter(Boolean).join(' y ')}.`;
+    resumen = `Me interesa SaikiTeck ${p.nombre} para ${sel.personas} ${sel.personas > 1 ? 'personas' : 'persona'}${conTarjeta ? ', con cobro con tarjeta' : ''}${paquete ? `, con el paquete ${paquete.id}` : ''}. Total en la página: ${[m && `${pesos(m, 0)} al mes`, u && `${pesos(u, 0)} una sola vez`].filter(Boolean).join(' y ')}.`;
     $('pedir').href = wa('Hola. ' + resumen);
   }
   const cambia = o => { Object.assign(sel, o); pintaPlan(); };
@@ -236,7 +236,7 @@
   $('paquetes').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !PLANES[sel.plan].unico) cambia({ paquete: sel.paquete === b.dataset.q ? '' : b.dataset.q }); });
   pintaPlan();
   // Vanessa termina sus tres preguntas y deja armado el plan
-  addEventListener('saiteck:recomendacion', e => {
+  addEventListener('saikiteck:recomendacion', e => {
     cambia({ plan: e.detail.plan, personas: e.detail.usuarios + 1, tarjeta: !!e.detail.tarjeta });
     document.querySelector('.armar').scrollIntoView({ behavior: quieto.matches ? 'auto' : 'smooth', block: 'center' });
   });
@@ -265,7 +265,7 @@
     if (r && r.ok) { di('Recibimos tu solicitud. Te contactaremos muy pronto.'); forma.reset(); folio = null; return; }
     di((r && r.error) || 'No pudimos enviar tu solicitud desde aquí. ', true);
     const a = document.createElement('a');
-    a.href = wa(`Hola, soy ${d.nombre.trim()}${d.negocio.trim() ? ` de ${d.negocio.trim()}` : ''}. Mi teléfono es ${d.telefono.trim()}. ${d.mensaje.trim() || 'Me interesa SaiTeck para mi negocio.'}`);
+    a.href = wa(`Hola, soy ${d.nombre.trim()}${d.negocio.trim() ? ` de ${d.negocio.trim()}` : ''}. Mi teléfono es ${d.telefono.trim()}. ${d.mensaje.trim() || 'Me interesa SaikiTeck para mi negocio.'}`);
     a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Enviarla por WhatsApp';
     estado.append(' ', a);
   });

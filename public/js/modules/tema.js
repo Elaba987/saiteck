@@ -157,6 +157,12 @@ export function aplicarTema(datos) {
     // un sidebar oscuro como con uno claro elegido por el usuario.
     raiz.setProperty('--color-on-sidebar-rgb', hexARgb(textoSobre(tema.sidebar)).join(', '));
 
+    // El nombre del logo va en claro sobre fondos oscuros y a color sobre claros
+    for (const [selector, fondo] of [['.sidebar-logo', tema.sidebar], ['.auth-logo, .profile-logo', panel]]) {
+        const archivo = `img/logo_saikiteck${esFondoOscuro(fondo) ? '_claro' : ''}.png`;
+        document.querySelectorAll(selector).forEach(img => { img.src = archivo; });
+    }
+
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', atenuar(tema.primario));
 
     return tema;

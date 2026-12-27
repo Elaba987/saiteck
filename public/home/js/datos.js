@@ -1,7 +1,7 @@
 // ============================================================
 // Textos, precios y contacto de la página. Cambia aquí, no en main.js.
 // ============================================================
-const CONTACTO = window.SAITECK_CONTACTO = { whatsapp: '525627744203', whatsappVisible: '56 2774 4203', correo: 'saiteck.contacto@gmail.com' };
+const CONTACTO = window.SAIKITECK_CONTACTO = { whatsapp: '525627744203', whatsappVisible: '56 2774 4203', correo: 'saikiteck.contacto@gmail.com' };
 
 // pestañas de la sección Reportes
 const REPORTES = [
@@ -34,7 +34,7 @@ const PAQUETES = [
 ];
 
 // ------------------------------------------------------------
-// TIENDA SAITECK. Sin "precio", el equipo se muestra como "Por cotizar".
+// TIENDA SAIKITECK. Sin "precio", el equipo se muestra como "Por cotizar".
 // Para publicarlo agrega precio: 549 y modelo: 'Marca y modelo' (en cada opción si tiene opciones).
 // "precio" es lo que ve el cliente, ya con tu ganancia.
 // No escribas aquí tus costos: cualquiera puede leer este archivo.
@@ -44,9 +44,9 @@ const PAQUETES = [
 const EQUIPO = [
   { id: 'lector', grupo: 'cobrar', nombre: 'Lector de códigos', img: 'escaner', texto: 'Conéctalo y empieza a escanear.', opciones: [
     { nombre: 'Con cable' }, { nombre: 'Inalámbrico' }] },
-  { id: 'terminal', grupo: 'cobrar', nombre: 'Terminal de cobro', img: 'terminal', texto: 'SaiTeck le manda el importe.' },
-  { id: 'bascula', grupo: 'cobrar', nombre: 'Báscula', img: 'bascula', texto: 'Pesa y escribe los gramos en SaiTeck.' },
-  { id: 'impresora', grupo: 'cobrar', nombre: 'Impresora de tickets', img: 'impresora', texto: 'Estamos preparando la impresión desde SaiTeck.', pronto: true },
+  { id: 'terminal', grupo: 'cobrar', nombre: 'Terminal de cobro', img: 'terminal', texto: 'SaikiTeck le manda el importe.' },
+  { id: 'bascula', grupo: 'cobrar', nombre: 'Báscula', img: 'bascula', texto: 'Pesa y escribe los gramos en SaikiTeck.' },
+  { id: 'impresora', grupo: 'cobrar', nombre: 'Impresora de tickets', img: 'impresora', texto: 'Estamos preparando la impresión desde SaikiTeck.', pronto: true },
   { id: 'celular', grupo: 'equipo', nombre: 'Celular', img: 'eq-celular', foto: true, texto: 'Cobra y escanea con la cámara.' },
   { id: 'tableta', grupo: 'equipo', nombre: 'Tableta', img: 'eq-tableta', foto: true, texto: 'La medida justa para el mostrador.' },
   { id: 'laptop', grupo: 'equipo', nombre: 'Laptop', img: 'eq-laptop', foto: true, texto: 'Para cobrar y revisar tus números.' },
@@ -62,10 +62,10 @@ const TABLA = [
 ];
 
 const FAQ = [
-  ['¿Necesito comprar equipo?', 'No. SaiTeck se abre en el celular, la tableta o la computadora que ya tienes, y puedes escanear con la cámara. Si quieres un lector o equipo nuevo, lo encuentras en la Tienda SaiTeck.'],
+  ['¿Necesito comprar equipo?', 'No. SaikiTeck se abre en el celular, la tableta o la computadora que ya tienes, y puedes escanear con la cámara. Si quieres un lector o equipo nuevo, lo encuentras en la Tienda SaikiTeck.'],
   ['¿Puedo cobrar con tarjeta?', 'Sí. En Pro y en la licencia viene incluido, y en Básico lo agregas por $89 al mes. Funciona con una terminal Mercado Pago Point vinculada a tu propia cuenta.'],
   ['¿Tengo que capturar todos mis productos a mano?', 'No necesariamente. Con un paquete recibes una clave de un solo uso que carga cientos de productos comunes con su código de barras y precio sugerido. Los revisas y ajustas antes de cargarlos.'],
-  ['¿Qué incluye la licencia permanente?', 'Pagas $6,990 una sola vez, con IVA incluido: todo el sistema, cobro con tarjeta, 5 usuarios además del administrador y el paquete de 500 productos. El primer año incluye soporte y versiones nuevas. Después puedes renovarlos por $650 al año, o no renovar y seguir usando la versión que tienes. Funciona mientras SaiTeck esté en línea.'],
+  ['¿Qué incluye la licencia permanente?', 'Pagas $6,990 una sola vez, con IVA incluido: todo el sistema, cobro con tarjeta, 5 usuarios además del administrador y el paquete de 500 productos. El primer año incluye soporte y versiones nuevas. Después puedes renovarlos por $650 al año, o no renovar y seguir usando la versión que tienes. Funciona mientras SaikiTeck esté en línea.'],
   ['¿Puedo cambiar de plan después?', 'Sí. Si regresas al Básico, tu información se conserva y los usuarios que excedan el plan quedan en pausa, no se borran.'],
-  ['¿Quién puede ver la información de mi negocio?', 'Tú y las personas a las que les des acceso. Cada empleado entra con su NIP y solo ve las secciones que le permites. Por cómo funciona el sistema, el administrador de SaiTeck tiene acceso técnico, y solo lo usa para darte soporte cuando lo pides, corregir fallas, atender un problema de seguridad o cumplir una orden de autoridad.']
+  ['¿Quién puede ver la información de mi negocio?', 'Tú y las personas a las que les des acceso. Cada empleado entra con su NIP y solo ve las secciones que le permites. Por cómo funciona el sistema, el administrador de SaikiTeck tiene acceso técnico, y solo lo usa para darte soporte cuando lo pides, corregir fallas, atender un problema de seguridad o cumplir una orden de autoridad.']
 ];

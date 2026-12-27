@@ -75,7 +75,7 @@ function esMasReciente(nueva, guardada) {
 
 // ─── FIRESTORE ────────────────────────────────────────────────────────────
 
-/** Al crear una order desde SaiTeck: queda registrado de quién es */
+/** Al crear una order desde SaikiTeck: queda registrado de quién es */
 async function registrarOrden(uid, order, { legado = false, terminalId = null } = {}) {
     if (!order?.id) return;
     await refOrden(order.id).set({
@@ -88,7 +88,7 @@ async function registrarOrden(uid, order, { legado = false, terminalId = null } 
     }, { merge: true });
 }
 
-/** Dueño de una order registrada, o null si SaiTeck no la conoce */
+/** Dueño de una order registrada, o null si SaikiTeck no la conoce */
 async function duenoDeOrden(orderId) {
     const snap = await refOrden(orderId).get();
     return snap.exists ? snap.data().uid : null;
@@ -125,7 +125,7 @@ async function procesarNotificacion(n, tokenLegado) {
 async function procesarSinRegistro(n, tokenLegado) {
     if (n.tipo === 'mp-connect') {
         const uid = await cuentas.uidDeCuentaMP(n.mpUserId);
-        if (!uid) return { texto: 'la cuenta no está conectada a SaiTeck' };
+        if (!uid) return { texto: 'la cuenta no está conectada a SaikiTeck' };
         if (n.accion === 'application.deauthorized') {
             await cuentas.desconectar(uid, 'revocada-en-mp');
             return { uid, nivel: 'aviso', texto: 'Mercado Pago quitó el permiso: tokens borrados, hay que volver a conectar' };

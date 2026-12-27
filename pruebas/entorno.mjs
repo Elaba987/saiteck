@@ -48,7 +48,7 @@ export async function crearEntorno() {
     instalarGlobales();
     const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
     return initializeTestEnvironment({
-        projectId: 'demo-saiteck',
+        projectId: 'demo-saikiteck',
         firestore: {
             rules: fs.readFileSync(path.join(RAIZ, 'firestore.rules'), 'utf8'),
             host, port: Number(port)

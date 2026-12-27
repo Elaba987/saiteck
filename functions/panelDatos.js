@@ -1,4 +1,4 @@
-// panelDatos.js - Reglas y validación del Panel SaiTeck (V 1.7). Sin Firebase,
+// panelDatos.js - Reglas y validación del Panel SaikiTeck (V 1.7). Sin Firebase,
 // para poder probarlas por separado. Quien lee y escribe es panel.js.
 //
 //   clientesSaiTeck/{id}         ficha del cliente: contacto, cuota y próxima fecha de pago
@@ -364,7 +364,7 @@ function conexionesDe(req) {
 
 /** Identifica la conexión sin guardar la IP; cambia cada día */
 function huellaConexion(ip, dia) {
-    return crypto.createHash('sha256').update(`saiteck-solicitud:${dia}:${ip || 'sin-ip'}`).digest('hex').slice(0, 24);
+    return crypto.createHash('sha256').update(`saikiteck-solicitud:${dia}:${ip || 'sin-ip'}`).digest('hex').slice(0, 24);
 }
 
 /** ¿Cabe otra solicitud hoy? registro = { total, conexiones: { huella: n }, redes: { huella: n } } */

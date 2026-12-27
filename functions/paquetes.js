@@ -1,6 +1,6 @@
 // paquetes.js - Paquetes de productos que se venden con clave de un solo uso (V 1.1).
 //
-// SaiTeck prepara listas de productos (por giro: abarrotes, papelería…) y vende
+// SaikiTeck prepara listas de productos (por giro: abarrotes, papelería…) y vende
 // claves de canje. Al canjear una clave, la lista se copia a la cuenta del
 // cliente, que la revisa, corrige lo que quiera y la carga a su inventario.
 //
@@ -271,7 +271,7 @@ function validarSolicitud(datos) {
     return s;
 }
 
-/** UIDs de administración de SaiTeck (functions/.env: SAITECK_ADMIN_UIDS=uid1,uid2) */
+/** UIDs de administración de SaikiTeck (functions/.env: SAITECK_ADMIN_UIDS=uid1,uid2) */
 function leerAdmins(texto) {
     return new Set(String(texto ?? '').split(/[,\s]+/).map(s => s.trim()).filter(Boolean));
 }

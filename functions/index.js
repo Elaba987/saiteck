@@ -1,5 +1,5 @@
 // functions/index.js
-// Cloud Functions de SaiTeck (proyecto: saiteck-pos-db907)
+// Cloud Functions de SaikiTeck (proyecto: saiteck-pos-db907)
 // Despliega con: firebase deploy --only functions
 //
 // Mercado Pago Point (Orders API v1), multiusuario: cada negocio conecta SU
@@ -14,7 +14,7 @@
 //   mpRenovarTokens      Renueva cada día los tokens que vencen en menos de 30 días
 //   nipPerfil            Verifica el NIP de un perfil y emite sus permisos
 //   paquetesProductos    Canje de claves de paquetes de productos y su administración (V 1.1)
-//   panelSaiTeck         Canje de licencias y panel de administración de SaiTeck (V 1.7)
+//   panelSaiTeck         Canje de licencias y panel de administración de SaikiTeck (V 1.7)
 //   solicitudLanding     Recibe el formulario de la página de ventas (V 1.7)
 //
 // Secretos (Secret Manager):
@@ -53,7 +53,7 @@ setGlobalOptions({ region: 'us-central1' });
 const SECRETOS_OAUTH = ['MP_CLIENT_ID', 'MP_CLIENT_SECRET', 'MP_TOKEN_KEY'];
 
 // ─────────────────────────────────────────────────────────────────────────
-// Token global (TRANSICIÓN). Antes todo SaiTeck cobraba con un solo token.
+// Token global (TRANSICIÓN). Antes todo SaikiTeck cobraba con un solo token.
 // Ahora solo lo usan las cuentas listadas en MP_UIDS_PERMITIDOS que aún no
 // conectan su propia cuenta. Sin MP_UIDS_PERMITIDOS, nadie lo usa.
 // ─────────────────────────────────────────────────────────────────────────
@@ -99,23 +99,23 @@ function resumenRespuesta(result, extra = {}) {
     };
 }
 
-/** ¿La cuenta administra SaiTeck? (functions/.env: SAITECK_ADMIN_UIDS) */
-function esAdminSaiTeck(uid) {
+/** ¿La cuenta administra SaikiTeck? (functions/.env: SAITECK_ADMIN_UIDS) */
+function esAdminSaikiTeck(uid) {
     return paquetes.leerAdmins(process.env.SAITECK_ADMIN_UIDS).has(uid);
 }
 
-/** V 1.7: las cuentas que administran SaiTeck tienen el plan Pro sin activarlo a mano */
+/** V 1.7: las cuentas que administran SaikiTeck tienen el plan Pro sin activarlo a mano */
 async function asegurarPlanPro(cuentaRef) {
     if (!planes.esAccesoTotal(await cuentaRef.get())) await cuentaRef.set({ accesoTotal: true }, { merge: true });
 }
 
 /**
- * Panel y paquetes: la cuenta debe administrar SaiTeck y el perfil en uso ser
+ * Panel y paquetes: la cuenta debe administrar SaikiTeck y el perfil en uso ser
  * administrador con NIP vigente (un empleado de esa cuenta no entra).
  */
 function administracionAutorizada(usuario, res) {
-    if (!esAdminSaiTeck(usuario.uid)) {
-        res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Esta acción es solo para la administración de SaiTeck' });
+    if (!esAdminSaikiTeck(usuario.uid)) {
+        res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Esta acción es solo para la administración de SaikiTeck' });
         return false;
     }
     if (!nip.adminVigente(usuario, Date.now())) {
@@ -127,19 +127,19 @@ function administracionAutorizada(usuario, res) {
 
 /**
  * V 1.7.4: cobrar con tarjeta viene en el Pro y la Licencia completa; el Básico
- * necesita el complemento, que se activa desde el Panel SaiTeck. Responde y
+ * necesita el complemento, que se activa desde el Panel SaikiTeck. Responde y
  * devuelve false si la cuenta no lo tiene.
  */
 async function cobroConTarjetaContratado(uid, res) {
     const raiz = await admin.firestore().collection('users').doc(uid).get();
     if (planes.accesoVencido(raiz.data(), Date.now())) {
-        res.status(403).json({ codigo: 'cuenta-vencida', error: 'Tu periodo de uso de SaiTeck terminó. Renuévalo para volver a cobrar.' });
+        res.status(403).json({ codigo: 'cuenta-vencida', error: 'Tu periodo de uso de SaikiTeck terminó. Renuévalo para volver a cobrar.' });
         return false;
     }
     if (planes.cobroConTarjetaDeDocumento(raiz)) return true;
     res.status(403).json({
         codigo: 'sin-complemento',
-        error: 'El plan Básico no incluye el cobro con tarjeta. Pide a SaiTeck que active el complemento.'
+        error: 'El plan Básico no incluye el cobro con tarjeta. Pide a SaikiTeck que active el complemento.'
     });
     return false;
 }
@@ -696,8 +696,8 @@ exports.nipPerfil = onRequest(
             }
 
             // NIP correcto: el token de la cuenta pasa a llevar el rol y permisos del perfil
-            const administraSaiTeck = esAdminSaiTeck(uid);
-            if (administraSaiTeck) await asegurarPlanPro(base);
+            const administraSaikiTeck = esAdminSaikiTeck(uid);
+            if (administraSaikiTeck) await asegurarPlanPro(base);
             const raiz = await base.get();
             const claims = nip.calcularClaims(perfilId, resultado.perfil, planes.planDeDocumento(raiz), Date.now());
             await admin.auth().setCustomUserClaims(uid, claims);
@@ -707,7 +707,7 @@ exports.nipPerfil = onRequest(
                 perfil: datosPublicosPerfil(perfilId, resultado.perfil),
                 vigenteHasta: claims.perfilHasta,
                 ...(resultado.nipTemporal ? { nipTemporal: true } : {}),
-                ...(administraSaiTeck ? { administraSaiTeck: true } : {})
+                ...(administraSaikiTeck ? { administraSaiTeck: true } : {})
             });
         } catch (err) {
             console.error('[nipPerfil] Error:', err);
@@ -718,13 +718,13 @@ exports.nipPerfil = onRequest(
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // FUNCIÓN: paquetesProductos (V 1.1)
-// Paquetes de productos que SaiTeck vende con claves de un solo uso (paquetes.js).
+// Paquetes de productos que SaikiTeck vende con claves de un solo uso (paquetes.js).
 //
 //   canjear          { clave }  administrador de la cuenta con sesión vigente (NIP).
 //                    Marca la clave como usada y copia la lista a
 //                    users/{uid}/paquetesCanjeados/{huella}. Repetir el canje
 //                    con la misma cuenta devuelve la misma lista (no la gasta dos veces).
-//   soyAdmin         ¿La cuenta administra SaiTeck? Si es así asegura su plan Pro y
+//   soyAdmin         ¿La cuenta administra SaikiTeck? Si es así asegura su plan Pro y
 //                    dice cuántas solicitudes y pagos hay pendientes.
 //   validarLista, crearPaquete, listarPaquetes, activarPaquete,
 //   generarClaves, listarClaves, anularClave
@@ -756,19 +756,19 @@ async function canjearClavePaquete(db, uid, clave) {
         };
         if (!claveSnap.exists) return fallo('clave-inexistente', 'La clave no existe. Revisa que esté bien escrita.');
         const c = claveSnap.data();
-        if (c.estado === 'anulada') return fallo('clave-anulada', 'Esta clave fue cancelada. Contacta a SaiTeck.');
+        if (c.estado === 'anulada') return fallo('clave-anulada', 'Esta clave fue cancelada. Contacta a SaikiTeck.');
         if (c.estado === 'canjeada') {
             if (c.canjeadaPor === uid && canjeSnap.exists) return { ok: true, id: huella, repetido: true };
             return fallo('clave-usada', 'Esta clave ya se usó.');
         }
 
         const paqueteSnap = await tx.get(db.collection('paquetesProductos').doc(c.paqueteId));
-        if (!paqueteSnap.exists) return { ok: false, codigo: 'paquete-inexistente', error: 'El paquete de esta clave ya no existe. Contacta a SaiTeck.' };
+        if (!paqueteSnap.exists) return { ok: false, codigo: 'paquete-inexistente', error: 'El paquete de esta clave ya no existe. Contacta a SaikiTeck.' };
         const p = paqueteSnap.data();
         // B-05: desactivar un paquete también detiene sus claves ya vendidas. La
         // clave NO se gasta ni cuenta como intento: al reactivarlo vuelve a servir.
         if (p.activo === false) {
-            return { ok: false, codigo: 'paquete-desactivado', error: 'Este paquete está en pausa por el momento. Tu clave sigue siendo válida: inténtalo más tarde o contacta a SaiTeck.' };
+            return { ok: false, codigo: 'paquete-desactivado', error: 'Este paquete está en pausa por el momento. Tu clave sigue siendo válida: inténtalo más tarde o contacta a SaikiTeck.' };
         }
 
         tx.update(claveRef, { estado: 'canjeada', canjeadaPor: uid, canjeadaEn: marca() });
@@ -813,7 +813,7 @@ exports.paquetesProductos = onRequest(
             }
 
             if (s.accion === 'soyAdmin') {
-                if (!esAdminSaiTeck(uid)) { res.status(200).json({ ok: true, admin: false }); return; }
+                if (!esAdminSaikiTeck(uid)) { res.status(200).json({ ok: true, admin: false }); return; }
                 // Aquí y no solo en nipPerfil: con un único perfil la app entra sin pedir el NIP
                 await asegurarPlanPro(db.collection('users').doc(uid));
                 res.status(200).json({ ok: true, admin: true, ...await panel.pendientes(db) });

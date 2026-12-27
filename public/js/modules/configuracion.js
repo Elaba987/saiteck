@@ -565,7 +565,7 @@ export class ConfiguracionManager {
 
         // Nota de la versión publicada (el nombre del commit)
         const version = document.getElementById('notaVersion');
-        if (version) version.textContent = `SaiTeck ${VERSION} · ${FECHA_VERSION}`;
+        if (version) version.textContent = `SaikiTeck ${VERSION} · ${FECHA_VERSION}`;
 
         // Actualizar email del usuario en configuración
         if (window.currentUser) {

@@ -1,4 +1,4 @@
-// Panel SaiTeck (V 1.7): claves de licencia, fechas de pago y formulario público
+// Panel SaikiTeck (V 1.7): claves de licencia, fechas de pago y formulario público
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const p = require('../panelDatos');

@@ -1,4 +1,4 @@
-// Panel SaiTeck (V 1.7): acciones del servidor contra el emulador de Firestore,
+// Panel SaikiTeck (V 1.7): acciones del servidor contra el emulador de Firestore,
 // reglas de las colecciones nuevas y cálculos de la pantalla. Firebase Auth se simula.
 // Necesita las dependencias de functions/ (cd functions && npm install).
 
@@ -14,8 +14,8 @@ const { getFirestore } = requerir('firebase-admin/firestore');
 const panel = requerir('./panel');
 const datos = requerir('./panelDatos');
 
-const ADMIN = 'admin-saiteck';
-const usuarios = new Map([[ADMIN, 'rodrigo@saiteck.mx']]);
+const ADMIN = 'admin-saikiteck';
+const usuarios = new Map([[ADMIN, 'rodrigo@saikiteck.mx']]);
 const suspendidas = new Set();
 const noExiste = () => Object.assign(new Error('no existe'), { code: 'auth/user-not-found' });
 const auth = {
@@ -45,7 +45,7 @@ const cuentaNueva = () => { const uid = uidNuevo('cli'); usuarios.set(uid, `${ui
 
 before(async () => {
     entorno = await crearEntorno();
-    app = initializeApp({ projectId: 'demo-saiteck' }, 'panel');
+    app = initializeApp({ projectId: 'demo-saikiteck' }, 'panel');
     db = getFirestore(app);
 });
 after(async () => { await deleteApp(app); await entorno.cleanup(); });
@@ -180,7 +180,7 @@ test('cuenta nueva desde la ficha, suspensión e historial', async () => {
     assert.equal(mios.length, 3);
     assert.match(mios[0], /^Reactivó/);
     assert.ok(!JSON.stringify(movimientos).includes(r.contrasena));   // la contraseña no queda guardada
-    assert.match(movimientos[0].quien, /rodrigo@saiteck\.mx/);
+    assert.match(movimientos[0].quien, /rodrigo@saikiteck\.mx/);
 });
 
 test('avisos: cuenta pagos vencidos y por vencer, sin archivados ni licencias', async () => {
@@ -212,7 +212,7 @@ test('reglas: nadie lee ni escribe los datos del panel desde el navegador', asyn
 });
 
 test('pantalla: estado de pago, ingreso mensual, WhatsApp y clave escrita', async () => {
-    const m = await modulo('panelSaiTeck.js');
+    const m = await modulo('panelSaikiTeck.js');
     const hoy = '2026-12-24';
     const c = (extra) => ({ periodo: 'mensual', cuota: 379, ...extra });
     assert.equal(m.estadoDePago(c({ proximoPago: '2026-12-23' }), hoy), 'vencido');

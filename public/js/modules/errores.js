@@ -31,7 +31,7 @@ export const CAUSAS = {
  *   GEN general · SES sesión · PER perfiles y NIP · VEN ventas · CAJ caja ·
  *   CLI clientes y fiado · GAS gastos · PRD productos e inventario ·
  *   PRV proveedores · PED pedidos · REP reportes · CFG configuración ·
- *   MP Mercado Pago · ESC escáner · PAQ paquetes de productos · PNL Panel SaiTeck · LIC licencia · SYN sincronización
+ *   MP Mercado Pago · ESC escáner · PAQ paquetes de productos · PNL Panel SaikiTeck · LIC licencia · SYN sincronización
  */
 export const CODIGOS = {
     // ── General ──
@@ -125,13 +125,13 @@ export const CODIGOS = {
     'MP-008': 'No se pudo enviar el cobro a la terminal',
     'MP-009': 'No se pudo cancelar el cobro en la terminal',
     'MP-010': 'No se pudieron consultar las terminales de la cuenta',
-    'MP-011': 'No se pudo registrar la terminal en SaiTeck',
-    'MP-012': 'No se pudo actualizar la terminal en SaiTeck',
-    'MP-013': 'No se pudo eliminar la terminal de SaiTeck',
+    'MP-011': 'No se pudo registrar la terminal en SaikiTeck',
+    'MP-012': 'No se pudo actualizar la terminal en SaikiTeck',
+    'MP-013': 'No se pudo eliminar la terminal de SaikiTeck',
     'MP-014': 'El plan Básico no tiene activo el complemento de cobro con tarjeta',
     'MP-400': 'Mercado Pago rechazó la solicitud por datos inválidos',
     'MP-401': 'Mercado Pago rechazó la autorización (hay que volver a conectar la cuenta)',
-    'MP-402': 'La sesión de SaiTeck expiró (volver a iniciar sesión)',
+    'MP-402': 'La sesión de SaikiTeck expiró (volver a iniciar sesión)',
     'MP-403': 'La cuenta de Mercado Pago no tiene permiso para usar Point',
     'MP-404': 'La terminal o el cobro no existen en Mercado Pago',
     'MP-409': 'La terminal ya tiene un cobro pendiente',
@@ -151,8 +151,8 @@ export const CODIGOS = {
     'PAQ-002': 'No se pudo marcar el paquete como cargado',
     'PAQ-003': 'No se pudieron leer los paquetes de la cuenta',
 
-    // ── Panel SaiTeck y licencias ──
-    'PNL-001': 'No se pudo contactar al servidor del Panel SaiTeck',
+    // ── Panel SaikiTeck y licencias ──
+    'PNL-001': 'No se pudo contactar al servidor del Panel SaikiTeck',
     'PNL-002': 'No se pudo enviar el correo para cambiar la contraseña',
     'LIC-001': 'No se pudo activar la licencia permanente',
 

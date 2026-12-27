@@ -1,6 +1,6 @@
 {
-  "name": "SaiTeck - Sistema de Gestión",
-  "short_name": "SaiTeck",
+  "name": "SaikiTeck - Sistema de Gestión",
+  "short_name": "SaikiTeck",
   "description": "Inventario, ventas, proveedores y reportes para tu tienda. Funciona sin conexión.",
   "lang": "es-MX",
   "start_url": "./index.html",
