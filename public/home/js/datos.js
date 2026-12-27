@@ -25,12 +25,12 @@ const PRODUCTOS = [
 const PLANES = {
   basico:   { nombre: 'Básico', precio: 169, periodo: 'al mes', img: 'plan-basico', texto: 'Ventas, caja, inventario, fiado y el tablero del día.', incluidos: 1, extra: 49, tarjeta: 89 },
   pro:      { nombre: 'Pro', precio: 379, periodo: 'al mes', img: 'plan-pro', texto: 'Todo lo del Básico, más tarjeta, proveedores, pedidos, reportes avanzados y auditoría.', incluidos: 3, extra: 49, tarjeta: 0 },
-  licencia: { nombre: 'Licencia permanente', precio: 6990, periodo: 'una sola vez', img: 'licencia-permanente', texto: 'Todo lo del Pro para siempre, con 500 productos cargados y el primer año de soporte y versiones nuevas.', incluidos: 5, extra: 490, tarjeta: 0, unico: true }
+  licencia: { nombre: 'Licencia permanente', precio: 6990, periodo: 'una sola vez', img: 'licencia-permanente', texto: 'Todo lo del Pro sin mensualidades, con 500 productos cargados y el primer año de soporte y versiones nuevas.', incluidos: 5, extra: 490, tarjeta: 0, unico: true }
 };
 const PAQUETES = [
-  { id: 'Arranque', nombre: '100 productos', precio: 199, img: 'paquete-arranque' },
-  { id: 'Tienda', nombre: '250 productos', precio: 349, img: 'paquete-tienda' },
-  { id: 'Completo', nombre: '500 productos', precio: 499, img: 'paquete-completo' }
+  { id: 'Arranque', nombre: '100 productos', precio: 125, img: 'paquete-arranque' },
+  { id: 'Tienda', nombre: '250 productos', precio: 250, img: 'paquete-tienda' },
+  { id: 'Completo', nombre: '500 productos', precio: 350, img: 'paquete-completo' }
 ];
 
 // ------------------------------------------------------------
@@ -58,14 +58,14 @@ const TABLA = [
   ['Cobro con lector o cámara', SI, SI, SI], ['Venta por pieza y a granel', SI, SI, SI], ['Caja, corte, gastos y devoluciones', SI, SI, SI],
   ['Clientes y fiado', SI, SI, SI], ['Avisos de productos por agotarse', SI, SI, SI], ['Tablero del día, ventas y tickets', SI, SI, SI],
   ['Cobro con tarjeta (Mercado Pago Point)', '+$89 al mes', SI, SI], ['Proveedores, visitas y pedidos', NO, SI, SI], ['Gráficas, ranking, compras y resumen del día', NO, SI, SI], ['Auditoría de movimientos', NO, SI, SI],
-  ['Usuarios además del administrador', '1', '3', '5'], ['Usuario extra', '$49 al mes', '$49 al mes', '$490 único'], ['Paquete de 500 productos', '$499', '$499', 'Incluido'], ['Soporte y versiones nuevas', 'Siempre', 'Siempre', 'Primer año']
+  ['Usuarios además del administrador', '1', '3', '5'], ['Usuario extra', '$49 al mes', '$49 al mes', '$490 único'], ['Paquete de 500 productos', '$350', '$350', 'Incluido'], ['Soporte y versiones nuevas', 'Siempre', 'Siempre', 'Primer año']
 ];
 
 const FAQ = [
   ['¿Necesito comprar equipo?', 'No. SaiTeck se abre en el celular, la tableta o la computadora que ya tienes, y puedes escanear con la cámara. Si quieres un lector o equipo nuevo, lo encuentras en la Tienda SaiTeck.'],
   ['¿Puedo cobrar con tarjeta?', 'Sí. En Pro y en la licencia viene incluido, y en Básico lo agregas por $89 al mes. Funciona con una terminal Mercado Pago Point vinculada a tu propia cuenta.'],
   ['¿Tengo que capturar todos mis productos a mano?', 'No necesariamente. Con un paquete recibes una clave de un solo uso que carga cientos de productos comunes con su código de barras y precio sugerido. Los revisas y ajustas antes de cargarlos.'],
-  ['¿Qué incluye la licencia permanente?', 'Pagas $6,990 una sola vez, con IVA incluido: todo el sistema, cobro con tarjeta, 5 usuarios además del administrador y el paquete de 500 productos. El primer año incluye soporte y versiones nuevas. Después puedes renovarlos por $1,300 al año, o no renovar y seguir usando tu sistema.'],
+  ['¿Qué incluye la licencia permanente?', 'Pagas $6,990 una sola vez, con IVA incluido: todo el sistema, cobro con tarjeta, 5 usuarios además del administrador y el paquete de 500 productos. El primer año incluye soporte y versiones nuevas. Después puedes renovarlos por $650 al año, o no renovar y seguir usando la versión que tienes. Funciona mientras SaiTeck esté en línea.'],
   ['¿Puedo cambiar de plan después?', 'Sí. Si regresas al Básico, tu información se conserva y los usuarios que excedan el plan quedan en pausa, no se borran.'],
-  ['¿Quién puede ver la información de mi negocio?', 'Solo tú y las personas a las que les des acceso. Cada empleado entra con su NIP y solo ve las secciones que le permites.']
+  ['¿Quién puede ver la información de mi negocio?', 'Tú y las personas a las que les des acceso. Cada empleado entra con su NIP y solo ve las secciones que le permites. Por cómo funciona el sistema, el administrador de SaiTeck tiene acceso técnico, y solo lo usa para darte soporte cuando lo pides, corregir fallas, atender un problema de seguridad o cumplir una orden de autoridad.']
 ];
