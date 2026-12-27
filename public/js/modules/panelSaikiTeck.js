@@ -1,4 +1,4 @@
-// panelSaiTeck.js - Panel SaiTeck (V 1.7): la administración del negocio de SaiTeck.
+// panelSaikiTeck.js - Panel SaikiTeck (V 1.7): la administración del negocio de SaikiTeck.
 //
 // Solo lo ven las cuentas de SAITECK_ADMIN_UIDS (functions/.env) con un perfil
 // administrador. Ocultar la sección es comodidad: quien autoriza cada acción es
@@ -91,7 +91,7 @@ const opciones = (mapa, elegido) => Object.entries(mapa)
 const nombreDe = c => c.negocio || c.contacto || 'Cliente';
 const $ = id => document.getElementById(id);
 
-export class PanelSaiTeck {
+export class PanelSaikiTeck {
     /** @param {object} deps { ui, usuarios, abrirModal, cerrarModal, alAbrirPaquetes } */
     constructor(deps) {
         Object.assign(this, deps);
@@ -113,7 +113,7 @@ export class PanelSaiTeck {
 
     /** Al cambiar de perfil o cerrar sesión: nada de los clientes queda en pantalla */
     olvidarSesion() {
-        window.cuentaAdministraSaiTeck = false;
+        window.cuentaAdministraSaikiTeck = false;
         clearInterval(this._relojAvisos);
         this._reiniciar();
         for (const id of ['stkClientes', 'stkLicencias', 'stkSolicitudes', 'stkHistorial', 'stkLicenciasTexto', 'modalStkContenido']) {
@@ -138,7 +138,7 @@ export class PanelSaiTeck {
             const reloj = this._relojAvisos;
             const r = await consultar();
             // Si no hubo respuesta o ya se cambió de perfil, no hay nada que avisar
-            if (r.admin && reloj === this._relojAvisos && window.cuentaAdministraSaiTeck) this._avisarPendientes(r.pendientes);
+            if (r.admin && reloj === this._relojAvisos && window.cuentaAdministraSaikiTeck) this._avisarPendientes(r.pendientes);
         }, CADA_CUANTO_AVISAR_MS);
     }
 
@@ -147,12 +147,12 @@ export class PanelSaiTeck {
         this._pendientes = nuevo;
         this._pintarAviso();
         if (!Object.keys(nuevo).some(k => nuevo[k] > antes[k])) return;
-        this.ui.info(`${textoPendientes(nuevo)}.`, { titulo: 'Panel SaiTeck', duracion: 9000 });
+        this.ui.info(`${textoPendientes(nuevo)}.`, { titulo: 'Panel SaikiTeck', duracion: 9000 });
     }
 
     _pintarAviso() {
         const cantidad = this._pendientes.solicitudes + this._pendientes.vencidos;
-        const menu = document.querySelector('.menu-item[data-section="saiteck"]');
+        const menu = document.querySelector('.menu-item[data-section="saikiteck"]');
         if (!menu) return;
         menu.querySelector('.menu-aviso')?.remove();
         if (cantidad > 0) {
@@ -174,7 +174,7 @@ export class PanelSaiTeck {
             this._enviarFormulario(e.target);
         });
         // Un solo oyente para los botones de las listas y del modal
-        for (const id of ['saiteck', 'modalStk']) {
+        for (const id of ['saikiteck', 'modalStk']) {
             $(id)?.addEventListener('click', e => {
                 const b = e.target.closest('button[data-stk]');
                 if (b) this._conBoton(b, () => this._accion(b.dataset.stk, b.dataset.id, b));
@@ -260,7 +260,7 @@ export class PanelSaiTeck {
             case 'licencia-generar': return this._generarLicencias();
             case 'licencia-copiar':  return this._copiar($('stkLicenciasTexto'));
             case 'licencia-descargar':
-                return descargarArchivoTexto($('stkLicenciasTexto').value, `licencias-saiteck-${this._hoy}.txt`);
+                return descargarArchivoTexto($('stkLicenciasTexto').value, `licencias-saikiteck-${this._hoy}.txt`);
             case 'licencia-anular': {
                 if (!await this.ui.confirmar('La clave dejará de servir y no se puede recuperar.',
                     { titulo: 'Anular clave de licencia', textoAceptar: 'Anular clave', tipo: 'advertencia' })) return;
@@ -368,7 +368,7 @@ export class PanelSaiTeck {
             ? `<div class="paquete-tarjetas">${visibles.map(c => this._tarjetaCliente(c)).join('')}</div>`
             : `<p class="field-hint">${this._clientes.length ? 'Ningún cliente coincide.' : 'Aún no hay clientes. Agrega el primero o crea la ficha de una cuenta existente.'}</p>`;
         const sinFicha = !filtro && !termino && this._cuentasSinFicha.length ? `
-            <h4 class="stk-subtitulo">Cuentas de SaiTeck sin ficha</h4>
+            <h4 class="stk-subtitulo">Cuentas de SaikiTeck sin ficha</h4>
             <div class="paquete-tarjetas">${this._cuentasSinFicha.map(c => `
                 <div class="paquete-tarjeta">
                     <div><strong>${esc(c.correo)}</strong> ${this._etiquetaPlan(c)}<br><small>${this._ultimoAcceso(c)}</small>${this._vigencia(c)}</div>
@@ -412,7 +412,7 @@ export class PanelSaiTeck {
             { titulo: 'Quitar cobro con tarjeta', textoAceptar: 'Quitar', tipo: 'advertencia' });
         if (!r) return;
         if (await this._hacer({ accion: 'cambiarComplemento', uid, activo }, activo
-            ? `Cobro con tarjeta activado. El cliente lo ve al recargar SaiTeck; suma ${PRECIO_COMPLEMENTO} al mes a su cuota.`
+            ? `Cobro con tarjeta activado. El cliente lo ve al recargar SaikiTeck; suma ${PRECIO_COMPLEMENTO} al mes a su cuota.`
             : `Cobro con tarjeta desactivado. Si pagaba el complemento, resta ${PRECIO_COMPLEMENTO} de su cuota.`)) await this._cargarClientes();
     }
     _botonSuspender(cuenta) {
@@ -429,18 +429,18 @@ export class PanelSaiTeck {
         const etiqueta = prueba && estado === 'vencido' ? ['Prueba terminada', 'badge-danger']
             : prueba && estado === 'porVencer' ? ['Prueba por terminar', 'badge-warning'] : ESTADOS_PAGO[estado];
         const recordatorio = (prueba ? {
-            vencido: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu prueba gratis de SaiTeck terminó el ${fechaTexto(c.proximoPago)}. Tus productos y ventas siguen guardados. ¿Te comparto los datos para contratar tu plan?`,
-            porVencer: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu prueba gratis de SaiTeck termina el ${fechaTexto(c.proximoPago)}. ¿Te gustaría seguir? Te comparto los planes.`
+            vencido: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu prueba gratis de SaikiTeck terminó el ${fechaTexto(c.proximoPago)}. Tus productos y ventas siguen guardados. ¿Te comparto los datos para contratar tu plan?`,
+            porVencer: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu prueba gratis de SaikiTeck termina el ${fechaTexto(c.proximoPago)}. ¿Te gustaría seguir? Te comparto los planes.`
         } : {
-            vencido: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu pago de SaiTeck (${pesos(c.cuota)}) venció el ${fechaTexto(c.proximoPago)}. ¿Te comparto los datos para pagarlo?`,
-            porVencer: `Hola${c.contacto ? ` ${c.contacto}` : ''}, te recuerdo que tu pago de SaiTeck (${pesos(c.cuota)}) vence el ${fechaTexto(c.proximoPago)}.`
+            vencido: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu pago de SaikiTeck (${pesos(c.cuota)}) venció el ${fechaTexto(c.proximoPago)}. ¿Te comparto los datos para pagarlo?`,
+            porVencer: `Hola${c.contacto ? ` ${c.contacto}` : ''}, te recuerdo que tu pago de SaikiTeck (${pesos(c.cuota)}) vence el ${fechaTexto(c.proximoPago)}.`
         })[estado] || '';
         const wa = enlaceWhatsApp(c.telefono, recordatorio);
         const cobro = ['licencia', 'sinCobro'].includes(estado) ? '' : [
             `${pesos(c.cuota)} ${PERIODOS[c.periodo]}`, c.proximoPago && `${prueba ? 'primer' : 'próximo'} pago ${fechaTexto(c.proximoPago)}`
         ].filter(Boolean).join(' · ');
         const cuenta = c.cuenta ? `Cuenta: ${esc(c.cuenta.correo)} · ${this._ultimoAcceso(c.cuenta)}`
-            : c.uid ? 'La cuenta ligada ya no existe' : 'Sin cuenta de SaiTeck ligada';
+            : c.uid ? 'La cuenta ligada ya no existe' : 'Sin cuenta de SaikiTeck ligada';
         return `<div class="paquete-tarjeta">
             <div class="stk-datos">
                 <strong>${esc(nombreDe(c))}</strong> ${badge(etiqueta)} ${c.cuenta ? this._etiquetaPlan(c.cuenta) : ''}
@@ -473,7 +473,7 @@ export class PanelSaiTeck {
                 <div class="form-group"><label for="stkTelefono">Teléfono o WhatsApp</label><input type="tel" id="stkTelefono" name="telefono" maxlength="20" value="${v('telefono')}"></div>
                 <div class="form-group"><label for="stkCorreo">Correo de contacto</label><input type="email" id="stkCorreo" name="correo" maxlength="120" value="${v('correo')}"></div>
             </div>
-            <div class="form-group"><label for="stkCuenta">Correo con el que entra a SaiTeck</label>
+            <div class="form-group"><label for="stkCuenta">Correo con el que entra a SaikiTeck</label>
                 <input type="email" id="stkCuenta" name="correoCuenta" maxlength="120" value="${esc(c.cuenta?.correo ?? '')}">
                 <small class="field-hint">Déjalo vacío si todavía no tiene cuenta: la creas después desde su tarjeta.</small></div>
             <div class="form-row">
@@ -487,7 +487,7 @@ export class PanelSaiTeck {
 
     _formPlan(cuenta, nombre) {
         this._abrirFormulario(`Plan de ${nombre}`, this._formulario({ accion: 'cambiarPlan', uid: cuenta.uid }, `
-            <p class="section-desc">El cliente ve el cambio al recargar SaiTeck. Si baja de plan, sus datos se conservan y los usuarios que sobren quedan en pausa.</p>
+            <p class="section-desc">El cliente ve el cambio al recargar SaikiTeck. Si baja de plan, sus datos se conservan y los usuarios que sobren quedan en pausa.</p>
             <div class="form-row">
                 <div class="form-group"><label for="stkPlan">Plan</label><select id="stkPlan" name="plan">${opciones(PLANES, cuenta.plan)}</select></div>
                 <div class="form-group"><label for="stkExtra">Usuarios extra comprados</label><input type="number" id="stkExtra" name="usuariosExtra" min="0" max="50" step="1" value="${cuenta.usuariosExtra || 0}"></div>
@@ -573,7 +573,7 @@ export class PanelSaiTeck {
 
     /** Datos de acceso recién creados: la contraseña solo se ve esta vez */
     _mostrarAcceso({ correo, contrasena, pruebaHasta }) {
-        const texto = `Hola${this._clienteNuevo.contacto ? ` ${this._clienteNuevo.contacto}` : ''}, ya puedes entrar a SaiTeck:\n${window.location.origin}\nCorreo: ${correo}\nContraseña temporal: ${contrasena}${pruebaHasta ? `\nTu prueba gratis llega hasta el ${fechaTexto(pruebaHasta)}.` : ''}`;
+        const texto = `Hola${this._clienteNuevo.contacto ? ` ${this._clienteNuevo.contacto}` : ''}, ya puedes entrar a SaikiTeck:\n${window.location.origin}\nCorreo: ${correo}\nContraseña temporal: ${contrasena}${pruebaHasta ? `\nTu prueba gratis llega hasta el ${fechaTexto(pruebaHasta)}.` : ''}`;
         const wa = enlaceWhatsApp(this._clienteNuevo.telefono, texto);
         this._abrirFormulario('Cuenta creada', `
             <p class="section-desc">Mándale estos datos ahora: la contraseña no se vuelve a mostrar. Si prefiere elegir la suya, envíale el correo para cambiarla.</p>
@@ -601,7 +601,7 @@ export class PanelSaiTeck {
         const cuenta = cliente?.cuenta || this._cuentasSinFicha.find(c => c.uid === uid);
         const nombre = cliente ? nombreDe(cliente) : cuenta.correo;
         const ok = await this.ui.confirmar(suspender
-            ? `${nombre} ya no podrá entrar a SaiTeck. Si lo tiene abierto, se cierra en menos de una hora. Sus datos se conservan y puedes reactivarlo cuando quieras.`
+            ? `${nombre} ya no podrá entrar a SaikiTeck. Si lo tiene abierto, se cierra en menos de una hora. Sus datos se conservan y puedes reactivarlo cuando quieras.`
             : `${nombre} podrá volver a entrar con su misma contraseña y todos sus datos.`,
         suspender ? { titulo: 'Suspender cuenta', textoAceptar: 'Suspender', tipo: 'advertencia' }
             : { titulo: 'Reactivar cuenta', textoAceptar: 'Reactivar' });
@@ -714,7 +714,7 @@ export class PanelSaiTeck {
         const caja = $('stkSolicitudes');
         if (!visibles.length) { caja.innerHTML = '<p class="field-hint">No hay solicitudes aquí.</p>'; return; }
         caja.innerHTML = `<div class="paquete-tarjetas">${visibles.map(s => {
-            const wa = enlaceWhatsApp(s.telefono, `Hola ${s.nombre}, soy de SaiTeck. Recibí tu solicitud de información${s.negocio ? ` para ${s.negocio}` : ''}.`);
+            const wa = enlaceWhatsApp(s.telefono, `Hola ${s.nombre}, soy de SaikiTeck. Recibí tu solicitud de información${s.negocio ? ` para ${s.negocio}` : ''}.`);
             const id = esc(s.id);
             const mover = (estado, texto) => s.estado === estado ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-stk="solicitud-estado" data-estado="${estado}" data-id="${id}">${texto}</button>`;
             const interes = [s.plan && `Plan: ${s.plan}`, s.paquete && `Paquete: ${s.paquete}`, s.giro].filter(Boolean).join(' · ');

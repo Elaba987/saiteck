@@ -1,10 +1,10 @@
 {
-  "name": "saiteck-pruebas",
+  "name": "saikiteck-pruebas",
   "private": true,
   "type": "module",
-  "description": "Pruebas de integración de SaiTeck contra el emulador de Firestore (reglas reales y módulos reales del navegador)",
+  "description": "Pruebas de integración de SaikiTeck contra el emulador de Firestore (reglas reales y módulos reales del navegador)",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-saiteck \"node --test --test-concurrency=1\"",
+    "test": "firebase emulators:exec --only firestore --project demo-saikiteck \"node --test --test-concurrency=1\"",
     "test:unidad": "node --test unidad.test.mjs",
     "revisar": "cd .. && pruebas/node_modules/.bin/eslint -c pruebas/eslint.config.mjs public functions pruebas"
   },

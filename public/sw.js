@@ -1,4 +1,4 @@
-// sw.js - Service worker de SaiTeck (K-01: la app abre y vende sin internet)
+// sw.js - Service worker de SaikiTeck (K-01: la app abre y vende sin internet)
 //
 // Qué hace:
 //  · Guarda al instalarse el "cascarón" de la app (HTML, CSS, JS, íconos) y las
@@ -13,7 +13,7 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saiteck-v32';
+const VERSION = 'saikiteck-v33';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
 const ESPERA_RED_MS = 3000;        // para abrir la página
@@ -25,7 +25,8 @@ const ARCHIVOS_APP = [
     'manifest.webmanifest',
     'css/styles.css',
     'css/glass.css',
-    'img/logo_saiteck.png',
+    'img/logo_saikiteck.png',
+    'img/logo_saikiteck_claro.png',
     'img/icon-192.png',
     'img/icon-512.png',
     'js/app.js',
@@ -46,7 +47,7 @@ const ARCHIVOS_APP = [
     'js/modules/mpConexion.js',
     'js/modules/errores.js',
     'js/modules/paquetes.js',
-    'js/modules/panelSaiTeck.js',
+    'js/modules/panelSaikiTeck.js',
     'js/modules/pedidos.js',
     'js/modules/planes.js',
     'js/modules/caja.js',
@@ -111,7 +112,8 @@ self.addEventListener('activate', (evento) => {
     evento.waitUntil((async () => {
         const vigentes = [CACHE_APP, CACHE_EXT];
         for (const nombre of await caches.keys()) {
-            if (nombre.startsWith('saiteck-') && !vigentes.includes(nombre)) await caches.delete(nombre);
+            // saiteck- era el nombre de las copias hasta la V 1.8.1
+            if (/^sai(ki)?teck-/.test(nombre) && !vigentes.includes(nombre)) await caches.delete(nombre);
         }
         await self.clients.claim();
     })());

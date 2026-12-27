@@ -2,7 +2,7 @@
 //
 // users/{uid}.accesoHasta es el último día con acceso. Al día siguiente, a las
 // 4:00 a. m. del centro de México, la app se cambia por la pantalla de bloqueo y
-// vuelve sola cuando SaiTeck registra el pago. Los datos no se tocan, y las ventas
+// vuelve sola cuando SaikiTeck registra el pago. Los datos no se tocan, y las ventas
 // que quedaron sin enviar se siguen enviando detrás de esa pantalla.
 //
 // Cuándo vence lo decide planes.js; firestore.rules lo hace cumplir en el servidor.
@@ -11,10 +11,10 @@ import { accesoVencido, DIAS_CONSERVACION } from './planes.js';
 import { Reloj } from './reloj.js';
 import { StorageManager } from './storage.js';
 import { llamarFuncion } from './servidor.js';
-import { enlaceWhatsApp, formatearLicenciaEscrita } from './panelSaiTeck.js';
+import { enlaceWhatsApp, formatearLicenciaEscrita } from './panelSaikiTeck.js';
 import { escaparHTML as esc, fechaLocalDesdeISO, sumarDiasISO } from './util.js';
 
-const WHATSAPP_SAITECK = '5627744203';
+const WHATSAPP_SAIKITECK = '5627744203';
 const DIAS_AVISO = 5;             // un plan pagado avisa desde 5 días antes; la prueba, siempre
 const CADA_CUANTO_REVISAR_MS = 60 * 1000;
 
@@ -31,7 +31,7 @@ export function textoAviso(cuenta, hoy) {
     if (!cuenta?.accesoHasta || cuenta.licenciaCompleta === true) return '';
     const dias = diasRestantes(cuenta.accesoHasta, hoy);
     const cuando = dias === 0 ? 'termina hoy' : dias === 1 ? 'termina mañana' : `termina en ${dias} días, el ${fechaLarga(cuenta.accesoHasta)}`;
-    if (cuenta.enPrueba) return `Tu prueba gratis ${cuando}. Contrata un plan para seguir usando SaiTeck con todo lo que ya registraste.`;
+    if (cuenta.enPrueba) return `Tu prueba gratis ${cuando}. Contrata un plan para seguir usando SaikiTeck con todo lo que ya registraste.`;
     return dias > DIAS_AVISO ? '' : `Tu periodo pagado ${cuando}. Si tu pago no se registra a tiempo, el acceso se bloquea al día siguiente.`;
 }
 
@@ -90,9 +90,9 @@ export class ControlAcceso {
             + `${enPrueba ? 'Contrata un plan' : 'Renueva tu plan'} y vuelves a entrar con todo lo que registraste.`;
         $('accesoDatos').textContent = `Tus datos se conservan hasta el ${fechaLarga(sumarDiasISO(accesoHasta, DIAS_CONSERVACION))}.`;
         $('accesoCuenta').textContent = window.currentUser?.email || '';
-        $('btnAccesoWhatsApp').href = enlaceWhatsApp(WHATSAPP_SAITECK, enPrueba
-            ? `Hola, terminó mi prueba de SaiTeck y quiero contratar un plan. Mi cuenta es ${window.currentUser?.email || ''}.`
-            : `Hola, quiero renovar mi plan de SaiTeck. Mi cuenta es ${window.currentUser?.email || ''}.`);
+        $('btnAccesoWhatsApp').href = enlaceWhatsApp(WHATSAPP_SAIKITECK, enPrueba
+            ? `Hola, terminó mi prueba de SaikiTeck y quiero contratar un plan. Mi cuenta es ${window.currentUser?.email || ''}.`
+            : `Hola, quiero renovar mi plan de SaikiTeck. Mi cuenta es ${window.currentUser?.email || ''}.`);
         if (this._bloqueado) return;
         this._bloqueado = true;
         window.accesoBloqueado = true;           // mostrarApp() ya no abre la app
@@ -145,7 +145,7 @@ export class ControlAcceso {
         if (!texto || caja.dataset.texto === texto) return;
         caja.dataset.texto = texto;
         const enPrueba = window.cuentaAcceso.enPrueba;
-        const wa = enlaceWhatsApp(WHATSAPP_SAITECK, `Hola, quiero ${enPrueba ? 'contratar un plan' : 'renovar mi plan'} de SaiTeck. Mi cuenta es ${window.currentUser?.email || ''}.`);
+        const wa = enlaceWhatsApp(WHATSAPP_SAIKITECK, `Hola, quiero ${enPrueba ? 'contratar un plan' : 'renovar mi plan'} de SaikiTeck. Mi cuenta es ${window.currentUser?.email || ''}.`);
         caja.innerHTML = `<span>${esc(texto)}</span><a class="btn btn-success btn-sm" href="${esc(wa)}" target="_blank" rel="noopener">${enPrueba ? 'Contratar' : 'Renovar'}</a>`;
     }
 

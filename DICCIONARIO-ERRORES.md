@@ -1,4 +1,4 @@
-# Diccionario de códigos de error de SaiTeck
+# Diccionario de códigos de error de SaikiTeck
 
 Versión V 1.4. Generado desde `public/js/modules/errores.js`: si se agrega un código ahí, se vuelve a generar este archivo.
 
@@ -186,13 +186,13 @@ Soporte: Buscar el uid del negocio en los logs de Cloud Functions (`firebase fun
 | MP-008 | No se pudo enviar el cobro a la terminal |
 | MP-009 | No se pudo cancelar el cobro en la terminal |
 | MP-010 | No se pudieron consultar las terminales de la cuenta |
-| MP-011 | No se pudo registrar la terminal en SaiTeck |
-| MP-012 | No se pudo actualizar la terminal en SaiTeck |
-| MP-013 | No se pudo eliminar la terminal de SaiTeck |
-| MP-014 | El plan Básico no tiene activo el complemento de cobro con tarjeta (se activa en Panel SaiTeck → Clientes) |
+| MP-011 | No se pudo registrar la terminal en SaikiTeck |
+| MP-012 | No se pudo actualizar la terminal en SaikiTeck |
+| MP-013 | No se pudo eliminar la terminal de SaikiTeck |
+| MP-014 | El plan Básico no tiene activo el complemento de cobro con tarjeta (se activa en Panel SaikiTeck → Clientes) |
 | MP-400 | Mercado Pago rechazó la solicitud por datos inválidos |
 | MP-401 | Mercado Pago rechazó la autorización (hay que volver a conectar la cuenta) |
-| MP-402 | La sesión de SaiTeck expiró (volver a iniciar sesión) |
+| MP-402 | La sesión de SaikiTeck expiró (volver a iniciar sesión) |
 | MP-403 | La cuenta de Mercado Pago no tiene permiso para usar Point |
 | MP-404 | La terminal o el cobro no existen en Mercado Pago |
 | MP-409 | La terminal ya tiene un cobro pendiente |
@@ -222,13 +222,13 @@ Soporte: Revisar la función paquetesProductos en los logs de Cloud Functions.
 | PAQ-002 | No se pudo marcar el paquete como cargado |
 | PAQ-003 | No se pudieron leer los paquetes de la cuenta |
 
-### PNL y LIC: Panel SaiTeck y licencias
+### PNL y LIC: Panel SaikiTeck y licencias
 
 Soporte: Revisar la función panelSaiTeck en los logs de Cloud Functions.
 
 | Código | Qué falló |
 |---|---|
-| PNL-001 | No se pudo contactar al servidor del Panel SaiTeck |
+| PNL-001 | No se pudo contactar al servidor del Panel SaikiTeck |
 | PNL-002 | No se pudo enviar el correo para cambiar la contraseña |
 | LIC-001 | No se pudo activar la licencia permanente |
 

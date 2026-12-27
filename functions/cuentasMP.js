@@ -1,8 +1,8 @@
-// cuentasMP.js - Conexión de cada negocio de SaiTeck con SU cuenta de Mercado Pago.
+// cuentasMP.js - Conexión de cada negocio de SaikiTeck con SU cuenta de Mercado Pago.
 //
 // Datos (todos escritos solo por el servidor; firestore.rules los cierra a clientes):
 //   mpConexiones/{uid}        Tokens CIFRADOS, ID de la cuenta MP, vencimiento
-//   mpCuentas/{mpUserId}      Usuario de SaiTeck que conectó esa cuenta (uno solo)
+//   mpCuentas/{mpUserId}      Usuario de SaikiTeck que conectó esa cuenta (uno solo)
 //   mpOAuthEstados/{state}    Intento de conexión en curso (PKCE), vive 10 min
 //   users/{uid}/mercadoPago/conexion   Estado visible para la app (solo lectura)
 
@@ -98,7 +98,7 @@ async function completarConexion(code, state) {
     return resultado.ok ? { ok: true, uid: intento.uid, mpUserId: token.mpUserId } : { ...resultado, uid: intento.uid };
 }
 
-/** Una cuenta de Mercado Pago se conecta a un solo usuario de SaiTeck */
+/** Una cuenta de Mercado Pago se conecta a un solo usuario de SaikiTeck */
 async function guardarConexion(uid, token, llave) {
     return db().runTransaction(async tx => {
         const [cuentaSnap, conexionSnap] = await tx.getAll(refCuenta(token.mpUserId), refConexion(uid));

@@ -56,7 +56,7 @@ async function antigua(proximoPago) {
 
 before(async () => {
     entorno = await crearEntorno();
-    app = initializeApp({ projectId: 'demo-saiteck' }, 'acceso');
+    app = initializeApp({ projectId: 'demo-saikiteck' }, 'acceso');
     db = getFirestore(app);
 });
 after(async () => { await deleteApp(app); await entorno.cleanup(); });

@@ -1,4 +1,4 @@
-# Mercado Pago Point en SaiTeck: configuración
+# Mercado Pago Point en SaikiTeck: configuración
 
 Cada negocio conecta **su propia** cuenta de Mercado Pago con OAuth y cobra en sus
 terminales con su token. Nadie copia ni pega un Access Token.
@@ -9,7 +9,7 @@ terminales con su token. Nadie copia ni pega un Access Token.
 |---|---|
 | Conectar / desconectar cuenta (OAuth + PKCE) | `functions/oauth.js`, `functions/cuentasMP.js`, funciones `mpOAuthIniciar`, `mpOAuthCallback`, `mpOAuthDesconectar` |
 | Tokens cifrados (AES-256-GCM) | `functions/cifrado.js`, colección `mpConexiones/{uid}` |
-| Una cuenta MP, un usuario de SaiTeck | `mpCuentas/{mpUserId}` |
+| Una cuenta MP, un usuario de SaikiTeck | `mpCuentas/{mpUserId}` |
 | Proxy de Point con el token del usuario | función `mpPoint` |
 | Órdenes con dueño y estado | `mpOrdenes/{orderId}` (la app la escucha en tiempo real) |
 | Webhooks `order` y `mp-connect` con firma | `functions/firma.js`, `functions/ordenesMP.js`, funciones `mpWebhook` y `procesarNotificacionMP` |
@@ -64,13 +64,13 @@ firebase deploy --only functions,firestore:rules,hosting
 1. Entra como administrador (NIP), ve a **Configuración → Terminales → Conectar Mercado Pago**.
    Con credenciales de prueba, autoriza con la **cuenta de prueba vendedora**
    (no con la cuenta dueña de la aplicación).
-2. Debe volver a SaiTeck con "Cuenta de Mercado Pago conectada".
+2. Debe volver a SaikiTeck con "Cuenta de Mercado Pago conectada".
 3. "Ver terminales en mi cuenta MP" lista las terminales de esa cuenta.
 4. Crea un cobro y simula el estado con `POST /v1/orders/{id}/events`. La ventana
    de cobro cambia sola (Webhook → `mpOrdenes`).
 5. En el panel, **Simular notificación** con el evento de Order: la respuesta debe ser 200.
    Una firma inválida responde 401.
-6. Quita el permiso a la aplicación desde la cuenta de Mercado Pago del vendedor: SaiTeck
+6. Quita el permiso a la aplicación desde la cuenta de Mercado Pago del vendedor: SaikiTeck
    muestra la cuenta como desconectada (Webhook `mp-connect`).
 
 Las cuentas de prueba no procesan pagos reales en la terminal física: la prueba final
@@ -91,6 +91,6 @@ DICCIONARIO-ERRORES.md) y soporte consulta el detalle en los logs de Cloud Funct
 ## Quién puede cobrar con tarjeta (V 1.7.4)
 
 El plan Pro y la Licencia completa lo incluyen. El plan Básico necesita el complemento, que se activa o se quita
-en Panel SaiTeck → Clientes (campo `users/{uid}.complementoTarjeta`, solo lo escribe el servidor). Sin él, `mpPoint`
+en Panel SaikiTeck → Clientes (campo `users/{uid}.complementoTarjeta`, solo lo escribe el servidor). Sin él, `mpPoint`
 rechaza con 403 `sin-complemento` crear cobros y cambiar el modo de las terminales, y `mpOAuthIniciar` rechaza
 conectar una cuenta. Consultar o cancelar un cobro ya enviado sigue permitido. En la app es el error MP-014.

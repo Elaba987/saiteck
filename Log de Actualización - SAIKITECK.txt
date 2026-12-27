@@ -1,4 +1,4 @@
-Log de Actualización - SAITECK
+Log de Actualización - SAIKITECK
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
@@ -144,7 +144,7 @@ Añadida interfaz para terminales.
 
 v a.1.3.4 - 20 de Junio de 2026
 Corrección conflicto de identidades Firebase y bugs con la implementación de la terminal.
-Finalmente la terminal responde a las peticiones de SaiTeck. 
+Finalmente la terminal responde a las peticiones de SaikiTeck. 
 
 ********************************************************************************************************
 ********************************************************************************************************
@@ -220,7 +220,7 @@ Paquetes de productos con clave de un solo uso
 - Productos → "Cargar paquete con clave": el administrador canjea la clave (SAI-XXXX-XXXX-XXXX-XXXX),
   revisa y corrige la lista (clave, nombre, precios, stock, granel) y la carga al inventario.
   Lo que ya existe (misma clave o mismo nombre) se puede omitir o actualizar nombre y precios.
-- Productos → "Paquetes SaiTeck" (solo cuentas en SAITECK_ADMIN_UIDS): crear paquetes,
+- Productos → "Paquetes SaikiTeck" (solo cuentas en SAITECK_ADMIN_UIDS): crear paquetes,
   generar claves, ver su estado y anular claves sin usar.
 - Cloud Function paquetesProductos; claves guardadas solo como huella SHA-256; freno de 10
   claves incorrectas por hora; reglas nuevas para paquetesCanjeados.
@@ -239,7 +239,7 @@ Menor consumo de Firebase (sincronización incremental)
 - Panel de administración: ya no lee la auditoría dos veces al abrirse.
 - Cobros con terminal: la consulta de respaldo pasa de 15 s a 30 s (el webhook avisa en tiempo real).
 - Firebase SDK 10.7.1 → 10.14.1 (necesario para escuchar solo el caché local). Service worker v14.
-- Hosting ya no publica el archivo de diseño logo_saiteck(1).xcf.
+- Hosting ya no publica el archivo de diseño del logo (.xcf).
 - Productos, clientes, proveedores y pedidos siguen con lectura completa (se pueden borrar
   documentos; requieren otro mecanismo).
 
@@ -356,7 +356,7 @@ Licencia completa (pago único) y usuarios extra
   usuarios adicionales al administrador principal (los 3 del Pro + 2 de regalo).
 - Para activarla: Firebase Console → Firestore → users → documento de la cuenta → agregar el campo
   licenciaCompleta (boolean) = true. No hace falta tocar accesoTotal. El cliente la ve al volver a
-  abrir o recargar SaiTeck. Para quitarla: licenciaCompleta = false.
+  abrir o recargar SaikiTeck. Para quitarla: licenciaCompleta = false.
 - Usuarios extra para cualquier plan: en el mismo documento, campo usuariosExtra (number) = cuántos
   compró en total. Se suman a los del plan (Básico 1, Pro 3, Licencia completa 5). Al bajar el
   número, los usuarios más nuevos quedan en pausa, no se borran.
@@ -407,7 +407,7 @@ V 1.6.3 - 24 de Diciembre de 2026
 Página de ventas: complementos grandes y foto de Vanessa
 - Los complementos (usuario adicional y cobro con tarjeta) ahora son tarjetas del mismo tamaño que
   las de los planes, con imagen grande, precio y botón.
-- La asistente Vanessa ya muestra su foto (home/img/vanesa.jpg), con el logo simplificado de SaiTeck
+- La asistente Vanessa ya muestra su foto (home/img/vanesa.jpg), con el logo simplificado de SaikiTeck
   centrado en el delantal, una sonrisa sutil y un fondo con los colores de la página.
 - Service worker v21.
 - Despliegue: hosting.
@@ -435,7 +435,7 @@ Página de ventas: Vanessa contesta preguntas, contacto y limpieza
   tarjeta, dispositivos, lector, granel, fiado, caja y más, sin IA externa (home/js/vanessa.js).
   Entiende faltas de ortografía y sinónimos, recuerda de qué plan se habla, recomienda un plan en
   3 preguntas y, si no sabe algo, manda a WhatsApp o correo en lugar de inventar.
-- Contacto: WhatsApp 56 2774 4203 y saiteck.contacto@gmail.com en la página y en Vanessa.
+- Contacto: WhatsApp 56 2774 4203 y saikiteck.contacto@gmail.com en la página y en Vanessa.
 - El formulario manda la solicitud a /api/solicitud (panel de administrador, llega con la V 1.7).
   Si el servidor no responde, ofrece enviarla por WhatsApp o correo. Lleva campo trampa contra bots.
 - Limpieza: se quitaron las etiquetas pequeñas sobre los títulos, las viñetas bajo los botones del
@@ -449,11 +449,11 @@ Página de ventas: Vanessa contesta preguntas, contacto y limpieza
 ********************************************************************************************************
 
 V 1.7 - 24 de Diciembre de 2026
-Panel SaiTeck: administración de clientes, licencias, claves de productos y solicitudes
-- Nueva sección "Panel SaiTeck" en el menú, solo para las cuentas de SAITECK_ADMIN_UIDS con un perfil
+Panel SaikiTeck: administración de clientes, licencias, claves de productos y solicitudes
+- Nueva sección "Panel SaikiTeck" en el menú, solo para las cuentas de SAITECK_ADMIN_UIDS con un perfil
   administrador y NIP vigente. Lo comprueba el servidor en cada acción. Esas cuentas tienen Pro automático.
 - Clientes: contacto, plan, usuarios extra, cuota, fecha del próximo pago, historial de pagos y
-  recordatorio por WhatsApp. También muestra las cuentas de SaiTeck que aún no tienen ficha.
+  recordatorio por WhatsApp. También muestra las cuentas de SaikiTeck que aún no tienen ficha.
 - Licencias: claves LIC-XXXX-XXXX-XXXX-XXXX de un solo uso. El cliente la escribe en Configuración → Cuenta
   y su licencia permanente queda activa.
 - Claves de productos: el panel de paquetes se movió de Productos a esta sección y ahora pide NIP vigente.
@@ -473,7 +473,7 @@ Panel SaiTeck: administración de clientes, licencias, claves de productos y sol
 
 V 1.7.2 - 25 de Diciembre de 2026
 Importes completos en las tarjetas
-- En el Dashboard, los Reportes y el Panel SaiTeck, los importes grandes ya no se parten en dos renglones:
+- En el Dashboard, los Reportes y el Panel SaikiTeck, los importes grandes ya no se parten en dos renglones:
   la letra se reduce al ancho de la tarjeta. Los importes que ya cabían se ven igual o casi igual.
 - Service worker v25.
 - Despliegue: hosting.
@@ -501,7 +501,7 @@ Permisos de empleados y complemento de cobro con tarjeta
 - Plan Básico: cobrar con tarjeta (Mercado Pago) necesita el complemento de $89. Sin él no aparece el botón, y el
   servidor rechaza cobros, conexiones y terminales nuevas. Un cobro ya enviado a la terminal se puede terminar o
   cancelar, y la cuenta y las terminales ya conectadas se conservan. Código de error MP-014.
-- Panel SaiTeck: botón "Activar cobro con tarjeta" por cuenta, casilla al cambiar el plan o crear una cuenta, y
+- Panel SaikiTeck: botón "Activar cobro con tarjeta" por cuenta, casilla al cambiar el plan o crear una cuenta, y
   registro en el historial. Pro y Licencia completa lo incluyen siempre.
 - Permiso nuevo "Ver costos y utilidad". Sin él no se ven precio de compra, margen ni utilidad en el inicio,
   Productos, Reportes, archivos descargados, mermas ni resumen del día. Hay que darlo a quien deba verlos.
@@ -527,7 +527,7 @@ Permisos de empleados y complemento de cobro con tarjeta
 V 1.7.5 - 26 de Diciembre de 2026
 Crear y cambiar tu NIP
 - Configuración → Cuenta: botón "Cambiar mi NIP" para cualquier perfil, también para el administrador principal, que
-  antes no podía cambiarlo desde la app. Pide el NIP actual y el nuevo dos veces. También está en el Panel SaiTeck.
+  antes no podía cambiarlo desde la app. Pide el NIP actual y el nuevo dos veces. También está en el Panel SaikiTeck.
 - Cuenta nueva: el dueño crea su NIP la primera vez que entra, en lugar de recibir uno al azar.
 - Usuarios: el NIP que asigna el administrador es temporal. La persona crea el suyo al entrar con él. A los usuarios
   que ya existen no se les pide, salvo que se les restablezca el NIP.
@@ -572,7 +572,7 @@ Reportes y Auditoría más claros
 
 V 1.8 - 27 de Diciembre de 2026
 Pruebas gratis y periodos de uso que se bloquean solos
-- Panel SaiTeck: al crear una cuenta se elige prueba gratis (15 días), periodo pagado o sin vencimiento. El botón
+- Panel SaikiTeck: al crear una cuenta se elige prueba gratis (15 días), periodo pagado o sin vencimiento. El botón
   "Prueba y vencimiento" de cada cuenta alarga la prueba, cambia la fecha o quita el vencimiento.
 - Al terminar la prueba o el periodo, la cuenta se bloquea sola a las 4:00 a. m. (centro de México) del día siguiente.
   No se borra nada: el panel muestra hasta cuándo se conservan los datos (90 días) y borrarlos sigue siendo manual.
@@ -611,7 +611,7 @@ Pantallas y permisos
 - Ventanas: se usan con teclado y lector de pantalla, y avisan antes de tirar lo que se estaba escribiendo.
 - Primer ingreso de una cuenta nueva: pide cambiar la contraseña temporal y aceptar los términos. En las demás cuentas, el
   administrador los acepta una vez. Se guarda la versión y la fecha.
-Panel SaiTeck
+Panel SaikiTeck
 - Un pago ya no puede acortar el acceso, anular pagos en cualquier orden deja la fecha correcta y suspender corta la sesión
   abierta en el momento.
 Seguridad
@@ -621,6 +621,23 @@ Seguridad
 - Modo sin conexión: la copia guardada es siempre de una sola versión. Librerías actualizadas sin cambios mayores.
 - Service worker v32. Nuevos campos en users/{uid}: suspendida, claveTemporal y terminos (los escribe solo el servidor).
 - Despliegue: reglas + functions + hosting juntos. Sin permisos, secretos ni variables nuevas.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+
+V 1.8.2 - 27 de Diciembre de 2026
+El sistema ahora se llama SaikiTeck
+- Nombre nuevo en todas las pantallas, mensajes, página de ventas, términos y condiciones y aviso de privacidad.
+- Logo nuevo en alta calidad en el acceso, los perfiles, el menú lateral, el ícono de la app y la página de ventas. Sobre
+  fondos oscuros el nombre va en claro para que se lea; antes casi no se distinguía en el menú lateral.
+- Se quitaron del proyecto los logos anteriores y se rehicieron las imágenes de la página que mostraban el nombre anterior.
+- Conservan el nombre anterior, porque cambiarlos cortaría conexiones o perdería datos: el proyecto de Firebase y su
+  dirección, la función panelSaiTeck, las colecciones clientesSaiTeck y bitacoraSaiTeck, la variable
+  SAITECK_ADMIN_UIDS, el prefijo con que se cifran las claves vendidas y los datos guardados en cada equipo.
+- Correo de contacto nuevo: saikiteck.contacto@gmail.com.
+- Service worker v33. Despliegue: reglas + functions + hosting juntos. Sin permisos, secretos ni variables nuevas.
 
 ********************************************************************************************************
 ********************************************************************************************************

@@ -1,7 +1,7 @@
-// planes.js - Planes de SaiTeck: Básico, Pro y Licencia completa
+// planes.js - Planes de SaikiTeck: Básico, Pro y Licencia completa
 //
 // Un solo lugar para lo que incluye cada plan. El plan de la cuenta lo marcan
-// estos campos de users/{uid}, que solo se cambian desde el Panel SaiTeck, con una
+// estos campos de users/{uid}, que solo se cambian desde el Panel SaikiTeck, con una
 // clave de licencia o en la consola de Firebase:
 //   accesoTotal:      false = Básico, true = Pro
 //   licenciaCompleta: true  = Licencia completa (pago único, sin vencimiento).
@@ -182,4 +182,4 @@ export function accesoVencido(cuenta, ahora) {
 }
 
 /** Lo que ve una tienda en Básico que intenta cobrar con tarjeta sin el complemento */
-export const MENSAJE_SIN_COMPLEMENTO = 'Tu plan Básico no incluye el cobro con tarjeta. Pide a SaiTeck que active el complemento de Mercado Pago ($89 al mes) o cambia al plan Pro.';
+export const MENSAJE_SIN_COMPLEMENTO = 'Tu plan Básico no incluye el cobro con tarjeta. Pide a SaikiTeck que active el complemento de Mercado Pago ($89 al mes) o cambia al plan Pro.';

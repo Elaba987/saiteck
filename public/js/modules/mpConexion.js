@@ -4,13 +4,13 @@
 // para la app):
 //   { estado: 'conectada' | 'desconectada' | 'vencida', mpUserId, liveMode,
 //     venceEn, motivo }
-// motivo: 'usuario' (la desconectó un administrador en SaiTeck),
+// motivo: 'usuario' (la desconectó un administrador en SaikiTeck),
 //         'revocada-en-mp' (Webhook mp-connect: se quitó el permiso desde Mercado Pago),
 //         'renovacion-rechazada' | 'token-rechazado' (hay que volver a conectar).
 //
 // Flujo de conexión:
 //   conectar() → el servidor devuelve la URL de Mercado Pago → el dueño autoriza
-//   → Mercado Pago vuelve a SaiTeck con ?mp=conectada o ?mp=error&motivo=...
+//   → Mercado Pago vuelve a SaikiTeck con ?mp=conectada o ?mp=error&motivo=...
 //   → leerRetornoOAuth() lo interpreta y limpia la URL.
 
 import { StorageManager } from './storage.js';
@@ -22,7 +22,7 @@ const MENSAJES_ERROR = {
     'state-vencido':     'Pasaron más de 10 minutos desde que iniciaste la conexión. Intenta de nuevo.',
     'sin-code':          'Mercado Pago no envió el código de autorización. Intenta de nuevo.',
     'canje-rechazado':   'Mercado Pago rechazó la autorización. Revisa la configuración de la aplicación e intenta de nuevo.',
-    'cuenta-en-uso':     'Esa cuenta de Mercado Pago ya está conectada a otro negocio en SaiTeck.',
+    'cuenta-en-uso':     'Esa cuenta de Mercado Pago ya está conectada a otro negocio en SaikiTeck.',
     'interno':           'Ocurrió un error en el servidor al conectar la cuenta. Intenta de nuevo.'
 };
 
@@ -88,7 +88,7 @@ export class ConexionMPManager {
         if (estado === 'vencida')     return 'La autorización venció o fue rechazada: vuelve a conectar la cuenta';
         if (estado === 'desconectada') {
             return motivo === 'revocada-en-mp'
-                ? 'Se quitó el permiso a SaiTeck desde Mercado Pago: vuelve a conectar la cuenta para cobrar con terminal'
+                ? 'Se quitó el permiso a SaikiTeck desde Mercado Pago: vuelve a conectar la cuenta para cobrar con terminal'
                 : 'Cuenta de Mercado Pago desconectada';
         }
         return 'Aún no conectas tu cuenta de Mercado Pago';

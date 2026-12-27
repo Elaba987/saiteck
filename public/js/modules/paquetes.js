@@ -1,6 +1,6 @@
 // paquetes.js - Paquetes de productos con clave de un solo uso (V 1.1).
 //
-// SaiTeck vende listas de productos listas para usar (Clave, Nombre, Precio de
+// SaikiTeck vende listas de productos listas para usar (Clave, Nombre, Precio de
 // compra, Precio de venta, Stock). El cliente escribe la clave que compró, el
 // servidor la marca como usada y copia la lista a su cuenta:
 //
@@ -11,8 +11,8 @@
 // (misma clave, o mismo nombre si el renglón no trae clave) se marca para que
 // decida si lo omite o le actualiza nombre y precios.
 //
-// La administración de SaiTeck (cuentas en SAITECK_ADMIN_UIDS del servidor)
-// crea los paquetes y genera las claves en Panel SaiTeck → Claves de productos.
+// La administración de SaikiTeck (cuentas en SAITECK_ADMIN_UIDS del servidor)
+// crea los paquetes y genera las claves en Panel SaikiTeck → Claves de productos.
 
 import { StorageManager } from './storage.js';
 import { sinAcentos, sinDuplicar } from './util.js';
@@ -97,7 +97,7 @@ export class PaquetesManager {
     /** Llama a la Cloud Function. Devuelve siempre un objeto { ok, ... } */
     _llamar(cuerpo) { return llamarFuncion(FUNCION, cuerpo, 'PAQ-001'); }
 
-    /** Igual, para la administración de SaiTeck: pide el NIP si su sesión venció */
+    /** Igual, para la administración de SaikiTeck: pide el NIP si su sesión venció */
     _administrar(cuerpo) { return llamarComoAdministracion(this.usuarios, FUNCION, cuerpo, 'PAQ-001'); }
 
     // ─── Cliente: canjear y cargar ──────────────────────────────────────────
@@ -156,9 +156,9 @@ export class PaquetesManager {
         return r;
     }
 
-    // ─── Administración de SaiTeck ──────────────────────────────────────────
+    // ─── Administración de SaikiTeck ──────────────────────────────────────────
 
-    /** ¿La cuenta administra SaiTeck? El servidor le asegura el plan Pro y dice qué hay pendiente */
+    /** ¿La cuenta administra SaikiTeck? El servidor le asegura el plan Pro y dice qué hay pendiente */
     async soyAdmin() {
         const r = await this._llamar({ accion: 'soyAdmin' });
         return {

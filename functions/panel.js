@@ -1,4 +1,4 @@
-// panel.js - Panel SaiTeck (V 1.7): lo que hace cada acción en Firestore.
+// panel.js - Panel SaikiTeck (V 1.7): lo que hace cada acción en Firestore.
 // Recibe { db, auth } del Admin SDK; index.js comprueba antes quién llama.
 
 const { FieldValue } = require('firebase-admin/firestore');
@@ -7,7 +7,7 @@ const p = require('./panelDatos');
 const { planDeDocumento, incluyeCobroConTarjeta, accesoVencido } = require('./planes');
 
 const MAX_CUENTAS = 5000;
-const DIAS_AVISO = 5;            // igual que en public/js/modules/panelSaiTeck.js
+const DIAS_AVISO = 5;            // igual que en public/js/modules/panelSaikiTeck.js
 const NOMBRES_PLAN = { basico: 'Básico', pro: 'Pro', completa: 'Licencia permanente' };
 const marca = FieldValue.serverTimestamp;
 const milis = f => (f && typeof f.toMillis === 'function' ? f.toMillis() : null);
@@ -73,9 +73,9 @@ async function guardarCliente({ db, auth }, s, { uid: autor, admins }) {
             ficha.uid = (await auth.getUserByEmail(correoCuenta)).uid;
         } catch (err) {
             if (err.code !== 'auth/user-not-found') throw err;
-            return fallo(`No existe ninguna cuenta de SaiTeck con el correo ${correoCuenta}`, 'cuenta-inexistente');
+            return fallo(`No existe ninguna cuenta de SaikiTeck con el correo ${correoCuenta}`, 'cuenta-inexistente');
         }
-        if (admins.has(ficha.uid)) return fallo('Esa cuenta es de la administración de SaiTeck');
+        if (admins.has(ficha.uid)) return fallo('Esa cuenta es de la administración de SaikiTeck');
     }
     ficha.diaPago = ficha.proximoPago ? Number(ficha.proximoPago.slice(8)) : null;
 
@@ -383,7 +383,7 @@ async function canjearLicencia({ db }, s, { uid }) {
         };
         if (!clave.exists) return incorrecta('clave-inexistente', 'La clave no existe. Revisa que esté bien escrita.');
         const c = clave.data();
-        if (c.estado === 'anulada') return incorrecta('clave-anulada', 'Esta clave fue cancelada. Contacta a SaiTeck.');
+        if (c.estado === 'anulada') return incorrecta('clave-anulada', 'Esta clave fue cancelada. Contacta a SaikiTeck.');
         const yaTiene = cuenta.exists && cuenta.data().licenciaCompleta === true;
         if (c.estado !== 'disponible') {
             if (c.canjeadaPor === uid && yaTiene) return { ok: true, repetido: true };
@@ -493,7 +493,7 @@ const MANEJADORES = {
 /**
  * Ejecuta una solicitud ya validada (panelDatos.validarPanel) y ya autorizada.
  * @param {object} usuario  token verificado (uid, email, perfilId)
- * @param {Set<string>} admins  cuentas que administran SaiTeck
+ * @param {Set<string>} admins  cuentas que administran SaikiTeck
  */
 async function ejecutar(ctx, solicitud, usuario, admins) {
     const { bitacora, ...respuesta } = await MANEJADORES[solicitud.accion](ctx, solicitud, { uid: usuario.uid, admins });

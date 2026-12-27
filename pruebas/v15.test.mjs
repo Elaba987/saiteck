@@ -153,7 +153,7 @@ test('la versión publicada y el modo sin conexión incluyen todos los módulos'
     assert.match(m.VERSION, /^V \d+\.\d+/);
     const sw = fs.readFileSync(path.join(RAIZ, 'public', 'sw.js'), 'utf8');
     for (const f of fs.readdirSync(MODULOS)) assert.ok(sw.includes(`js/modules/${f}`), `falta ${f} en sw.js`);
-    const log = fs.readFileSync(path.join(RAIZ, 'Log de Actualización - SAITECK.txt'), 'utf8');
+    const log = fs.readFileSync(path.join(RAIZ, 'Log de Actualización - SAIKITECK.txt'), 'utf8');
     assert.ok(log.includes(`${m.VERSION} - `), 'el log tiene la versión publicada');
 });
 

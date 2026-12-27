@@ -26,7 +26,7 @@ import { Reloj }               from './modules/reloj.js';
 import { descargarArchivoTexto } from './modules/descargas.js';
 import { instalarLimites } from './modules/limites.js';
 import { PaquetesManager, formatearClaveEscrita } from './modules/paquetes.js';
-import { PanelSaiTeck, formatearLicenciaEscrita } from './modules/panelSaiTeck.js';
+import { PanelSaikiTeck, formatearLicenciaEscrita } from './modules/panelSaikiTeck.js';
 import { ControlAcceso } from './modules/acceso.js';
 import { Bienvenida } from './modules/bienvenida.js';
 import { instalarAccesibilidad } from './modules/accesibilidad.js';
@@ -72,7 +72,7 @@ class TiendaApp {
         this.adminPanelManager    = null;
         this.paquetesManager      = new PaquetesManager(this.productosManager, this.usuariosManager, this.auditoriaManager);
 
-        this.panelSaiTeck         = new PanelSaiTeck({
+        this.panelSaikiTeck         = new PanelSaikiTeck({
             ui: this.uiManager,
             usuarios: this.usuariosManager,
             abrirModal: id => this.abrirModal(id),
@@ -376,7 +376,7 @@ class TiendaApp {
     /**
      * Último recurso: un error que ninguna pantalla atrapó se muestra con el
      * código GEN-001 para que el usuario lo reporte. Solo errores del propio
-     * SaiTeck (no de extensiones del navegador) y como máximo un aviso cada 30 s.
+     * SaikiTeck (no de extensiones del navegador) y como máximo un aviso cada 30 s.
      */
     capturarErroresInesperados() {
         let ultimoAviso = 0;
@@ -558,7 +558,7 @@ class TiendaApp {
             tipo:    'advertencia',
             titulo:  'Tu NIP nuevo no se guardó',
             mensaje: r.message,
-            nota:    'El NIP que acabas de escribir no servirá. Si ya tenías uno y no lo recuerdas, pide a SaiTeck que lo reinicie.',
+            nota:    'El NIP que acabas de escribir no servirá. Si ya tenías uno y no lo recuerdas, pide a SaikiTeck que lo reinicie.',
             botones: [{ id: 'ok', texto: 'Entendido', variante: 'primary', predeterminado: true }]
         });
     }
@@ -584,7 +584,7 @@ class TiendaApp {
         return true;
     }
 
-    /** Configuración → Cuenta y Panel SaiTeck: el perfil en uso cambia su NIP */
+    /** Configuración → Cuenta y Panel SaikiTeck: el perfil en uso cambia su NIP */
     async cambiarMiNIP() {
         const perfil = this.usuariosManager.obtenerUsuarioActual();
         if (!perfil || this._cambiandoNIP) return;
@@ -687,7 +687,7 @@ class TiendaApp {
         this.usuariosManager.detenerEscucha();
         this.cajaManager.detenerEscucha();
         this.adminPanelManager?.desactivar();
-        this.panelSaiTeck.olvidarSesion();
+        this.panelSaikiTeck.olvidarSesion();
         this._limpiarPaquetesAdmin();
     }
 
@@ -838,7 +838,7 @@ class TiendaApp {
             this._navegarA(this._primeraSeccion());
             // A-01: ¿quedó un cobro con tarjeta sin resolver antes de recargar?
             this._revisarCobroTarjetaPendiente();
-            this._actualizarAccesoPanelSaiTeck();
+            this._actualizarAccesoPanelSaikiTeck();
             this._avisarVentasRechazadasGuardadas();
             this._mostrarRetornoOAuthMP();
             this.bienvenida.recordarTerminos();
@@ -1347,7 +1347,7 @@ class TiendaApp {
         if (!this._popstateListo) {
             this._popstateListo = true;
             window.addEventListener('popstate', (e) => {
-                const seccion = e.state?.saiteckSeccion;
+                const seccion = e.state?.saikiteckSeccion;
                 // Sin perfil elegido (pantalla de perfiles) no hay sección a la cual volver
                 if (seccion && this.usuariosManager.obtenerUsuarioActual()) this._navegarA(seccion, { push: false });
             });
@@ -1360,13 +1360,13 @@ class TiendaApp {
         if (this.uiManager.currentSection !== seccion) return; // sin permiso
         // Registrar la navegación en el historial del navegador (no al volver con «Atrás»)
         if (opciones.push !== false && seccion !== previa) {
-            try { history.pushState({ saiteckSeccion: seccion }, ''); } catch { /* sin historial */ }
+            try { history.pushState({ saikiteckSeccion: seccion }, ''); } catch { /* sin historial */ }
         }
         if (seccion === 'dashboard')      this.actualizarDashboard();
         if (seccion === 'reportes')       this.mostrarOpcionesReporte();
         if (seccion === 'administracion') this._activarAdminPanel();
         else                               this.adminPanelManager?.desactivar();
-        if (seccion === 'saiteck')        this.panelSaiTeck.abrir();
+        if (seccion === 'saikiteck')        this.panelSaikiTeck.abrir();
         if (seccion === 'configuracion')  this._actualizarVistaTerminales();
         if (seccion === 'proveedores')    this.actualizarVistaPedidos();
     }
@@ -1411,7 +1411,7 @@ class TiendaApp {
         this.inicializarLlegada();
         this.inicializarCodigos();
         this.inicializarPaquetes();
-        this.panelSaiTeck.inicializar();
+        this.panelSaikiTeck.inicializar();
         for (const id of ['btnCambiarMiNIP', 'btnCambiarMiNIPPanel']) {
             document.getElementById(id)?.addEventListener('click', () => this.cambiarMiNIP());
         }
@@ -2371,7 +2371,7 @@ class TiendaApp {
         boton.disabled = nuevos + actualizar === 0;
     }
 
-    // ── Administración de paquetes (solo cuentas de SaiTeck) ──
+    // ── Administración de paquetes (solo cuentas de SaikiTeck) ──
     _inicializarPaquetesAdmin() {
         const $ = id => document.getElementById(id);
         $('paqAdminArchivo')?.addEventListener('change', async (e) => {
@@ -2383,7 +2383,7 @@ class TiendaApp {
             $('btnPaqAdminValidar').click();
         });
         $('btnPaqAdminPlantilla')?.addEventListener('click', () =>
-            descargarArchivoTexto('\uFEFF' + PaquetesManager.plantillaCSV(), 'plantilla-paquete-saiteck.csv', 'text/csv;charset=utf-8'));
+            descargarArchivoTexto('\uFEFF' + PaquetesManager.plantillaCSV(), 'plantilla-paquete-saikiteck.csv', 'text/csv;charset=utf-8'));
 
         const mostrarValidacion = (r) => {
             const caja = $('paqAdminValidacion');
@@ -2467,18 +2467,18 @@ class TiendaApp {
         });
     }
 
-    /** Panel SaiTeck: aparece en el menú solo si el servidor dice que la cuenta lo administra */
-    async _actualizarAccesoPanelSaiTeck() {
+    /** Panel SaikiTeck: aparece en el menú solo si el servidor dice que la cuenta lo administra */
+    async _actualizarAccesoPanelSaikiTeck() {
         if (!this.usuariosManager.esAdministrador()) return;
         const perfil = this.usuariosManager.obtenerUsuarioActual()?.id;
         const { admin, pendientes } = await this.paquetesManager.soyAdmin();
         // Mientras respondía el servidor pudo cambiar el perfil
         if (!admin || this.usuariosManager.obtenerUsuarioActual()?.id !== perfil) return;
-        window.cuentaAdministraSaiTeck = true;
+        window.cuentaAdministraSaikiTeck = true;
         window.cuentaAccesoTotal = true;      // el servidor acaba de asegurar su plan Pro
         this.actualizarMenuSegunPermisos();
         this.actualizarInfoUsuarioEnConfiguracion();
-        this.panelSaiTeck.iniciarAvisos(pendientes, async () => (await this.paquetesManager.soyAdmin()));
+        this.panelSaikiTeck.iniciarAvisos(pendientes, async () => (await this.paquetesManager.soyAdmin()));
     }
 
     /** Claves recién generadas y listas de paquetes no quedan a la vista del siguiente perfil */
@@ -2495,10 +2495,10 @@ class TiendaApp {
             'Escribe la clave de tu licencia permanente. Es de un solo uso y queda ligada a esta cuenta.', '',
             { titulo: 'Activar licencia', etiqueta: 'Clave', placeholder: 'LIC-XXXX-XXXX-XXXX-XXXX', textoAceptar: 'Activar' });
         if (!escrita?.trim()) return;
-        const r = await this.panelSaiTeck.canjearLicencia(formatearLicenciaEscrita(escrita));
+        const r = await this.panelSaikiTeck.canjearLicencia(formatearLicenciaEscrita(escrita));
         if (!r.ok) { this.uiManager.error(r.error); return; }
         if (!r.repetido) await this.auditoriaManager.registrar('LICENCIA_ACTIVAR', {});
-        await this.uiManager.alertaModal('Tu licencia permanente quedó activa. SaiTeck se va a recargar para mostrar todas las funciones.',
+        await this.uiManager.alertaModal('Tu licencia permanente quedó activa. SaikiTeck se va a recargar para mostrar todas las funciones.',
             { titulo: 'Licencia activada', tipo: 'exito' });
         window.location.reload();
     }
@@ -4818,7 +4818,7 @@ class TiendaApp {
                     </p>` : `
                     <p class="text-muted text-sm">
                         Conecta la cuenta de Mercado Pago de tu negocio para cobrar con tus terminales Point.
-                        El dinero llega directo a tu cuenta y SaiTeck nunca ve tu contraseña.
+                        El dinero llega directo a tu cuenta y SaikiTeck nunca ve tu contraseña.
                     </p>`}
                 <div class="btn-row mt-sm">
                     ${conectada

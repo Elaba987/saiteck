@@ -90,7 +90,7 @@ test('órdenes: no retroceder de estado ni de versión', () => {
     assert.equal(ordenes.esMasReciente({ version: 3, status: 'processed' }, { version: 2, status: 'at_terminal' }), true);
     assert.equal(ordenes.esMasReciente({ version: 2, status: 'at_terminal' }, { version: 3, status: 'processed' }), false);
     assert.equal(ordenes.esMasReciente({ version: 0, status: 'at_terminal' }, { version: 0, status: 'processed' }), false);
-    const r = ordenes.resumirOrden({ id: 'ORD1', status: 'processed', version: 4, external_reference: 'SAITECK_1',
+    const r = ordenes.resumirOrden({ id: 'ORD1', status: 'processed', version: 4, external_reference: 'SAIKITECK_1',
         config: { point: { terminal_id: 'T1' } }, transactions: { payments: [{ id: 'PAY1', amount: '24.00', status: 'processed' }] } });
     assert.deepEqual([r.status, r.version, r.terminalId, r.paymentId, r.monto], ['processed', 4, 'T1', 'PAY1', '24.00']);
 });

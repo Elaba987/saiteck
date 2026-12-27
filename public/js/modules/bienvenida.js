@@ -1,6 +1,6 @@
 // bienvenida.js - Primer ingreso de una cuenta (D-18).
 //
-// Los Términos dicen que la contraseña que entrega SaiTeck es temporal (4.1) y que
+// Los Términos dicen que la contraseña que entrega SaikiTeck es temporal (4.1) y que
 // se conserva la fecha y la versión aceptada por cada cuenta (2.3). Aquí se cumple:
 //  · Cuenta nueva: no llega a los perfiles hasta elegir su contraseña y aceptar.
 //  · Cuenta anterior: se le pide aceptar al administrador; puede dejarlo para después.
@@ -82,7 +82,7 @@ export class Bienvenida {
         for (;;) {
             const { id } = await dialogos.mostrar({
                 tipo: 'info', titulo: 'Términos y Condiciones',
-                mensaje: 'Para dejar constancia en tu cuenta, confirma que leíste y aceptas los Términos y Condiciones y el Aviso de Privacidad de SaiTeck.',
+                mensaje: 'Para dejar constancia en tu cuenta, confirma que leíste y aceptas los Términos y Condiciones y el Aviso de Privacidad de SaikiTeck.',
                 botones: [
                     { id: 'despues', texto: 'Más tarde', variante: 'secondary', cancelar: true },
                     { id: 'leer', texto: 'Leerlos', variante: 'secondary' },

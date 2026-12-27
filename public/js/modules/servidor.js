@@ -1,4 +1,4 @@
-// servidor.js - Llamadas a las Cloud Functions de SaiTeck con la sesión de la cuenta.
+// servidor.js - Llamadas a las Cloud Functions de SaikiTeck con la sesión de la cuenta.
 
 import { StorageManager } from './storage.js';
 import { mensajeDeError } from './errores.js';
@@ -41,13 +41,13 @@ export async function llamarFuncion(funcion, cuerpo, codigo) {
 }
 
 /**
- * Igual, para acciones de la administración de SaiTeck: si la sesión del NIP
+ * Igual, para acciones de la administración de SaikiTeck: si la sesión del NIP
  * venció, lo pide y repite la llamada una vez.
  */
 export async function llamarComoAdministracion(usuarios, funcion, cuerpo, codigo) {
     const r = await llamarFuncion(funcion, cuerpo, codigo);
     if (r.codigo !== 'nip-vencido') return r;
-    const auth = await usuarios.asegurarAdministrador('usar el Panel SaiTeck');
+    const auth = await usuarios.asegurarAdministrador('usar el Panel SaikiTeck');
     if (!auth.ok) return { ok: false, codigo: 'nip-vencido', error: auth.message };
     return llamarFuncion(funcion, cuerpo, codigo);
 }
