@@ -310,6 +310,11 @@ export class CajaUI {
         if (!turno) return;
         const contado = document.getElementById('cajaContado').value;
         await this._una(async () => {
+            const monto = leerNumero(contado);
+            // Un monto inválido no se confirma: cerrar() explica qué falta
+            if (monto >= 0 && !await this.ui.confirmar(
+                `Contaste ${dinero(monto)}. El corte ya no se puede modificar después de cerrar.`,
+                { titulo: '¿Cerrar la caja?', textoAceptar: 'Cerrar caja', tipo: 'advertencia' })) return;
             const r = await this.app.cajaManager.cerrar(turno.id, contado);
             if (!r.success) { if (!r.enProceso) this.ui.advertencia(r.message); return; }
             this._resultadoCorte = r.corte;

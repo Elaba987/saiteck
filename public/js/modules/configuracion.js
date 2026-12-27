@@ -3,6 +3,7 @@ import { COLORES_DEFAULT, aplicarTema, normalizarTema } from './tema.js';
 import { dialogos } from './dialogos.js';
 import { mensajeDeError, codigoCompleto, conCodigo } from './errores.js';
 import { VERSION, FECHA_VERSION } from './version.js';
+import { leerNumero } from './util.js';
 
 // C-12: sin red, una escritura de Firestore no resuelve su promesa hasta
 // reconectar. Se corta la espera para no dejar el botón en «Guardando...».
@@ -497,20 +498,7 @@ export class ConfiguracionManager {
         // Botón cerrar sesión en configuración
         const btnConfigLogout = document.getElementById('btnConfigLogout');
         if (btnConfigLogout) {
-            btnConfigLogout.addEventListener('click', async () => {
-                // C-06: avisar si hay ventas que aún no llegan al servidor
-                const pendientes = window.appInstance?.ventasManager?.estadoSync?.pendientes || 0;
-                const mensaje = pendientes > 0
-                    ? `Hay ${pendientes} venta(s) sin enviar al servidor. Si cierras sesión ahora, se quedarán en este equipo hasta que la misma cuenta vuelva a entrar aquí. ¿Cerrar sesión de todos modos?`
-                    : '¿Cerrar sesión?';
-                if (await dialogos.confirmar(mensaje, { titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión', tipo: pendientes > 0 ? 'advertencia' : 'pregunta' })) {
-                    try {
-                        await window.auth.signOut();
-                    } catch (error) {
-                        dialogos.error(mensajeDeError('SES-002', 'No se pudo cerrar la sesión. Revisa tu conexión e intenta de nuevo', error));
-                    }
-                }
-            });
+            btnConfigLogout.addEventListener('click', () => window.pedirCierreDeSesion());
         }
 
         // ── Meta de ventas diaria ──
@@ -518,7 +506,12 @@ export class ConfiguracionManager {
         if (btnGuardarMeta) {
             btnGuardarMeta.addEventListener('click', async () => {
                 const inputMeta = document.getElementById('inputMetaVentas');
-                const valor     = parseFloat(inputMeta?.value) || 0;
+                const valor     = leerNumero(inputMeta?.value);
+                if (!(valor >= 0)) {
+                    dialogos.advertencia('Escribe la meta diaria con un número de 0 o más (0 = sin meta).');
+                    inputMeta?.focus();
+                    return;
+                }
 
                 btnGuardarMeta.disabled    = true;
                 btnGuardarMeta.textContent = 'Guardando...';

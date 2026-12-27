@@ -176,28 +176,46 @@ export class VentasManager {
      * @param {(ventas, estado) => void} callback  estado = { pendientes, idsPendientes, desdeCache }
      */
     iniciarEscucha(callback) {
-        const claveVentana = `ventas:ventana${VENTANA_VENTAS_DIAS}`, claveFiado = 'ventas:fiado';
-        // B-06: las dos escuchas piden los mismos cambios; en grupo se cobran una sola vez
-        const grupo = { nombre: 'ventas', claves: [claveVentana, claveFiado] };
-        this.primerDia = primerDiaDeVentana(Reloj.ahora());
-        const recientes = StorageManager.escuchar(STORAGE_KEYS.VENTAS, (ventas, estado) => {
-            this.ventas     = ventas;
-            this.estadoSync = estado;
-            if (callback) callback(ventas, estado);
-        }, {
-            metadata: true,
-            donde: [['fecha', '>=', inicioDeVentanaISO(Reloj.ahora())]],
-            orden: ['fecha', 'desc'],
-            grupo,
-            incremental: claveVentana   // solo se cobra lo nuevo (las ventas no se modifican ni se borran)
+        // D-08: Firestore reordena la consulta completa con cada venta. Las de hoy y ayer
+        // van en su propia escucha, para que cobrar no recorra 45 días de historial.
+        const claveRecientes = 'ventas:recientes', claveAnteriores = `ventas:anteriores${VENTANA_VENTAS_DIAS}`;
+        const claveFiado = 'ventas:fiado';
+        StorageManager.heredarMarca(`ventas:ventana${VENTANA_VENTAS_DIAS}`, [claveRecientes, claveAnteriores]);
+        // B-06: las escuchas piden los mismos cambios; en grupo se cobran una sola vez
+        const grupo = { nombre: 'ventas', claves: [claveRecientes, claveAnteriores, claveFiado] };
+        const ahora = Reloj.ahora();
+        const corte = inicioDeVentanaISO(ahora, 1);
+        this.primerDia = primerDiaDeVentana(ahora);
+
+        const partes = { recientes: null, anteriores: null };
+        const alRecibir = (parte) => (ventas, estado) => {
+            partes[parte] = { ventas, estado };
+            const { recientes, anteriores } = partes;
+            if (!recientes || !anteriores) return;   // nunca se muestra media lista
+            this.ventas = recientes.ventas.concat(anteriores.ventas);
+            const idsPendientes = recientes.estado.idsPendientes.concat(anteriores.estado.idsPendientes);
+            this.estadoSync = {
+                pendientes: idsPendientes.length,
+                idsPendientes,
+                desdeCache: recientes.estado.desdeCache || anteriores.estado.desdeCache
+            };
+            if (callback) callback(this.ventas, this.estadoSync);
+        };
+        // Solo se cobra lo nuevo (las ventas no se modifican ni se borran)
+        const opciones = { metadata: true, orden: ['fecha', 'desc'], grupo };
+        const recientes = StorageManager.escuchar(STORAGE_KEYS.VENTAS, alRecibir('recientes'), {
+            ...opciones, donde: [['fecha', '>=', corte]], incremental: claveRecientes
+        });
+        const anteriores = StorageManager.escuchar(STORAGE_KEYS.VENTAS, alRecibir('anteriores'), {
+            ...opciones, donde: [['fecha', '>=', inicioDeVentanaISO(ahora)], ['fecha', '<', corte]], incremental: claveAnteriores
         });
         const fiado = StorageManager.escuchar(STORAGE_KEYS.VENTAS, (ventas) => {
             this.ventasFiado = ventas;
             if (callback) callback(this.ventas, this.estadoSync);
         }, { donde: [['metodoPago', '==', 'fiado']], orden: null, incremental: claveFiado, grupo });
 
-        this.unsubscribe = () => { recientes.detener(); fiado.detener(); };
-        return Promise.all([recientes.primera, fiado.primera]).then(() => this.ventas);
+        this.unsubscribe = () => { recientes.detener(); anteriores.detener(); fiado.detener(); };
+        return Promise.all([recientes.primera, anteriores.primera, fiado.primera]).then(() => this.ventas);
     }
 
     detenerEscucha() {
@@ -482,6 +500,10 @@ export class VentasManager {
      */
     agregarConValidacion(producto, { cantidad = 1, gramos = 0, precio = 0 } = {}) {
         if (!producto) return { success: false, message: 'Seleccione un producto' };
+        // Un precio dañado se lee como 0: no se debe regalar el producto (D-03)
+        if (producto.datosDanados?.includes('precio de venta')) {
+            return { success: false, message: `"${producto.nombre}" no tiene un precio válido. Corrígelo en Productos antes de venderlo.` };
+        }
         const permiteSin = this.permiteSinExistencias();
 
         if (producto.esGranel) {
@@ -1167,7 +1189,7 @@ export class VentasManager {
      * auditoría se aplican juntos o ninguno.
      */
     async _guardarSinConexion(ctx) {
-        const { ventaRef, items, total, metodoPago, infoTarjeta, cobroConfirmado, usuario, firma, consumo, venta } = ctx;
+        const { items, total, metodoPago, infoTarjeta, cobroConfirmado, usuario, firma, consumo, venta } = ctx;
 
         if (!(await StorageManager.persistenciaActiva())) {
             throw errorNegocio(
@@ -1571,6 +1593,7 @@ export class VentasManager {
                     ventaOriginalId: ventaId,
                     devuelto:        nuevoDevuelto,
                     totalDevuelto:   redondearMoneda((Number(control.totalDevuelto) || 0) + importe),
+                    ultimaDevolucionId: devolucionRef.id,   // las reglas ligan el control con ESTA devolución
                     updatedAt:       StorageManager.marcaServidor()
                 });
 

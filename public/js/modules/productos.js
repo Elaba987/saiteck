@@ -8,7 +8,8 @@ import {
 } from './codigos.js';
 import {
     leerNumero, leerClave, redondearCantidad, redondearMoneda, errorNegocio, resultadoError, sinDuplicar, stockVisible,
-    exigirAutorizacion, aCSV, perfilActual, mismoDia, veCostos
+    exigirAutorizacion, aCSV, perfilActual, mismoDia, veCostos,
+    sinAcentos
 } from './util.js';
 import { LIMITES, exigirLargo, exigirTope } from './limites.js';
 
@@ -22,9 +23,6 @@ const DOC_CONTADOR_CODIGOS = 'codigosInternos';   // serie 2: asignados al regis
 const DOC_CONTADOR_NUEVOS  = 'codigosNuevos';     // serie 3: «Crear códigos nuevos» para etiquetas
 const COLECCION_ENTRADAS   = 'entradasMercancia';
 const INTENTOS_CODIGO      = 50;
-
-/** Texto sin acentos ni mayúsculas, para comparar lo que escribe el cajero */
-const normalizar = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 const esVacio = (v) => v === undefined || v === null || String(v).trim() === '';
 
@@ -109,6 +107,24 @@ function validarProducto(p, revisar) {
     }
 }
 
+/**
+ * D-03: un producto dañado en la base (sin precio, con texto donde va un número)
+ * no debe impedir abrir la tienda. Se lee como 0 y se marca en `datosDanados`
+ * para que se corrija al editarlo; lo guardado no se toca.
+ */
+export function repararProducto(p) {
+    const danados = [];
+    const sano = { ...p };
+    for (const campo of ['precioCompra', 'precioVenta', 'stock']) {
+        if (typeof p[campo] === 'number' && Number.isFinite(p[campo])) continue;
+        const n = leerNumero(p[campo]);
+        sano[campo] = Number.isFinite(n) ? n : 0;
+        danados.push(ETIQUETAS_CAMPO[campo]);
+    }
+    if (typeof p.nombre !== 'string') { sano.nombre = String(p.nombre ?? '(sin nombre)'); danados.push('nombre'); }
+    return danados.length ? { ...sano, datosDanados: danados } : p;
+}
+
 /** Motivos de una baja de inventario (N-03) */
 export const MOTIVOS_BAJA = {
     danado:   'Dañado',
@@ -139,8 +155,8 @@ export class ProductosManager {
         // Sincronización incremental: solo se cobran los productos que cambiaron
         // (los borrados llegan por su marca en 'eliminados')
         const prod = StorageManager.escuchar(STORAGE_KEYS.PRODUCTOS, (productos) => {
-            this.productos = productos;
-            if (callback) callback(productos);
+            this.productos = productos.map(repararProducto);
+            if (callback) callback(this.productos);
         }, { incremental: STORAGE_KEYS.PRODUCTOS, borrables: true });
         const bajas = StorageManager.escuchar(STORAGE_KEYS.BAJAS, (lista) => {
             this.bajas = lista;
@@ -319,7 +335,7 @@ export class ProductosManager {
         if (nuevoProducto.stockMinimo === null) delete nuevoProducto.stockMinimo;   // sin mínimo: no se guarda el campo
         if (esGranel) nuevoProducto.precioKilo = nuevoProducto.precioVenta;
 
-        return sinDuplicar(this._enCurso, `crear:${claveAutomatica ? 'auto:' + normalizar(nuevoProducto.nombre) : nuevoProducto.clave}`, async () => {
+        return sinDuplicar(this._enCurso, `crear:${claveAutomatica ? 'auto:' + sinAcentos(nuevoProducto.nombre) : nuevoProducto.clave}`, async () => {
             try {
                 const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS);
                 let claveFinal = nuevoProducto.clave;
@@ -383,7 +399,8 @@ export class ProductosManager {
         try {
             const campos = convertirCampos(datos);
             cambiosPedidos = Object.fromEntries(Object.entries(campos).filter(([k, v]) =>
-                v !== valorDe(base, k)
+                // Un dato dañado se guarda aunque se deje el 0 con el que se muestra (D-03)
+                v !== valorDe(base, k) || base.datosDanados?.includes(ETIQUETAS_CAMPO[k])
             ));
         } catch (error) {
             return resultadoError(error, 'Error al actualizar producto', 'PRD-003');
@@ -421,7 +438,7 @@ export class ProductosManager {
                 await StorageManager.runTransaction(async tx => {
                     const snap = await tx.get(ref);
                     if (!snap.exists) throw errorNegocio('El producto ya no existe');
-                    const actual = snap.data();
+                    const { datosDanados: _danados, ...actual } = repararProducto(snap.data());
 
                     for (const [campo, valor] of Object.entries(cambiosPedidos)) {
                         const deBase   = valorDe(base, campo);
@@ -918,9 +935,9 @@ export class ProductosManager {
     }
 
     buscar(termino) {
-        const busqueda = String(termino ?? '').toLowerCase();
+        const busqueda = sinAcentos(termino);
         return this.productos.filter(p =>
-            String(p.nombre ?? '').toLowerCase().includes(busqueda) ||
+            sinAcentos(p.nombre).includes(busqueda) ||
             String(p.clave ?? '').includes(busqueda)
         );
     }
@@ -932,14 +949,14 @@ export class ProductosManager {
      * nombre que contiene las palabras.
      */
     buscarSugerencias(termino, limite = 8) {
-        const q = normalizar(termino);
+        const q = sinAcentos(termino);
         if (!q) return [];
         const palabras = q.split(/\s+/);
 
         const puntuados = [];
         for (const p of this.productos) {
             const clave  = String(p.clave ?? '');
-            const nombre = normalizar(p.nombre);
+            const nombre = sinAcentos(p.nombre);
             let puntos = 0;
             if (clave === q)                                    puntos = 100;
             else if (/^\d+$/.test(q) && clave.startsWith(q))   puntos = 80;

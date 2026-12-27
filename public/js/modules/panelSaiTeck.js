@@ -305,6 +305,7 @@ export class PanelSaiTeck {
             this.ui.exito(cuerpo.accion === 'cambiarAcceso' ? (r.accesoHasta ? `Acceso hasta el ${fechaTexto(r.accesoHasta)}` : 'La cuenta ya no vence')
                 : cuerpo.accion !== 'registrarPago' ? 'Guardado'
                 : r.accesoHasta ? `Pago registrado. Acceso hasta el ${fechaTexto(r.accesoHasta)}`
+                : r.sinExtender ? `Pago registrado. Su ficha no tiene cobro periódico: el acceso sigue hasta el ${fechaTexto(r.sinExtender)}. Cámbialo en «Prueba y vencimiento» si corresponde.`
                 : r.proximoPago ? `Pago registrado. Próximo pago: ${fechaTexto(r.proximoPago)}` : 'Pago registrado');
             if (cuerpo.solicitudId) await this._cargarSolicitudes();
             else await this._cargarClientes();

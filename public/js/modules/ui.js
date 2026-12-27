@@ -29,14 +29,10 @@ export class UIManager {
 
     // === NAVEGACIÓN ===
     mostrarSeccion(seccionId) {
-        if (seccionId !== 'administracion') {
-            if (window.appInstance && window.appInstance.usuariosManager) {
-                const usuarioActual = window.appInstance.usuariosManager.obtenerUsuarioActual();
-                if (usuarioActual && !window.appInstance.usuariosManager.tienePermiso(seccionId)) {
-                    this.advertencia('No tienes permiso para acceder a esta sección');
-                    return;
-                }
-            }
+        const usuarios = window.appInstance?.usuariosManager;
+        if (usuarios?.obtenerUsuarioActual() && !usuarios.tienePermiso(seccionId)) {
+            this.advertencia('No tienes permiso para acceder a esta sección');
+            return;
         }
 
         document.querySelectorAll('.section').forEach(section => {
@@ -71,6 +67,9 @@ export class UIManager {
             }
         }
     }
+
+    /** El gráfico guarda las cifras del reporte: no debe pasar a otro perfil */
+    olvidarGrafico() { this._graficoActual = null; }
 
     actualizarMenuActivo(seccionId) {
         document.querySelectorAll('.menu-item').forEach(item => {
@@ -196,7 +195,7 @@ export class UIManager {
             return `
                 <tr>
                     <td>${esc(producto.clave)}</td>
-                    <td>${esc(producto.nombre)}${granelBadge}</td>
+                    <td>${esc(producto.nombre)}${granelBadge}${producto.datosDanados ? ` <span class="badge badge-warning" title="Falta o no es válido: ${esc(producto.datosDanados.join(', '))}. Edita el producto para corregirlo.">⚠️ Revisar datos</span>` : ''}</td>
                     ${veCostos ? `<td>$${producto.precioCompra.toFixed(2)}</td>` : ''}
                     <td>${precioTexto}</td>
                     <td class="${stockBajo ? 'low-stock' : ''}"${stockBajo ? ' title="Por debajo de su mínimo: toca pedirlo"' : ''}>${stockTexto}${porConciliar}</td>
@@ -288,9 +287,9 @@ export class UIManager {
                         <div class="venta-item-side">
                             <strong class="venta-item-total">$${item.subtotal.toFixed(2)}</strong>
                             <button class="btn btn-secondary btn-sm" title="Cambiar gramos o precio"
-                                onclick="window.appInstance.editarGranelCarrito(${index})">✏️ Editar</button>
+                                data-carrito="editar" data-indice="${index}">✏️ Editar</button>
                             <button class="btn btn-danger btn-sm"
-                                onclick="window.appInstance.eliminarDelCarrito(${index})">🗑️ Quitar</button>
+                                data-carrito="quitar" data-indice="${index}">🗑️ Quitar</button>
                         </div>
                     </div>
                 `;
@@ -301,16 +300,16 @@ export class UIManager {
                     <div class="venta-item-main">
                         <strong>${esc(item.producto.nombre)}</strong>
                         <div class="qty-control">
-                            <button class="btn-cantidad" onclick="window.appInstance.disminuirCantidadCarrito(${index})" title="Disminuir cantidad">−</button>
+                            <button type="button" class="btn-cantidad" data-carrito="menos" data-indice="${index}" title="Disminuir cantidad" aria-label="Disminuir cantidad">−</button>
                             <strong class="qty-value">${item.cantidad}</strong>
-                            <button class="btn-cantidad" onclick="window.appInstance.aumentarCantidadCarrito(${index})" title="Aumentar cantidad">+</button>
+                            <button type="button" class="btn-cantidad" data-carrito="mas" data-indice="${index}" title="Aumentar cantidad" aria-label="Aumentar cantidad">+</button>
                             <span>× $${item.producto.precioVenta.toFixed(2)}</span>
                         </div>
                     </div>
                     <div class="venta-item-side">
                         <strong class="venta-item-total">$${item.subtotal.toFixed(2)}</strong>
                         <button class="btn btn-danger btn-sm"
-                            onclick="window.appInstance.eliminarDelCarrito(${index})">🗑️ Quitar</button>
+                            data-carrito="quitar" data-indice="${index}">🗑️ Quitar</button>
                     </div>
                 </div>
             `;
@@ -422,7 +421,7 @@ export class UIManager {
         const htmlAviso = this._avisoHistorico(reporte);
         const htmlStats = htmlAviso + `
             <div class="stats-grid">
-                <div class="stat-card is-clickable" id="statTotalVentas" role="button" tabindex="0" aria-label="Ver tickets de ventas">
+                <div class="stat-card is-clickable" id="statTotalVentas" role="button" tabindex="0" title="Ver tickets de ventas">
                     <h4>Total Ventas</h4>
                     ${cifraTarjeta(reporte.cantidadVentas)}
                 </div>
@@ -479,7 +478,7 @@ export class UIManager {
             <div id="seccionRankingProductos" class="glass-panel hidden">
                 <h4>Ranking de Productos Vendidos</h4>
                 <div class="form-group field-narrow">
-                    <label>Ordenar por:</label>
+                    <label for="ordenRankingProductos">Ordenar por:</label>
                     <select id="ordenRankingProductos">
                         <option value="mayor">Mayor cantidad vendida</option>
                         <option value="menor">Menor cantidad vendida</option>
@@ -1005,18 +1004,18 @@ export class UIManager {
                         </label>
                         <div class="form-row form-row-compact">
                             <div class="form-group">
-                                <label>Cantidad recibida</label>
-                                <input type="number" min="0" class="input-cantidad-recibida"
+                                <label for="recibido_${esc(item.productoId || item.productoClave)}">Cantidad recibida</label>
+                                <input type="number" min="0" class="input-cantidad-recibida" id="recibido_${esc(item.productoId || item.productoClave)}"
                                        step="${esGranel(item) || !Number.isInteger(Number(item.cantidad)) ? '0.001' : '1'}"
                                        value="${esc(item.cantidad)}" data-clave="${esc(item.productoClave)}"
                                        data-producto-id="${esc(item.productoId || '')}"
                                        data-nombre="${esc(item.productoNombre)}">
                             </div>
                             <div class="form-group ${vePrecios ? '' : 'hidden'}">
-                                <label>Precio de compra real</label>
-                                <input type="number" step="0.01" min="0" class="input-precio-recibido"
+                                <label for="precio_${esc(item.productoId || item.productoClave)}">Precio de compra real</label>
+                                <input type="number" step="0.01" min="0" class="input-precio-recibido" id="precio_${esc(item.productoId || item.productoClave)}"
                                        value="${esc(item.precioCompra)}">
-                                <small class="field-hint">Solo aplica a este pedido, no cambia el precio en Productos.</small>
+                                <small class="field-hint">Si cambió, al confirmar eliges si también se actualiza el costo del producto.</small>
                             </div>
                         </div>
                     </div>

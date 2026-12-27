@@ -175,8 +175,8 @@
         },
         completo: {
             nombre: 'paquete Completo',
-            precio: 'El paquete <b>Completo</b> cuesta <b>$350 en un solo pago</b> y trae 500 productos. Es gratis si contratas el plan anual o la licencia permanente.',
-            incluye: 'El <b>Completo</b> trae <b>500 productos</b> con código de barras y precio de venta sugerido, y te ayudamos con la configuración inicial de tu cuenta. Cuesta $350 en un solo pago y es gratis con el plan anual o la licencia permanente.',
+            precio: 'El paquete <b>Completo</b> cuesta <b>$350 en un solo pago</b> y trae 500 productos. Es gratis con la licencia permanente.',
+            incluye: 'El <b>Completo</b> trae <b>500 productos</b> con código de barras y precio de venta sugerido, y te ayudamos con la configuración inicial de tu cuenta. Cuesta $350 en un solo pago y es gratis con la licencia permanente.',
             chips: ['¿Qué trae la licencia?', '¿Cómo se usa la clave?', 'Quiero contratar']
         },
         extra: {
@@ -259,12 +259,12 @@
         { id: 'seguridad', claves: [['seguridad']], peso: 1, r: [
             'Tu información se guarda en la nube: si se descompone tu equipo, entras desde otro y todo sigue ahí. La ven tú y las personas a las que des acceso, y cada empleado entra con su propio NIP y ve solo lo que tú le permites. El administrador de SaiTeck tiene acceso técnico y solo lo usa para darte soporte cuando lo pides, corregir fallas o atender un problema de seguridad. Lee el <a href="aviso-de-privacidad.html">aviso de privacidad</a>.'] },
         { id: 'internet', claves: [['internet']], peso: 1, r: [
-            'SaiTeck necesita internet para sincronizar tus datos entre dispositivos. Si se recarga la página o se cierra el navegador a mitad de una venta, la venta que estabas capturando no se pierde. El cobro con tarjeta sí necesita conexión.'] },
+            'Sí, puedes <b>seguir vendiendo sin internet</b> en el equipo donde ya habías entrado: las ventas se guardan ahí y se sincronizan solas al volver la conexión. Necesitas internet para entrar por primera vez, ver los cambios de otros dispositivos y cobrar con tarjeta.'] },
         { id: 'usuarios_general', claves: [['usuario']], peso: 0.8, r: [
             'Cada persona entra con su propio NIP de 4 dígitos y tú decides qué puede ver, crear o borrar. Usuarios adicionales al administrador: Básico 1, Pro 3 y licencia 5. ¿Necesitas más? $49 al mes cada uno ($490 en pago único con la licencia).'],
           chips: ['¿Qué plan me conviene?'] },
         { id: 'paquetes', claves: [['paquete'], ['capturar'], ['mano']], peso: 1, r: [
-            'Con un <b>paquete de productos</b> no capturas producto por producto: recibes una clave de un solo uso que carga productos comunes a tu SaiTeck, con código de barras y precio sugerido. Hay tres:<br>• <b>Arranque:</b> 100 productos, $125<br>• <b>Tienda:</b> 250 productos, $250<br>• <b>Completo:</b> 500 productos, $350 (gratis con el plan anual o la licencia)<br>Todos son pago único.'],
+            'Con un <b>paquete de productos</b> no capturas producto por producto: recibes una clave de un solo uso que carga productos comunes a tu SaiTeck, con código de barras y precio sugerido. Hay tres:<br>• <b>Arranque:</b> 100 productos, $125<br>• <b>Tienda:</b> 250 productos, $250<br>• <b>Completo:</b> 500 productos, $350 (gratis con la licencia)<br>Todos son pago único.'],
           chips: ['¿Cómo se usa la clave?', '¿Puedo editar los productos?'] },
         { id: 'clave', claves: [['clave'], ['como', 'usa']], peso: 0.9, r: [
             'Es muy sencillo: compras tu paquete, recibes una clave de un solo uso, la escribes en SaiTeck, revisas la lista y la cargas. Antes de cargarlos puedes ajustar los productos a tu tienda.'] },
@@ -281,7 +281,7 @@
         { id: 'personalizar', claves: [['personalizar']], peso: 0.9, r: [
             'Puedes poner los colores de tu negocio en el sistema, y se ven igual en todos tus dispositivos.'] },
         { id: 'anual', claves: [['anual']], peso: 0.8, accion: 'contacto', r: [
-            'Con el plan anual el paquete de productos Completo te sale gratis. Para conocer el precio del plan anual escríbenos por {contacto}.'] },
+            'Por ahora los planes Básico y Pro se pagan cada mes, sin plazo forzoso. Si prefieres pagar una sola vez, está la <b>licencia permanente</b>. Cualquier duda, escríbenos por {contacto}.'] },
         // Lo que no está confirmado públicamente: siempre a contacto, sin inventar
         { id: 'factura', claves: [['factura']], peso: 1, accion: 'contacto', r: [
             'Sobre facturación e IVA te contestamos directo para darte el dato exacto. Escríbenos por {contacto}. Por ahora te puedo decir que los precios de los planes y de la licencia ya incluyen IVA.'] },

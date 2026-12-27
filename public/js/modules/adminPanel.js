@@ -1,7 +1,11 @@
 // adminPanel.js - Módulo de UI para el panel de administración y auditoría
 
-import { TIPOS_OPERACION, CATEGORIAS_OPERACION, LIMITE_REGISTROS, detallesLegibles } from './auditoria.js';
+import { TIPOS_OPERACION, CATEGORIAS_OPERACION, LIMITE_HISTORIAL, detallesLegibles } from './auditoria.js';
 import { escaparHTML as esc } from './util.js';
+import { dialogos } from './dialogos.js';
+
+/** Filas que se dibujan a la vez; el archivo CSV siempre lleva todos los registros encontrados */
+const MAX_FILAS_PANTALLA = 1000;
 
 // Íconos por categoría, usados tanto en las tarjetas de estadísticas como en
 // los chips de filtro. Debe mantenerse en sincronía con las categorías
@@ -29,6 +33,8 @@ export class AdminPanelManager {
 
         this._escuchaActiva = false;
         this._unsubAudit    = null;
+        this._historial     = null;   // periodo consultado al servidor (D-07): { registros, truncado } o { error }
+        this._consulta      = 0;      // la respuesta de una consulta ya reemplazada se descarta
     }
 
     _filtrosPorDefecto() {
@@ -46,6 +52,7 @@ export class AdminPanelManager {
         // El panel se vuelve a dibujar con los filtros por defecto: el estado
         // interno debe coincidir con lo que se ve (y con lo que se exporta).
         this._filtros = this._filtrosPorDefecto();
+        this._historial = null;
         this._vistaActual = 'tabla';
 
         this._unsubAudit = this.auditoriaManager.iniciarEscucha(() => {
@@ -54,7 +61,7 @@ export class AdminPanelManager {
 
         // La primera carga del listener basta (antes se leía otra vez con cargarRegistros)
         await this.auditoriaManager.primeraCarga;
-        this.renderizarPanel();
+        if (this._escuchaActiva) this.renderizarPanel();   // pudo salir del panel mientras cargaba
     }
 
     desactivar() {
@@ -63,6 +70,12 @@ export class AdminPanelManager {
             this._unsubAudit = null;
         }
         this._escuchaActiva = false;
+        this._historial = null;
+        this._consulta++;
+        // Nada de la auditoría se queda en la página al salir del panel (W-02)
+        this.auditoriaManager.registros = [];
+        const contenedor = document.getElementById('adminPanelContenido');
+        if (contenedor) contenedor.innerHTML = '';
     }
 
     // ─── RENDER PRINCIPAL ─────────────────────────────────────────────────
@@ -110,7 +123,7 @@ export class AdminPanelManager {
                     <!-- Fila 1: Periodo y Usuario -->
                     <div class="admin-filtros-row">
                         <div class="form-group">
-                            <label>📅 Periodo</label>
+                            <label for="adminFiltroPeriodo">📅 Periodo</label>
                             <select id="adminFiltroPeriodo">
                                 <option value="dia">Hoy</option>
                                 <option value="semana">Última semana</option>
@@ -123,7 +136,7 @@ export class AdminPanelManager {
                         </div>
 
                         <div class="form-group">
-                            <label>👤 Usuario</label>
+                            <label for="adminFiltroUsuario">👤 Usuario</label>
                             <select id="adminFiltroUsuario">
                                 <option value="">Todos los usuarios</option>
                                 ${usuarios.map(u => `
@@ -135,18 +148,18 @@ export class AdminPanelManager {
 
                     <!-- Fechas dinámicas -->
                     <div id="adminFechaEspecificaGroup" class="form-group hidden">
-                        <label>Seleccionar fecha</label>
+                        <label for="adminFechaEspecifica">Seleccionar fecha</label>
                         <input type="date" id="adminFechaEspecifica" class="field-narrow">
                     </div>
 
                     <div id="adminRangoFechasGroup" class="hidden">
                         <div class="admin-filtros-row">
                             <div class="form-group">
-                                <label>Fecha inicio</label>
+                                <label for="adminFechaInicio">Fecha inicio</label>
                                 <input type="date" id="adminFechaInicio">
                             </div>
                             <div class="form-group">
-                                <label>Fecha fin</label>
+                                <label for="adminFechaFin">Fecha fin</label>
                                 <input type="date" id="adminFechaFin">
                             </div>
                         </div>
@@ -154,13 +167,13 @@ export class AdminPanelManager {
 
                     <!-- Fila 2: Categorías -->
                     <div class="form-group">
-                        <label>
+                        <label id="etiquetaCategorias">
                             🏷️ Categorías
                             <span class="label-hint">(vacío = todas)</span>
                         </label>
-                        <div class="admin-chips-group" id="adminCategoriasChips">
+                        <div class="admin-chips-group" id="adminCategoriasChips" role="group" aria-labelledby="etiquetaCategorias">
                             ${CATEGORIAS_OPERACION.map(cat => `
-                                <button type="button" class="admin-chip" data-categoria="${cat}" data-activo="false">
+                                <button type="button" class="admin-chip" data-categoria="${cat}" data-activo="false" aria-pressed="false">
                                     ${this._iconoCategoria(cat)} ${cat}
                                 </button>
                             `).join('')}
@@ -169,13 +182,13 @@ export class AdminPanelManager {
 
                     <!-- Fila 3: Tipos de operación -->
                     <div class="form-group">
-                        <label>
+                        <label id="etiquetaTipos">
                             ⚙️ Tipos de operación
                             <span class="label-hint">(vacío = todos)</span>
                         </label>
-                        <div class="admin-chips-group" id="adminTiposChips">
+                        <div class="admin-chips-group" id="adminTiposChips" role="group" aria-labelledby="etiquetaTipos">
                             ${Object.entries(TIPOS_OPERACION).map(([key, val]) => `
-                                <button type="button" class="admin-chip admin-chip-sm" data-tipo="${key}" data-activo="false"
+                                <button type="button" class="admin-chip admin-chip-sm" data-tipo="${key}" data-activo="false" aria-pressed="false"
                                         title="${val.categoria}">
                                     ${val.icono} ${val.label}
                                 </button>
@@ -213,7 +226,7 @@ export class AdminPanelManager {
         `;
 
         this._bindFiltros();
-        this._renderizarResultados();
+        this._consultarHistorial();   // una tienda muy activa puede pasar del límite en un solo día
     }
 
     // ─── BINDING DE EVENTOS ───────────────────────────────────────────────
@@ -228,10 +241,8 @@ export class AdminPanelManager {
         });
 
         // Cambio de periodo
-        document.getElementById('adminFiltroPeriodo')?.addEventListener('change', (e) => {
-            this._filtros.periodo = e.target.value;
-            this._actualizarVisibildadFechas();
-        });
+        // D-12: elegir un periodo solo muestra sus fechas; los filtros cambian con "Aplicar"
+        document.getElementById('adminFiltroPeriodo')?.addEventListener('change', () => this._actualizarVisibilidadFechas());
 
         // Chips de categorías
         document.getElementById('adminCategoriasChips')?.addEventListener('click', (e) => {
@@ -240,6 +251,7 @@ export class AdminPanelManager {
             const activo = chip.dataset.activo === 'true';
             chip.dataset.activo = (!activo).toString();
             chip.classList.toggle('active', !activo);
+            chip.setAttribute('aria-pressed', String(!activo));
         });
 
         // Chips de tipos
@@ -249,12 +261,12 @@ export class AdminPanelManager {
             const activo = chip.dataset.activo === 'true';
             chip.dataset.activo = (!activo).toString();
             chip.classList.toggle('active', !activo);
+            chip.setAttribute('aria-pressed', String(!activo));
         });
 
         // Botones
         document.getElementById('btnAplicarFiltrosAdmin')?.addEventListener('click', () => {
-            this._recopilarFiltros();
-            this._renderizarResultados();
+            this._aplicarFiltros();
         });
 
         document.getElementById('btnLimpiarFiltrosAdmin')?.addEventListener('click', () => {
@@ -262,8 +274,9 @@ export class AdminPanelManager {
         });
 
         document.getElementById('btnExportarAuditoria')?.addEventListener('click', () => {
-            const registros = this.auditoriaManager.filtrar(this._filtros);
-            this.auditoriaManager.exportarCSV(registros);
+            // W-02: el permiso se comprueba al descargar, no solo al abrir el panel
+            if (!this.usuariosManager.tienePermiso('administracion')) return;
+            this.auditoriaManager.exportarCSV(this._registrosFiltrados());
         });
 
         // C-15: recalcular el resumen de un día antiguo (venta sincronizada tarde)
@@ -287,10 +300,68 @@ export class AdminPanelManager {
         });
     }
 
-    _actualizarVisibildadFechas() {
-        const p = this._filtros.periodo;
+    _actualizarVisibilidadFechas() {
+        const p = document.getElementById('adminFiltroPeriodo')?.value;
         document.getElementById('adminFechaEspecificaGroup')?.classList.toggle('hidden', p !== 'fecha');
         document.getElementById('adminRangoFechasGroup')?.classList.toggle('hidden', p !== 'rango');
+    }
+
+    async _aplicarFiltros() {
+        const valor = id => document.getElementById(id)?.value || '';
+        const periodo = valor('adminFiltroPeriodo');
+        if (periodo === 'fecha' && !valor('adminFechaEspecifica')) {
+            dialogos.advertencia('Elige la fecha que quieres consultar.');
+            return;
+        }
+        if (periodo === 'rango') {
+            const inicio = valor('adminFechaInicio'), fin = valor('adminFechaFin');
+            if (!inicio || !fin) { dialogos.advertencia('Elige la fecha de inicio y la fecha de fin.'); return; }
+            if (inicio > fin) { dialogos.advertencia('La fecha de inicio debe ser anterior a la fecha de fin.'); return; }
+        }
+        this._recopilarFiltros();
+        await this._consultarHistorial();
+    }
+
+    /**
+     * D-07: la escucha solo trae los registros más recientes. Si el periodo empieza
+     * antes que el más antiguo de ellos, lo que falta se pide al servidor.
+     */
+    async _consultarHistorial() {
+        const consulta = ++this._consulta;
+        this._historial = null;
+        const { inicio, fin } = this.auditoriaManager.rangoDeFiltros(this._filtros);
+        const masAntiguo = this.auditoriaManager.fechaMasAntigua();
+        const falta = this.auditoriaManager.estaTruncado() && (!inicio || inicio < masAntiguo);
+        if (falta) {
+            const contador = document.getElementById('adminResultadosCount');
+            if (contador) contador.textContent = 'Consultando registros anteriores…';
+            let historial;
+            try {
+                historial = await this.auditoriaManager.consultarHistorial({ inicio, fin });
+            } catch (error) {
+                console.error('[Auditoría] No se pudo consultar el historial:', error);
+                historial = { registros: [], error: true };
+            }
+            if (consulta !== this._consulta) return;
+            this._historial = historial;
+        }
+        this._renderizarResultados();
+    }
+
+    /** Los registros que se están mostrando: exactamente los que se exportan */
+    _registrosFiltrados() {
+        const recientes = this.auditoriaManager.registros;
+        const extra = this._historial?.registros || [];
+        const base = extra.length
+            ? [...new Map([...extra, ...recientes].map(r => [r.id, r])).values()].sort((a, b) => b.fecha.localeCompare(a.fecha))
+            : recientes;
+        return this.auditoriaManager.filtrar(this._filtros, base);
+    }
+
+    _avisoDeLimite() {
+        if (this._historial?.error) return ' — no se pudieron consultar los registros anteriores; revisa tu conexión y aplica de nuevo';
+        if (this._historial?.truncado) return ` — el periodo tiene más de ${LIMITE_HISTORIAL.toLocaleString('es-MX')}: se consultan los más recientes; elige un periodo más corto`;
+        return '';
     }
 
     _recopilarFiltros() {
@@ -317,32 +388,34 @@ export class AdminPanelManager {
         const periodoEl = document.getElementById('adminFiltroPeriodo');
         if (periodoEl) periodoEl.value = 'dia';
 
-        const usuarioEl = document.getElementById('adminFiltroUsuario');
-        if (usuarioEl) usuarioEl.value = '';
+        for (const id of ['adminFiltroUsuario', 'adminFechaEspecifica', 'adminFechaInicio', 'adminFechaFin']) {
+            const campo = document.getElementById(id);
+            if (campo) campo.value = '';
+        }
 
         document.querySelectorAll('.admin-chip').forEach(c => {
             c.dataset.activo = 'false';
             c.classList.remove('active');
+            c.setAttribute('aria-pressed', 'false');
         });
 
-        this._actualizarVisibildadFechas();
-        this._renderizarResultados();
+        this._actualizarVisibilidadFechas();
+        this._consultarHistorial();
     }
 
     // ─── RENDER DE RESULTADOS ─────────────────────────────────────────────
 
     _renderizarResultados() {
-        const registros  = this.auditoriaManager.filtrar(this._filtros);
+        const registros  = this._registrosFiltrados();
         const stats      = this.auditoriaManager.generarEstadisticas(registros);
         const countEl    = document.getElementById('adminResultadosCount');
         const contenedor = document.getElementById('adminRegistrosContainer');
 
         if (countEl) {
             const plural = registros.length !== 1 ? 's' : '';
-            const aviso  = this.auditoriaManager.estaTruncado()
-                ? ` — solo se consultan los ${LIMITE_REGISTROS} más recientes; puede haber anteriores`
-                : '';
-            countEl.textContent = `${registros.length} registro${plural} encontrado${plural}${aviso}`;
+            const visibles = registros.length > MAX_FILAS_PANTALLA
+                ? ` — se muestran los ${MAX_FILAS_PANTALLA.toLocaleString('es-MX')} más recientes; el CSV los incluye todos` : '';
+            countEl.textContent = `${registros.length} registro${plural} encontrado${plural}${visibles}${this._avisoDeLimite()}`;
         }
 
         this._renderizarStatsCards(stats);
@@ -364,9 +437,9 @@ export class AdminPanelManager {
         }
 
         if (this._vistaActual === 'linea') {
-            contenedor.innerHTML = this._renderizarLineaTiempo(registros);
+            contenedor.innerHTML = this._renderizarLineaTiempo(registros.slice(0, MAX_FILAS_PANTALLA));
         } else {
-            contenedor.innerHTML = this._renderizarTabla(registros);
+            contenedor.innerHTML = this._renderizarTabla(registros.slice(0, MAX_FILAS_PANTALLA));
         }
     }
 
@@ -428,7 +501,7 @@ export class AdminPanelManager {
     _renderizarTabla(registros) {
         return `
             <div class="table-wrap">
-                <table class="admin-tabla">
+                <table class="admin-tabla" tabindex="0" aria-label="Registros de auditoría">
                     <thead>
                         <tr>
                             <th class="col-fecha">Fecha y hora</th>

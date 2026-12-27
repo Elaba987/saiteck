@@ -536,7 +536,7 @@ async function evaluarNip(seguridad, perfil, intento, ahora) {
  * frena altas que se salten la pantalla. Lee dentro de la transacción.
  */
 async function perfilFueraDePlan(tx, base, perfilId, perfil) {
-    if (perfilId === nip.ID_PRINCIPAL || perfil.esPrincipal === true) return false;
+    if (perfilId === nip.ID_PRINCIPAL) return false;
     const [raiz, perfilesSnap] = await Promise.all([tx.get(base), tx.get(base.collection('perfiles'))]);
     const plan = planes.planDeDocumento(raiz);
     const perfiles = perfilesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -935,6 +935,7 @@ exports.paquetesProductos = onRequest(
 // vigente, salvo:
 //   canjearLicencia  { clave }  administrador de cualquier cuenta: activa su
 //                    licencia permanente con una clave de un solo uso.
+//   aceptarTerminos  { version, claveCambiada }  cualquier cuenta con sesión.
 // ═══════════════════════════════════════════════════════════════════════════════
 exports.panelSaiTeck = onRequest(
     { cors: true, region: 'us-central1' },
@@ -954,7 +955,7 @@ exports.panelSaiTeck = onRequest(
                 res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Solo un administrador puede activar la licencia. Verifica tu NIP.' });
                 return;
             }
-        } else if (!administracionAutorizada(usuario, res)) return;
+        } else if (s.accion !== 'aceptarTerminos' && !administracionAutorizada(usuario, res)) return;
 
         try {
             const r = await panel.ejecutar({ db: admin.firestore(), auth: admin.auth() }, s, usuario,
@@ -983,8 +984,7 @@ exports.solicitudLanding = onRequest(
         // Al bot se le responde igual que a una persona, para que no lo intente de otra forma
         if (s.bot) { res.status(200).json({ ok: true }); return; }
         try {
-            const ip = String(req.get('fastly-client-ip') || req.get('x-forwarded-for') || req.ip || '').split(',')[0].trim();
-            const r = await panel.recibirSolicitud({ db: admin.firestore() }, s, ip);
+            const r = await panel.recibirSolicitud({ db: admin.firestore() }, s, panelDatos.conexionesDe(req));
             res.status(r.ok ? 200 : 429).json(r);
         } catch (err) {
             console.error('[solicitudLanding] Error:', err);

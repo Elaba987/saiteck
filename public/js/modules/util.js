@@ -26,7 +26,8 @@ export function cifraTarjeta(valor) {
 /** Convierte a número de forma estricta: '', null, '12abc' → NaN */
 export function leerNumero(valor) {
     if (typeof valor === 'number') return Number.isFinite(valor) ? valor : NaN;
-    if (typeof valor !== 'string' || valor.trim() === '') return NaN;
+    // Solo números como los escribe una persona: ni 1e5 ni 0x1F
+    if (typeof valor !== 'string' || !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(valor.trim())) return NaN;
     const n = Number(valor.trim());
     return Number.isFinite(n) ? n : NaN;
 }
@@ -37,9 +38,16 @@ export function leerClave(valor) {
     return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
-/** Dinero: siempre en centavos exactos (evita 1.1 + 2.2 = 3.3000000000000003) */
+/**
+ * Dinero: siempre en centavos exactos (evita 1.1 + 2.2 = 3.3000000000000003). El
+ * medio centavo sube: 10.075 da 10.08. Como 10.075 se guarda como 10.0749999…, se
+ * compensa en proporción al tamaño del número (D-16). Los negativos redondean igual
+ * que su positivo, para que una devolución regrese justo lo que se cobró.
+ */
 export function redondearMoneda(n) {
-    return Math.round((n + Number.EPSILON) * 100) / 100;
+    const centavos = Math.abs(n) * 100;
+    const r = Math.sign(n) * Math.round(centavos + centavos * 1e-12) / 100;
+    return r === 0 ? 0 : r;   // nunca -0
 }
 
 /** Cantidades de inventario: kg con precisión de gramos */

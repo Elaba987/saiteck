@@ -275,7 +275,13 @@ export class CajaManager {
             if (!texto) throw errorNegocio('Escribe el motivo del retiro');
             if (texto.length > LONGITUD_MAXIMA_MOTIVO) throw errorNegocio(`El motivo no puede pasar de ${LONGITUD_MAXIMA_MOTIVO} caracteres`);
             const hay = this.calcular(turno).esperado;
-            if (importe > hay) throw errorNegocio(`En la caja debería haber $${hay.toFixed(2)}: no puedes retirar $${importe.toFixed(2)}`);
+            if (importe > hay) {
+                // El corte es a ciegas: al cajero no se le dice cuánto debería haber (D-14)
+                const admin = window.appInstance?.usuariosManager?.esAdministrador?.() === true;
+                throw errorNegocio(admin
+                    ? `En la caja debería haber $${hay.toFixed(2)}: no puedes retirar $${importe.toFixed(2)}`
+                    : `No hay suficiente efectivo registrado en la caja para retirar $${importe.toFixed(2)}`);
+            }
 
             const usuario = perfilActual();
             const ref = StorageManager.getDocRef(STORAGE_KEYS.RETIROS);

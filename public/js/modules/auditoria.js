@@ -11,6 +11,12 @@ const ESPERA_REGISTRO_MS = 4000;
 /** La consulta trae como máximo este número de registros (los más recientes) */
 export const LIMITE_REGISTROS = 1000;
 
+/** Máximo que se pide al consultar un periodo anterior a esos registros (D-07) */
+export const LIMITE_HISTORIAL = 5000;
+
+/** La hora que cuenta es la del servidor, no la del equipo que hizo la operación */
+const conFechaDelServidor = r => ({ ...r, fecha: r.createdAt?.toDate?.()?.toISOString() || r.fecha });
+
 // Firestore rechaza `undefined`: un solo campo así hacía perder el registro entero
 const sinIndefinidos = valor => JSON.parse(JSON.stringify(valor ?? {}));
 
@@ -310,29 +316,19 @@ export class AuditoriaManager {
 
     // ─── CARGA Y ESCUCHA ──────────────────────────────────────────────────
 
-    async cargarRegistros(opciones = {}) {
-        if (!window.currentUser) return [];
-
-        try {
-            let query = window.db
-                .collection('users')
-                .doc(window.currentUser.uid)
-                .collection('auditoria')
-                .orderBy('createdAt', 'desc')
-                .limit(opciones.limite || LIMITE_REGISTROS);
-
-            const snapshot = await query.get();
-            this.registros = snapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data(),
-                fecha: doc.data().createdAt?.toDate?.()?.toISOString() || doc.data().fecha
-            }));
-
-            return this.registros;
-        } catch (err) {
-            console.error('[Auditoría] Error al cargar registros:', err);
-            return [];
-        }
+    /**
+     * Registros de un periodo, pedidos al servidor (D-07). Sirve para lo que ya no
+     * cabe en la escucha: un año, una fecha antigua o todo el historial.
+     * @returns {Promise<{registros: object[], truncado: boolean}>}
+     */
+    async consultarHistorial({ inicio = null, fin = null } = {}) {
+        const docs = await StorageManager.leerRango('auditoria', 'createdAt', inicio, fin, {
+            direccion: 'desc', limite: LIMITE_HISTORIAL + 1, origen: 'server'
+        });
+        return {
+            registros: docs.slice(0, LIMITE_HISTORIAL).map(conFechaDelServidor),
+            truncado:  docs.length > LIMITE_HISTORIAL
+        };
     }
 
     /**
@@ -346,10 +342,7 @@ export class AuditoriaManager {
 
         try {
             const escucha = StorageManager.escuchar('auditoria', (docs) => {
-                this.registros = docs.map(d => ({
-                    ...d,
-                    fecha: d.createdAt?.toDate?.()?.toISOString() || d.fecha
-                }));
+                this.registros = docs.map(conFechaDelServidor);
                 if (callback) callback(this.registros);
             }, {
                 orden: ['createdAt', 'desc'],
@@ -381,42 +374,43 @@ export class AuditoriaManager {
     /** true si puede haber registros más antiguos que no se cargaron */
     estaTruncado() { return this.registros.length >= LIMITE_REGISTROS; }
 
+    /** Fecha del registro más antiguo que trajo la escucha */
+    fechaMasAntigua() {
+        const ultimo = this.registros[this.registros.length - 1];
+        return ultimo ? new Date(ultimo.fecha) : new Date();
+    }
+
     // ─── FILTROS ──────────────────────────────────────────────────────────
 
-    filtrar(filtros = {}) {
-        let resultado = [...this.registros];
-        const ahora   = new Date();
-
-        if (filtros.periodo === 'dia') {
-            resultado = resultado.filter(r =>
-                new Date(r.fecha).toDateString() === ahora.toDateString()
-            );
-        } else if (filtros.periodo === 'semana') {
+    /** Periodo elegido como { inicio, fin } (fin no se incluye; null = sin límite) */
+    rangoDeFiltros(filtros = {}, ahora = new Date()) {
+        const dia = (texto, mas = 0) => {
+            const [a, m, d] = texto.split('-').map(Number);
+            return new Date(a, m - 1, d + mas);
+        };
+        const anio = ahora.getFullYear(), mes = ahora.getMonth();
+        switch (filtros.periodo) {
+            case 'dia':    return { inicio: new Date(anio, mes, ahora.getDate()), fin: new Date(anio, mes, ahora.getDate() + 1) };
             // Siete días completos, igual que "De la Semana" en Reportes
-            const { inicio } = rangoDePeriodo('semanal');
-            resultado = resultado.filter(r => new Date(r.fecha) >= inicio);
-        } else if (filtros.periodo === 'mes') {
-            resultado = resultado.filter(r => {
-                const f = new Date(r.fecha);
-                return f.getMonth() === ahora.getMonth() && f.getFullYear() === ahora.getFullYear();
-            });
-        } else if (filtros.periodo === 'año') {
-            resultado = resultado.filter(r =>
-                new Date(r.fecha).getFullYear() === ahora.getFullYear()
-            );
-        } else if (filtros.periodo === 'fecha' && filtros.fechaEspecifica) {
-            const objetivo = new Date(filtros.fechaEspecifica + 'T00:00:00');
-            resultado = resultado.filter(r =>
-                new Date(r.fecha).toDateString() === objetivo.toDateString()
-            );
-        } else if (filtros.periodo === 'rango' && filtros.fechaInicio && filtros.fechaFin) {
-            const ini = new Date(filtros.fechaInicio + 'T00:00:00');
-            const fin = new Date(filtros.fechaFin   + 'T23:59:59');
-            resultado = resultado.filter(r => {
-                const f = new Date(r.fecha);
-                return f >= ini && f <= fin;
-            });
+            case 'semana': return { inicio: rangoDePeriodo('semanal').inicio, fin: null };
+            case 'mes':    return { inicio: new Date(anio, mes, 1), fin: new Date(anio, mes + 1, 1) };
+            case 'año':    return { inicio: new Date(anio, 0, 1), fin: new Date(anio + 1, 0, 1) };
+            case 'fecha':  return filtros.fechaEspecifica
+                ? { inicio: dia(filtros.fechaEspecifica), fin: dia(filtros.fechaEspecifica, 1) } : { inicio: null, fin: null };
+            case 'rango':  return {
+                inicio: filtros.fechaInicio ? dia(filtros.fechaInicio) : null,
+                fin:    filtros.fechaFin ? dia(filtros.fechaFin, 1) : null
+            };
+            default:       return { inicio: null, fin: null };
         }
+    }
+
+    filtrar(filtros = {}, registros = this.registros) {
+        const { inicio, fin } = this.rangoDeFiltros(filtros);
+        let resultado = registros.filter(r => {
+            const f = new Date(r.fecha);
+            return (!inicio || f >= inicio) && (!fin || f < fin);
+        });
 
         if (filtros.categorias?.length > 0) {
             resultado = resultado.filter(r => filtros.categorias.includes(r.categoria));

@@ -44,6 +44,7 @@ window.cuentaAccesoTotal = false;   // Techo máximo de la cuenta
 window.cuentaLicenciaCompleta = false;   // Licencia completa (pago único)
 window.cuentaUsuariosExtra = 0;          // Usuarios comprados aparte del plan
 window.cuentaComplementoTarjeta = false; // Básico con el cobro con tarjeta contratado
+window.cuentaIngreso = null;             // Contraseña temporal y términos aceptados (js/modules/bienvenida.js); null = no se pudo leer
 window.cuentaAcceso = {};                // Vencimiento de la prueba o del periodo pagado (js/modules/acceso.js)
 
 // ─────────────────────────────────────────────────────────────
@@ -66,6 +67,7 @@ async function cargarSuscripcionCuenta(uid) {
       window.cuentaAcceso = {
         accesoHasta: data.accesoHasta ?? null, enPrueba: data.enPrueba === true, licenciaCompleta: window.cuentaLicenciaCompleta
       };
+      window.cuentaIngreso = { claveTemporal: data.claveTemporal === true, terminos: data.terminos?.version || null };
     } else {
       // Documento aún no creado → se crea con el plan Básico
       await window.db.collection('users').doc(uid).set({
@@ -111,13 +113,69 @@ let uidConSesion = null;
 // que los datos de la cuenta anterior no queden legibles en el dispositivo.
 // clearPersistence() solo es válido tras terminate() y antes de volver a usar
 // Firestore; la página se recarga enseguida, así que se reinicia limpio.
-// NO se borra si hay escrituras sin sincronizar (p. ej. ventas sin conexión):
-// se perderían. En ese caso se conserva la caché y el aviso de C-06 ya advirtió
-// al usuario antes de salir.
+//
+// D-01: la copia SOLO se borra si se comprobó, con la sesión todavía abierta,
+// que no queda nada por enviar (ventas, gastos, abonos, retiros, lo que sea).
+// Después de cerrar la sesión ya no se puede preguntar: Firestore responde por el
+// usuario actual. Ante la duda se conserva, y se envía cuando la misma cuenta
+// vuelva a entrar en este equipo.
+let copiaLocalYaEnviada = false;
+const ESPERA_ENVIO_MS = 4000;
+
+/** ¿Todo lo guardado en este equipo ya llegó al servidor? Sin conexión y con algo pendiente, false. */
+async function todoEnviado(esperaMs = ESPERA_ENVIO_MS) {
+  let temporizador;
+  try {
+    return await Promise.race([
+      window.db.waitForPendingWrites().then(() => true),
+      new Promise((resolver) => { temporizador = setTimeout(() => resolver(false), esperaMs); })
+    ]);
+  } catch (error) {
+    console.warn(`[${codigoSesion('SES-004', error)}] No se pudo comprobar si quedan cambios por enviar`, error);
+    return false;
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
+
+/** Todo cierre de sesión pasa por aquí: decide antes si la copia local se puede borrar */
+async function cerrarSesion() {
+  copiaLocalYaEnviada = await todoEnviado();
+  await window.auth.signOut();
+}
+
+/** «Cerrar sesión» de cualquier pantalla: pregunta y avisa si falta algo por enviar */
+let pidiendoCierre = false;
+async function pedirCierreDeSesion() {
+  if (pidiendoCierre) return;
+  pidiendoCierre = true;
+  try { await confirmarYCerrar(); } finally { pidiendoCierre = false; }
+}
+
+async function confirmarYCerrar() {
+  // window.dialogos lo define js/modules/dialogos.js (se carga con app.js)
+  const enviado = await todoEnviado(1500);
+  const ventas = window.appInstance?.ventasManager?.estadoSync?.pendientes || 0;
+  const confirmado = await window.dialogos.confirmar(enviado
+    ? '¿Cerrar sesión?'
+    : `Hay ${ventas > 0 ? `${ventas} venta(s) y quizá otros cambios` : 'cambios'} sin enviar al servidor. ` +
+      'Si cierras sesión ahora no se pierden: se quedan en este equipo hasta que la misma cuenta vuelva a entrar aquí con internet. ¿Cerrar sesión de todos modos?', {
+    titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión', tipo: enviado ? 'pregunta' : 'advertencia'
+  });
+  if (!confirmado) return;
+  try {
+    await cerrarSesion();
+  } catch (error) {
+    const codigo = codigoSesion('SES-002', error);
+    console.error(`[${codigo}] No se pudo cerrar la sesión`, error);
+    window.dialogos.error(`No se pudo cerrar la sesión. Revisa tu conexión e intenta de nuevo. (Código ${codigo})`);
+  }
+}
+window.pedirCierreDeSesion = pedirCierreDeSesion;
+
 async function limpiarCacheFirestoreAlSalir() {
-  const pendientes = window.appInstance?.ventasManager?.estadoSync?.pendientes || 0;
-  if (pendientes > 0) {
-    console.warn('[SES-004-D] Hay cambios sin enviar; se conserva la caché local al salir.');
+  if (!copiaLocalYaEnviada) {
+    console.warn('[SES-004-D] Puede haber cambios sin enviar; se conserva la caché local al salir.');
     return;
   }
   try {
@@ -143,7 +201,7 @@ async function revisarCuentaActiva() {
     // Cualquier otra falla (red, servidor) no cierra la sesión
     if (!['auth/user-disabled', 'auth/user-not-found'].includes(error?.code)) return;
     sessionStorage.setItem(CLAVE_CIERRE, error.code);
-    await window.auth.signOut();
+    await cerrarSesion();
   }
 }
 setInterval(revisarCuentaActiva, CADA_CUANTO_REVISAR_CUENTA_MS);
@@ -250,26 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Botón cerrar sesión desde pantalla de selección de perfil
   const btnLogoutFromProfiles = document.getElementById('btnLogoutFromProfiles');
   if (btnLogoutFromProfiles) {
-    btnLogoutFromProfiles.addEventListener('click', async () => {
-      // window.dialogos lo define js/modules/dialogos.js (se carga con app.js)
-      // C-06: avisar si hay ventas que aún no llegan al servidor
-      const pendientes = window.appInstance?.ventasManager?.estadoSync?.pendientes || 0;
-      const mensaje = pendientes > 0
-        ? `Hay ${pendientes} venta(s) sin enviar al servidor. Si cierras sesión ahora, se quedarán en este equipo hasta que la misma cuenta vuelva a entrar aquí. ¿Cerrar sesión de todos modos?`
-        : '¿Cerrar sesión?';
-      const confirmado = await window.dialogos.confirmar(mensaje, {
-        titulo: 'Cerrar sesión', textoAceptar: 'Cerrar sesión', tipo: pendientes > 0 ? 'advertencia' : 'pregunta'
-      });
-      if (confirmado) {
-        try {
-          await window.auth.signOut();
-        } catch (error) {
-          const codigo = codigoSesion('SES-002', error);
-          console.error(`[${codigo}] No se pudo cerrar la sesión`, error);
-          window.dialogos.error(`No se pudo cerrar la sesión. Revisa tu conexión e intenta de nuevo. (Código ${codigo})`);
-        }
-      }
-    });
+    btnLogoutFromProfiles.addEventListener('click', pedirCierreDeSesion);
   }
 });
 

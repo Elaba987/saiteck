@@ -4,7 +4,8 @@
 //  · Guarda al instalarse el "cascarón" de la app (HTML, CSS, JS, íconos) y las
 //    librerías externas (Firebase SDK, lector de códigos), para que abra sin red.
 //  · Archivos propios: primero la red (siempre la versión más nueva) y, si no
-//    hay red o tarda más de 3 s, la copia guardada.
+//    hay red o tarda más de 3 s, la copia guardada. La copia es siempre de una
+//    sola versión: se guarda completa al instalarse y no se cambia por partes.
 //  · Librerías externas y fuentes: copia guardada primero (sus URLs llevan versión).
 //  · NO toca los datos: Firestore, Auth, Cloud Functions y Mercado Pago pasan
 //    directo. Los datos sin conexión los resuelve Firestore en el dispositivo.
@@ -12,10 +13,11 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saiteck-v31';
+const VERSION = 'saiteck-v32';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
-const ESPERA_RED_MS = 3000;
+const ESPERA_RED_MS = 3000;        // para abrir la página
+const ESPERA_ARCHIVO_MS = 15000;    // para los archivos de una página que ya vino de la red
 
 const ARCHIVOS_APP = [
     './',
@@ -29,6 +31,8 @@ const ARCHIVOS_APP = [
     'js/app.js',
     'js/firebase-config.js',
     'js/modules/acceso.js',
+    'js/modules/accesibilidad.js',
+    'js/modules/bienvenida.js',
     'js/modules/adminPanel.js',
     'js/modules/auditoria.js',
     'js/modules/configuracion.js',
@@ -85,9 +89,16 @@ self.addEventListener('install', (evento) => {
     evento.waitUntil((async () => {
         const app = await caches.open(CACHE_APP);
         const ext = await caches.open(CACHE_EXT);
-        // Uno por uno: un archivo que falle no debe impedir instalar el resto
+        // El código se guarda completo o no se instala: una copia a la que le falte un
+        // módulo no abre sin internet. Si falla, sigue la versión anterior y se reintenta.
+        const esImagen = url => url.startsWith('img/');
         await Promise.all([
-            ...ARCHIVOS_APP.map(url =>
+            ...ARCHIVOS_APP.filter(url => !esImagen(url)).map(async url => {
+                const respuesta = await fetch(new Request(url, { cache: 'reload' }));
+                if (!esLoQueSePidio(respuesta, url === './' || url === 'index.html')) throw new Error(`No se pudo guardar ${url}`);
+                await app.put(url, respuesta);
+            }),
+            ...ARCHIVOS_APP.filter(esImagen).map(url =>
                 app.add(new Request(url, { cache: 'reload' })).catch(e => console.warn('[SW] No se guardó', url, e))),
             ...LIBRERIAS_EXTERNAS.map(url =>
                 ext.add(new Request(url, { mode: 'no-cors' })).catch(e => console.warn('[SW] No se guardó', url, e)))
@@ -113,19 +124,43 @@ function conLimite(promesa, ms) {
     });
 }
 
-async function redPrimero(solicitud, esNavegacion) {
+/**
+ * Páginas abiertas con la copia guardada (red lenta o sin red). Sus archivos salen de
+ * la misma copia: mezclar módulos de dos versiones podía dejar la app a medias (I-03).
+ */
+const paginasDeCopia = new Set();
+
+/**
+ * D-17: un archivo que ya no existe podía llegar como la página principal con
+ * respuesta correcta. Un .js, un .css o una imagen nunca son HTML.
+ */
+const esLoQueSePidio = (respuesta, esNavegacion) =>
+    respuesta.ok && (esNavegacion || !(respuesta.headers.get('content-type') || '').includes('text/html'));
+
+async function archivoPropio(solicitud, { esNavegacion, pagina }) {
     const cache = await caches.open(CACHE_APP);
-    try {
-        const respuesta = await conLimite(fetch(solicitud), ESPERA_RED_MS);
-        if (respuesta.ok) cache.put(solicitud, respuesta.clone());
-        return respuesta;
-    } catch (_) {
-        const guardada = await cache.match(solicitud, { ignoreSearch: true })
-            || (esNavegacion ? await cache.match('index.html') || await cache.match('./') : null);
+    const copia = async () => await cache.match(solicitud, { ignoreSearch: true })
+        || (esNavegacion ? await cache.match('index.html') || await cache.match('./') : null);
+
+    if (!esNavegacion && paginasDeCopia.has(pagina)) {
+        const guardada = await copia();
         if (guardada) return guardada;
-        // Tardó pero quizá aún llegue: se espera sin límite antes de rendirse
-        return fetch(solicitud);
     }
+
+    let respuesta = null;
+    const red = fetch(solicitud);
+    try {
+        respuesta = await conLimite(red, esNavegacion ? ESPERA_RED_MS : ESPERA_ARCHIVO_MS);
+        if (esLoQueSePidio(respuesta, esNavegacion)) return respuesta;
+    } catch (_) { /* sin red o demasiado lenta */ }
+
+    const guardada = await copia();
+    if (guardada) {
+        if (esNavegacion && pagina) paginasDeCopia.add(pagina);
+        return guardada;
+    }
+    if (respuesta) return respuesta.ok ? new Response('No existe', { status: 404 }) : respuesta;
+    return red;   // tardó, pero quizá aún llegue
 }
 
 async function copiaPrimero(solicitud) {
@@ -151,7 +186,10 @@ self.addEventListener('fetch', (evento) => {
     if (url.origin === self.location.origin && (url.pathname === '/home' || url.pathname.startsWith('/home/'))) return;
 
     if (url.origin === self.location.origin) {
-        evento.respondWith(redPrimero(solicitud, solicitud.mode === 'navigate'));
+        const esNavegacion = solicitud.mode === 'navigate';
+        evento.respondWith(archivoPropio(solicitud, {
+            esNavegacion, pagina: esNavegacion ? evento.resultingClientId : evento.clientId
+        }));
         return;
     }
 

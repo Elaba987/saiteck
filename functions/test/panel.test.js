@@ -61,3 +61,30 @@ test('formulario público: valida, descarta bots y tiene tope diario', () => {
     assert.equal(p.cabeSolicitud({ total: 8, conexiones: { a: p.MAX_POR_CONEXION } }, 'b'), true);
     assert.equal(p.cabeSolicitud({ total: p.MAX_POR_DIA }, 'b'), false);
 });
+
+test('D-04: un pago nunca acorta el acceso que ya tenía la cuenta', () => {
+    const cliente = { periodo: 'mensual', proximoPago: null, diaPago: null };
+    const r = p.cubrirPago(cliente, '2026-12-27', { yaVence: true, accesoHasta: '2027-01-20', hoy: '2026-12-27' });
+    assert.equal(r.proximoPago, '2027-02-20');
+    const vieja = p.cubrirPago({ ...cliente, proximoPago: '2026-12-01', diaPago: 1 }, '2026-12-27', { yaVence: true, accesoHasta: '2027-01-20', hoy: '2026-12-27' });
+    assert.ok(vieja.proximoPago > '2027-01-20');
+});
+
+test('D-05: anular dos pagos deja la fecha original en cualquier orden', () => {
+    const p1 = { id: 'p1', fecha: '2026-12-01', periodo: 'mensual', proximoAnterior: '2026-12-10', diaAnterior: 10, proximoNuevo: '2027-01-10' };
+    const p2 = { id: 'p2', fecha: '2026-12-02', periodo: 'mensual', proximoAnterior: '2027-01-10', diaAnterior: 10, proximoNuevo: '2027-02-10' };
+    const r = p.rehacerPagos(p1, [p2], 'mensual');
+    assert.equal(r.ultimo, '2027-02-10');
+    assert.equal(r.final.proximoPago, '2027-01-10');
+    assert.equal(r.cambios[0].proximoAnterior, '2026-12-10');
+    assert.equal(p.rehacerPagos({ ...p2, ...r.cambios[0] }, [], 'mensual').final.proximoPago, '2026-12-10');
+});
+
+test('W-06: el tope por red no depende de lo que diga el visitante', () => {
+    const req = (h) => ({ get: k => h[k.toLowerCase()], ip: '10.0.0.1' });
+    const a = p.conexionesDe(req({ 'x-forwarded-for': '1.1.1.1, 8.8.8.8' }));
+    const b = p.conexionesDe(req({ 'x-forwarded-for': '2.2.2.2, 8.8.8.8' }));
+    assert.notEqual(a.visitante, b.visitante);
+    assert.equal(a.red, b.red);
+    assert.equal(p.cabeSolicitud({ total: 60, redes: { r: p.MAX_POR_RED } }, 'nuevo', 'r'), false);
+});

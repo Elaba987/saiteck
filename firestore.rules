@@ -47,8 +47,10 @@ service cloud.firestore {
       // hecha sin internet antes del corte todavía puede llegar.
       function accesoVigente() {
         let ruta = /databases/$(database)/documents/users/$(uid);
-        return !exists(ruta) || fechaVigente(get(ruta).data);
+        return !exists(ruta) || (get(ruta).data.get('suspendida', false) != true && fechaVigente(get(ruta).data));
       }
+      // suspendida (V 1.8.1): la pone el Panel SaiTeck. Deshabilitar la cuenta en
+      // Authentication no corta un token ya emitido; esto sí, en el momento.
       function fechaVigente(cuenta) {
         let hasta = cuenta.get('accesoHasta', null);
         return hasta == null || cuenta.get('licenciaCompleta', false) == true
@@ -126,9 +128,8 @@ service cloud.firestore {
           || nuevo.updatedAt == request.time;
       }
 
-      // V-04: 'YYYY-MM-DD' de hoy (hora del servidor), para rechazar días futuros.
-      function hoyISO() {
-        let t = request.time;
+      // 'YYYY-MM-DD' de un momento, para comparar días.
+      function diaISO(t) {
         return string(t.year())
           + '-' + (t.month() < 10 ? '0' : '') + string(t.month())
           + '-' + (t.day()   < 10 ? '0' : '') + string(t.day());
@@ -140,13 +141,38 @@ service cloud.firestore {
         return v is number && v >= 0 && v < 1000000000;
       }
 
+      // Un campo numérico que cambia debe seguir siendo un número (el stock puede
+      // ser negativo: vendido sin existencias). Un precio vacío o un texto dejaban
+      // la tienda sin poder abrir (D-03).
+      function numeroSano(campo) {
+        let nuevo = request.resource.data;
+        return !(campo in nuevo)
+          || (resource != null && nuevo[campo] == resource.data.get(campo, null))
+          || (nuevo[campo] is number && nuevo[campo] > -1000000000 && nuevo[campo] < 1000000000);
+      }
+      function productoSano() {
+        return textoCorto('nombre', 120) && updatedAtServidor()
+          && numeroSano('stock') && numeroSano('precioCompra') && numeroSano('precioVenta') && numeroSano('precioKilo');
+      }
+
+      // W-05: la fecha que anota el equipo debe ser cercana a la del servidor. Se
+      // dan 2 días hacia adelante y 90 hacia atrás para relojes mal puestos y
+      // equipos que tardaron en volver a tener internet.
+      function fechaCercana(f) {
+        return f is string && f.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}T.*')
+          && timestamp.date(int(f[0:4]), int(f[5:7]), int(f[8:10])) < request.time + duration.value(2, 'd')
+          && timestamp.date(int(f[0:4]), int(f[5:7]), int(f[8:10])) > request.time - duration.value(90, 'd');
+      }
+
       // ── Registros históricos: se agregan, nunca se alteran ni se borran ──
       // Las devoluciones (K-03) son ventas nuevas de tipo 'devolucion': el
       // ticket original no se toca.
       match /ventas/{id} {
         allow read: if esDueno();
         allow create: if esDueno()
-          && (request.resource.data.get('tipo', 'venta') != 'devolucion' ? ventaValida() : devolucionValida());
+          && fechaCercana(request.resource.data.get('fecha', null))
+          && request.resource.data.get('createdAt', null) == request.time
+          && (request.resource.data.get('tipo', 'venta') != 'devolucion' ? ventaValida() : devolucionValida(id));
       }
 
       // Auditoría A-08: una venta no puede restar dinero. Sin esto, una "venta"
@@ -174,7 +200,7 @@ service cloud.firestore {
       // la MISMA escritura, y el total devuelto no puede pasar de lo vendido.
       // Sin esto, cualquier perfil podía registrar una "devolución en
       // efectivo" inventada y bajar lo que el corte de caja espera encontrar.
-      function devolucionValida() {
+      function devolucionValida(devolucionId) {
         let d = request.resource.data;
         let original = /databases/$(database)/documents/users/$(uid)/ventas/$(d.ventaOriginalId);
         let control  = /databases/$(database)/documents/users/$(uid)/devolucionesVenta/$(d.ventaOriginalId);
@@ -186,6 +212,9 @@ service cloud.firestore {
           // V-03: la devolución usa el mismo método de pago que la venta original
           && d.get('metodoPago', '') == get(original).data.get('metodoPago', '')
           && existsAfter(control)
+          // V-03: el control señala UNA devolución por escritura. Antes varias
+          // devoluciones en el mismo lote compartían un solo incremento.
+          && getAfter(control).data.get('ultimaDevolucionId', '') == devolucionId
           && getAfter(control).data.totalDevuelto is number
           && getAfter(control).data.totalDevuelto <= get(original).data.total + 0.01
           && getAfter(control).data.totalDevuelto + 0.01 >= antes - d.total;
@@ -193,12 +222,22 @@ service cloud.firestore {
 
       // Control de lo devuelto de cada venta: lo escribe la transacción de la
       // devolución. Nunca baja ni se borra (si no, se podría devolver dos veces).
+      // W-05: solo se mueve junto con la devolución que lo explica y por su mismo
+      // importe; inflarlo por separado bloqueaba devoluciones legítimas.
+      function controlLigado(ventaId, antes) {
+        let d = request.resource.data;
+        let dev = /databases/$(database)/documents/users/$(uid)/ventas/$(d.ultimaDevolucionId);
+        return d.ventaOriginalId == ventaId
+          && d.totalDevuelto is number
+          && !exists(dev) && existsAfter(dev)
+          && getAfter(dev).data.get('ventaOriginalId', '') == ventaId
+          && d.totalDevuelto - antes <= 0.01 - getAfter(dev).data.total
+          && d.totalDevuelto - antes >= -0.01 - getAfter(dev).data.total;
+      }
       match /devolucionesVenta/{ventaId} {
         allow read: if esDueno();
-        allow create: if esDueno() && request.resource.data.ventaOriginalId == ventaId;
-        allow update: if esDueno()
-          && request.resource.data.ventaOriginalId == ventaId
-          && request.resource.data.get('totalDevuelto', 0) >= resource.data.get('totalDevuelto', 0);
+        allow create: if esDueno() && controlLigado(ventaId, 0);
+        allow update: if esDueno() && controlLigado(ventaId, resource.data.get('totalDevuelto', 0));
         allow delete: if false;
       }
 
@@ -207,8 +246,13 @@ service cloud.firestore {
       // esperado, lo contado y la diferencia) ya no se modifica ni se borra.
       match /turnosCaja/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && request.resource.data.estado == 'abierto';
-        allow update: if esDueno() && resource.data.get('estado', '') == 'abierto';
+        allow create: if esDueno() && request.resource.data.estado == 'abierto' && montoSano('fondo');
+        // W-05: lo único que se hace con un turno abierto es cerrarlo; el fondo, el
+        // dueño y la hora de apertura no cambian.
+        allow update: if esDueno() && resource.data.get('estado', '') == 'abierto'
+          && request.resource.data.estado == 'cerrado'
+          && !cambia().hasAny(['fondo', 'usuario', 'apertura', 'createdAt'])
+          && montoSano('contado');
         allow delete: if false;
       }
 
@@ -241,7 +285,14 @@ service cloud.firestore {
         allow delete: if perfilPuede('pAnular');
       }
       match /auditoria/{id} {
-        allow read, create: if esDueno();
+        allow read: if esDueno();
+        // W-05: la hora la pone el servidor (es la que se muestra), así nadie
+        // agrega registros con una fecha pasada.
+        allow create: if esDueno()
+          && request.resource.data.keys().hasOnly(['tipo', 'label', 'icono', 'categoria', 'detalles', 'usuario', 'fecha', 'createdAt'])
+          && request.resource.data.tipo is string && request.resource.data.tipo.size() <= 60
+          && request.resource.data.usuario is map
+          && request.resource.data.createdAt == request.time;
       }
 
       // ── Marcas de borrado (sincronización incremental) ──
@@ -300,15 +351,23 @@ service cloud.firestore {
       // Resumen de cada día de ventas ya antiguo, para reportes de meses y años
       // pasados sin descargar todos los tickets. Lo crea la app una sola vez por
       // día (cualquier perfil); corregirlo después es cosa del administrador.
-      // V-04: el id/día no puede ser futuro. Antes, crear totalesDiarios/2099-01-01
-      // hacía creer a la compactación que ya había llegado hasta ahí y los
-      // reportes de meses pasados dejaban de actualizarse.
+      // V-04, W-04: el día debe haber salido ya de la ventana de 45 días. Antes,
+      // un resumen de hoy (o futuro) hacía creer a la compactación que ya había
+      // llegado hasta ahí y los reportes de meses pasados quedaban sin datos.
+      function totalDelDiaValido(id) {
+        let d = request.resource.data;
+        return id.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}') && d.dia == id
+          && id < diaISO(request.time - duration.value(44, 'd'))
+          && d.keys().hasOnly(['dia', 'tickets', 'devoluciones', 'totalVentas', 'totalDevoluciones', 'totalFiado',
+                               'totalCostos', 'entradasVentas', 'salidasCambio', 'version', 'createdAt', 'updatedAt'])
+          && numeroSano('tickets') && numeroSano('devoluciones') && numeroSano('totalVentas')
+          && numeroSano('totalDevoluciones') && numeroSano('totalFiado') && numeroSano('totalCostos')
+          && numeroSano('entradasVentas') && numeroSano('salidasCambio');
+      }
       match /totalesDiarios/{id} {
         allow read: if esDueno();
-        allow create: if esDueno() && request.resource.data.dia == id
-          && id is string && id <= hoyISO();
-        allow update: if perfilAdmin() && request.resource.data.dia == id
-          && id is string && id <= hoyISO();
+        allow create: if esDueno() && totalDelDiaValido(id);
+        allow update: if perfilAdmin() && totalDelDiaValido(id);
       }
 
       // ── Gastos, abonos de clientes y retiros de caja ──
@@ -349,12 +408,12 @@ service cloud.firestore {
       // El costo también lo cambia quien recibe mercancía.
       match /productos/{id} {
         allow read: if esDueno();
-        allow create: if perfilPuede('pCrear') && textoCorto('nombre', 120) && updatedAtServidor();
+        allow create: if perfilPuede('pCrear') && productoSano();
         // V-01: cambiar un PRECIO exige el permiso de editar del perfil verificado.
         // El stock se deja libre a propósito (cada venta lo descuenta sin ese
         // permiso) y renombrar un producto sigue permitido a cualquier perfil
         // (A-09). V-05: la marca de tiempo la pone el servidor.
-        allow update: if esDueno() && textoCorto('nombre', 120) && updatedAtServidor() && (
+        allow update: if esDueno() && productoSano() && (
           !cambia().hasAny(['precioCompra', 'precioVenta', 'precioKilo'])
           || perfilPuede('pEditar')
           || (perfilPuede('pRecibir') && !cambia().hasAny(['precioVenta', 'precioKilo']))
@@ -389,6 +448,8 @@ service cloud.firestore {
         allow read: if esDueno();
         allow create: if esDueno()
           && !('nip' in request.resource.data)
+          // W-03: solo hay un principal; los demás cuentan para el límite del plan
+          && (perfilId == 'principal' || request.resource.data.get('esPrincipal', false) == false)
           && (perfilAdmin()
               || (perfilId == 'principal'
                   && !exists(/databases/$(database)/documents/users/$(uid)/perfiles/principal)));
@@ -433,17 +494,13 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // ── Resto de colecciones (clavesProducto…) ──
-      // Las reglas se SUMAN (basta que una permita), por eso este comodín
-      // excluye expresamente las colecciones que tienen reglas propias.
-      match /{coleccion}/{documento=**} {
+      // ── Colecciones auxiliares ──
+      // Índice de claves, bitácora de mercancía recibida y medición del reloj.
+      // W-05: es una lista cerrada; lo que no aparece en estas reglas se rechaza.
+      // Una colección nueva necesita su propia regla (o agregarse aquí).
+      match /{coleccion}/{id} {
         allow read, write: if esDueno()
-          && !(coleccion in ['ventas', 'auditoria', 'visitasProveedor', 'pedidos',
-                             'productos', 'proveedores', 'perfiles', 'seguridad',
-                             'gastos', 'abonosCliente', 'retirosCaja', 'bajasInventario',
-                             'totalesDiarios', 'mercadoPago', 'mpRegistro',
-                             'devolucionesVenta', 'turnosCaja', 'contadores', 'clientes',
-                             'paquetesCanjeados', 'eliminados', 'configuracion', 'terminales']);
+          && coleccion in ['clavesProducto', 'entradasMercancia', 'relojServidor'];
       }
     }
   }

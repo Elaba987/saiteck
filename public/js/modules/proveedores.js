@@ -4,7 +4,8 @@ import { StorageManager, STORAGE_KEYS } from './storage.js';
 import { VENTANA_COMPRAS_DIAS, inicioDeVentanaISO } from './historial.js';
 import {
     leerNumero, leerClave, redondearCantidad, fechaLocalDesdeISO, aFechaISOLocal,
-    esFechaISOValida, errorNegocio, resultadoError, sinDuplicar, exigirAutorizacion
+    esFechaISOValida, errorNegocio, resultadoError, sinDuplicar, exigirAutorizacion,
+    sinAcentos
 } from './util.js';
 import { LIMITES, exigirLargo } from './limites.js';
 
@@ -449,10 +450,8 @@ export class ProveedoresManager {
     }
 
     buscar(termino) {
-        const busqueda = termino.toLowerCase();
-        return this.proveedores.filter(p =>
-            p.nombre.toLowerCase().includes(busqueda)
-        );
+        const busqueda = sinAcentos(termino);
+        return this.proveedores.filter(p => sinAcentos(p.nombre).includes(busqueda));
     }
 
     ordenar(criterio) {

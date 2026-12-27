@@ -74,8 +74,9 @@ test('ficha, cuenta ligada, plan y pagos de un cliente', async () => {
     // Editar la ficha con la fecha recortada a 28 no pierde el día 31
     await hacer({ ...ficha, id, proximoPago: '2027-02-28' });
     assert.equal((await hacer({ ...pago, pagoId: 'p2' })).proximoPago, '2027-03-31');
-    assert.equal((await hacer({ accion: 'anularPago', id, pagoId: 'p1' })).fechaRegresada, false);
-    assert.equal((await hacer({ accion: 'anularPago', id, pagoId: 'p2' })).proximoPago, '2027-02-28');
+    // D-05: anular en cualquier orden deja la fecha como si esos pagos no existieran
+    assert.equal((await hacer({ accion: 'anularPago', id, pagoId: 'p1' })).proximoPago, '2027-02-28');
+    assert.equal((await hacer({ accion: 'anularPago', id, pagoId: 'p2' })).proximoPago, '2027-01-31');
     const { pagos } = await hacer({ accion: 'listarPagos', id });
     assert.equal(pagos.length, 2);
     assert.ok(pagos.every(p => p.anulado));
@@ -108,8 +109,8 @@ test('licencia: un solo uso, no se gasta de más y se puede anular', async () =>
 });
 
 test('solicitudes de la página de ventas: sin duplicar, con tope y convertibles en cliente', async () => {
-    const enviar = (id, ip = '1.1.1.1') => panel.recibirSolicitud({ db },
-        datos.validarFormulario({ id, nombre: 'Ana', telefono: '5512345678', ms: 9000 }), ip);
+    const enviar = (id, visitante = '1.1.1.1', red = '9.9.9.9') => panel.recibirSolicitud({ db },
+        datos.validarFormulario({ id, nombre: 'Ana', telefono: '5512345678', ms: 9000 }), { visitante, red });
     const ids = Array.from({ length: 9 }, (_, i) => `solicitud-de-prueba-${i}`);
     assert.equal((await enviar(ids[0])).ok, true);
     assert.equal((await enviar(ids[0])).ok, true);
@@ -125,6 +126,34 @@ test('solicitudes de la página de ventas: sin duplicar, con tope y convertibles
     assert.equal(solicitudes.length, 8);
     assert.equal(solicitudes.find(s => s.id === ids[0]).clienteId, id);
     assert.equal((await panel.pendientes(db)).solicitudesNuevas, 6);
+});
+
+test('W-06: cambiar la dirección que dice el visitante no evade el tope de la red', async () => {
+    const enviar = (i, red) => panel.recibirSolicitud({ db },
+        datos.validarFormulario({ id: `solicitud-de-ataque-${red}-${i}`, nombre: 'Ana', telefono: '5512345678', ms: 9000 }), { visitante: `falsa-${i}`, red });
+    let codigo;
+    for (let i = 0; i < 61; i++) codigo = (await enviar(i, 'red-a')).codigo;
+    assert.equal(codigo, 'limite');
+    assert.equal((await enviar(0, 'red-b')).ok, true);
+});
+
+test('D-18: la aceptación de los términos guarda versión y fecha, una sola vez por versión', async () => {
+    const uid = cuentaNueva();
+    await db.doc(`users/${uid}`).set({ accesoTotal: true, claveTemporal: true });
+    const leer = async () => (await db.doc(`users/${uid}`).get()).data();
+    const aceptar = (version, claveCambiada = false) => hacer({ accion: 'aceptarTerminos', version, claveCambiada }, uid);
+    assert.equal((await aceptar('2026-12-27')).ok, true);
+    let c = await leer();
+    assert.equal(c.claveTemporal, true);                       // aceptar no basta: falta cambiar la contraseña
+    const primera = c.terminos.aceptadosEn;
+    assert.equal(c.terminos.version, '2026-12-27');
+    await aceptar('2026-12-27', true);
+    c = await leer();
+    assert.equal(c.claveTemporal, false);
+    assert.ok(c.terminos.aceptadosEn.isEqual(primera));        // conserva cuándo aceptó
+    await aceptar('2026-01-01');
+    assert.equal((await leer()).terminos.version, '2026-12-27');
+    assert.equal(datos.validarPanel({ accion: 'aceptarTerminos', version: 'x' }).ok, false);
 });
 
 test('cuenta nueva desde la ficha, suspensión e historial', async () => {

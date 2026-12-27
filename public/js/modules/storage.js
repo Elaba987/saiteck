@@ -12,6 +12,8 @@ const SYNC_VERSION = 1;
 /** Cada cuántos días se vuelve a leer todo, por si el caché del dispositivo perdió algo */
 export const DIAS_SINCRONIZACION_COMPLETA = 7;
 const MS_DIA = 24 * 60 * 60 * 1000;
+/** Tras la lectura completa se deja pasar el arranque antes de cambiar de escucha */
+const ESPERA_RELEVO_MS = 3000;
 const claveSync = (clave) => `saiteck:sync:v${SYNC_VERSION}:${window.currentUser?.uid || ''}:${clave}`;
 
 function leerSync(clave) {
@@ -102,6 +104,9 @@ export function decidirSincronizacion(registro, { persistencia = true, ahora = D
 export const StorageManager = {
     /** Cómo arrancó cada sincronización incremental: 'completa' o 'incremental' (diagnóstico y pruebas) */
     modoSync: {},
+
+    /** Pasar de la lectura completa al modo incremental dentro de la misma sesión (D-08) */
+    relevarLecturaCompleta: true,
 
     // Obtener la colección del usuario actual
     getUserCollection(collectionName) {
@@ -380,6 +385,20 @@ export const StorageManager = {
         return { detener: () => detener(), primera };
     },
 
+    /**
+     * Al dividir una escucha incremental en varias, las nuevas parten de la marca
+     * de la anterior: lo ya descargado sigue en el dispositivo y no se vuelve a cobrar.
+     */
+    heredarMarca(anterior, nuevas) {
+        const registro = leerSync(anterior);
+        if (!registro) return;
+        for (const clave of nuevas) {
+            if (leerSync(clave)) continue;
+            const { v: _version, ...datos } = registro;
+            guardarSync(clave, datos);
+        }
+    },
+
     /** Arma la consulta de escuchar() (filtros, orden y límite) */
     _consulta(collectionName, { donde = [], orden, limite = null } = {}) {
         let consulta = this.getUserCollection(collectionName);
@@ -400,7 +419,8 @@ export const StorageManager = {
      *
      *  · Arranque completo (primera vez, sin persistencia, o cada
      *    DIAS_SINCRONIZACION_COMPLETA días): igual que un listener normal; al
-     *    recibir datos del servidor guarda la marca `updatedAt` más reciente.
+     *    recibir datos del servidor guarda la marca `updatedAt` más reciente y,
+     *    unos segundos después, sigue en modo incremental.
      *  · Arranque incremental: la consulta se escucha SOLO del caché local
      *    (gratis, incluye lo guardado sin conexión) y un segundo listener pide
      *    al servidor únicamente los documentos con `updatedAt` posterior a la
@@ -413,7 +433,7 @@ export const StorageManager = {
      */
     _escucharIncremental(collectionName, callback, { metadata, donde, orden, limite, esperaMs, clave, campoMarca = 'updatedAt', borrables = false, grupo = null }) {
         if (borrables) anotarBorrable(clave);
-        let resolverPrimera, rechazarPrimera, primeraListo = false, detenido = false;
+        let resolverPrimera, rechazarPrimera, primeraListo = false, detenido = false, relevo = null;
         const primera = new Promise((res, rej) => { resolverPrimera = res; rechazarPrimera = rej; });
         primera.catch(() => { /* quien no espera la primera carga no necesita el error */ });
         const terminarPrimera = (fn, valor) => {
@@ -424,7 +444,7 @@ export const StorageManager = {
         };
         const temporizador = setTimeout(() => terminarPrimera(rechazarPrimera, new Error(`Tiempo de espera al leer ${collectionName}`)), esperaMs);
         let cancelar = [];
-        const detener = () => { detenido = true; clearTimeout(temporizador); cancelar.forEach(c => { try { c(); } catch (_) { /* ya detenido */ } }); cancelar = []; };
+        const detener = () => { detenido = true; clearTimeout(temporizador); clearTimeout(relevo); cancelar.forEach(c => { try { c(); } catch (_) { /* ya detenido */ } }); cancelar = []; };
 
         const quitados = new Map();   // borrados avisados que aún siguen en el caché → hora de la marca (ms)
         // Un documento escrito DESPUÉS de su marca volvió a existir: se muestra
@@ -467,20 +487,32 @@ export const StorageManager = {
             return { detener, primera };
         }
 
-        const arranqueCompleto = () => {
+        // D-08: mientras una consulta completa sigue conectada, el SDK repasa TODOS sus
+        // documentos con cada venta. En cuanto se leyó completa, le toca al modo
+        // incremental, que además no se vuelve a cobrar al reconectar.
+        const programarRelevo = (persistencia) => {
+            if (relevo || !persistencia || !this.relevarLecturaCompleta || !leerSync(clave)) return;
+            relevo = setTimeout(() => {
+                if (detenido) return;
+                cancelar.forEach(c => c());
+                cancelar = [];
+                arranqueIncremental(leerSync(clave), { enLinea: this.hayRed() });
+            }, ESPERA_RELEVO_MS);
+        };
+
+        const arranqueCompleto = (persistencia) => {
             if (detenido) return;
             this.modoSync[clave] = 'completa';
             const opciones = { includeMetadataChanges: !!metadata };
             cancelar.push(consulta.onSnapshot(opciones, (snapshot) => {
-                if (!snapshot.metadata.fromCache) anotar(snapshot.docs, true);
+                if (!snapshot.metadata.fromCache) { anotar(snapshot.docs, true); programarRelevo(persistencia); }
                 entregar(snapshot, snapshot.metadata.fromCache);
             }, alFallar));
         };
 
-        const arranqueIncremental = (registro) => {
+        const arranqueIncremental = (registro, { enLinea = false } = {}) => {
             if (detenido) return;
-            this.modoSync[clave] = 'incremental';
-            let ultimoLocal = null, enLinea = false, cambiosListos = false;
+            let ultimoLocal = null, cambiosListos = false;
             const emitir = () => { if (ultimoLocal && (cambiosListos || primeraListo)) entregar(ultimoLocal, !enLinea); };
             // 1) La consulta, solo desde el caché del dispositivo (no se cobra)
             cancelar.push(consulta.onSnapshot({ includeMetadataChanges: true, source: 'cache' }, (snapshot) => {
@@ -530,14 +562,15 @@ export const StorageManager = {
         (async () => {
             const persistencia = await this.persistenciaActiva();
             const registro = leerSync(clave);
-            if (decidirSincronizacion(registro, { persistencia }) === 'completa') { arranqueCompleto(); return; }
+            if (decidirSincronizacion(registro, { persistencia }) === 'completa') { arranqueCompleto(persistencia); return; }
             try {
                 const testigo = await coleccion.doc(String(registro.testigo)).get({ source: 'cache' });
                 if (!testigo.exists) throw new Error('sin testigo');
             } catch (_) {
-                arranqueCompleto();   // el caché no tiene lo que creíamos: se lee todo
+                arranqueCompleto(persistencia);   // el caché no tiene lo que creíamos: se lee todo
                 return;
             }
+            this.modoSync[clave] = 'incremental';
             arranqueIncremental(registro);
         })().catch(alFallar);
 
@@ -546,15 +579,16 @@ export const StorageManager = {
 
     /**
      * Lectura única por rango de un campo (por ejemplo, fechas). Propaga errores.
-     * `desde` se incluye y `hasta` no. Ordena por ese mismo campo.
+     * `desde` se incluye y `hasta` no. Ordena por ese mismo campo. Con `origen: 'server'`
+     * falla sin internet en lugar de responder solo con lo que hay en el dispositivo.
      */
-    async leerRango(collectionName, campo, desde, hasta, { direccion = 'asc', limite = null } = {}) {
+    async leerRango(collectionName, campo, desde, hasta, { direccion = 'asc', limite = null, origen = 'default' } = {}) {
         let consulta = this.getUserCollection(collectionName);
         if (desde !== null && desde !== undefined) consulta = consulta.where(campo, '>=', desde);
         if (hasta !== null && hasta !== undefined) consulta = consulta.where(campo, '<', hasta);
         consulta = consulta.orderBy(campo, direccion);
         if (limite) consulta = consulta.limit(limite);
-        const snapshot = await consulta.get();
+        const snapshot = await consulta.get({ source: origen });
         return snapshot.docs.map(aObjeto);
     }
 };

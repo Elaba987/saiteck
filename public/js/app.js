@@ -28,8 +28,10 @@ import { instalarLimites } from './modules/limites.js';
 import { PaquetesManager, formatearClaveEscrita } from './modules/paquetes.js';
 import { PanelSaiTeck, formatearLicenciaEscrita } from './modules/panelSaiTeck.js';
 import { ControlAcceso } from './modules/acceso.js';
+import { Bienvenida } from './modules/bienvenida.js';
+import { instalarAccesibilidad } from './modules/accesibilidad.js';
 import { MENSAJE_SIN_COMPLEMENTO } from './modules/planes.js';
-import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante, esDevolucion, veCostos } from './modules/util.js';
+import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, esDevolucion, veCostos } from './modules/util.js';
 
 // El simulador de pagos aprueba cobros SIN cobrar nada: solo existe cuando la
 // app se sirve desde la propia computadora (desarrollo).
@@ -121,6 +123,7 @@ class TiendaApp {
         this.renderizarMenu();
         this.inicializarEventListeners();
         this.inicializarModales();
+        instalarAccesibilidad();
         this.inicializarMenuMobile();
         this.inicializarGestionUsuarios();
         this.inicializarModalNIP();
@@ -131,6 +134,8 @@ class TiendaApp {
         this.inicializarIndicadorConexion();
         this.controlAcceso = new ControlAcceso(this.uiManager);
         this.controlAcceso.inicializar();
+        this.bienvenida = new Bienvenida(this.uiManager);
+        this.bienvenida.inicializar();
         this.registrarServiceWorker();
         this.capturarErroresInesperados();
         instalarLimites(document, mensaje => this.uiManager.advertencia(mensaje));
@@ -836,11 +841,13 @@ class TiendaApp {
             this._actualizarAccesoPanelSaiTeck();
             this._avisarVentasRechazadasGuardadas();
             this._mostrarRetornoOAuthMP();
+            this.bienvenida.recordarTerminos();
             this._tareasEnSegundoPlano();
         } catch (error) {
             // No se opera con datos a medias: se vuelve a la pantalla de perfiles
             const mensaje = mensajeDeError('GEN-003', 'No se pudieron cargar los datos. Revisa tu conexión y vuelve a elegir tu perfil.', error);
             this._detenerEscuchas();
+            this._limpiarPantallasDelPerfil();
             this.usuariosManager.cerrarSesionPerfil();
             this.uiManager.error(mensaje);
             window.mostrarSeleccionPerfil();
@@ -1083,6 +1090,8 @@ class TiendaApp {
     async cargarPantallaPerfil() {
         // Prueba o periodo pagado vencidos: en lugar de los perfiles queda la pantalla de bloqueo
         if (!await this.controlAcceso.permitido()) return;
+        // Primer ingreso: la contraseña temporal se cambia antes de seguir (D-18)
+        if (!await this.bienvenida.completa()) return;
 
         // La cuenta ya se conoce: la apariencia (modo oscuro y colores) se aplica
         // desde la selección de perfil, sin esperar al NIP. No bloquea la lista.
@@ -1273,12 +1282,19 @@ class TiendaApp {
             { id: 'modalEditarProducto',  cerrarId: 'cerrarModalEditarProducto' },
             { id: 'modalEditarProveedor', cerrarId: 'cerrarModalEditarProveedor' },
             { id: 'modalSiguienteVisita', cerrarId: 'cerrarModalSiguienteVisita' },
-            { id: 'modalTerminal',        cerrarId: 'cerrarModalTerminal' },
+            { id: 'modalTerminal',        cerrarId: 'btnCerrarModalTerminal' },
             { id: 'modalDetalleProveedor', cerrarId: 'cerrarModalDetalleProveedor' },
             { id: 'modalPedidoCatalogo',   cerrarId: 'cerrarModalPedidoCatalogo' },
             { id: 'modalRecepcionPedido',  cerrarId: 'cerrarModalRecepcionPedido' },
             { id: 'modalLlegada',          cerrarId: 'cerrarModalLlegada' }
         ];
+        // La ventana del cobro con tarjeta tiene su propio cierre: cancela la orden en la terminal
+        document.getElementById('btnCerrarModalTarjeta')?.addEventListener('click', () => this._cancelarCobroTarjeta());
+        document.getElementById('modalCobrarTarjeta')?.addEventListener('click', (e) => {
+            if (e.target.id === 'modalCobrarTarjeta') this._cancelarCobroTarjeta();
+        });
+        document.getElementById('btnCancelarTerminal')?.addEventListener('click', () => this.cerrarModal('modalTerminal'));
+
         modales.forEach(({ id, cerrarId }) => {
             const modal     = document.getElementById(id);
             const btnCerrar = document.getElementById(cerrarId);
@@ -1332,7 +1348,8 @@ class TiendaApp {
             this._popstateListo = true;
             window.addEventListener('popstate', (e) => {
                 const seccion = e.state?.saiteckSeccion;
-                if (seccion) this._navegarA(seccion, { push: false });
+                // Sin perfil elegido (pantalla de perfiles) no hay sección a la cual volver
+                if (seccion && this.usuariosManager.obtenerUsuarioActual()) this._navegarA(seccion, { push: false });
             });
         }
     }
@@ -1689,6 +1706,17 @@ class TiendaApp {
         // ── Ventas en espera (UX-05) ──
         document.getElementById('btnPonerEnEspera')?.addEventListener('click', () => this.ponerVentaEnEspera());
         document.getElementById('listaEspera')?.addEventListener('click', (e) => this._clicEnEspera(e));
+        // Botones de cada renglón del carrito (W-09: sin acciones escritas dentro del HTML)
+        document.getElementById('listaVenta')?.addEventListener('click', (e) => {
+            const boton = e.target.closest('[data-carrito]');
+            if (!boton) return;
+            const indice = Number(boton.dataset.indice);
+            const acciones = {
+                editar: () => this.editarGranelCarrito(indice), quitar: () => this.eliminarDelCarrito(indice),
+                menos: () => this.disminuirCantidadCarrito(indice), mas: () => this.aumentarCantidadCarrito(indice)
+            };
+            acciones[boton.dataset.carrito]?.();
+        });
 
         // C-05: si otra pestaña cambia el carrito, esta lo adopta en lugar de
         // mantener una copia que se cobraría por separado. No se interrumpe un
@@ -2564,9 +2592,13 @@ class TiendaApp {
         const marco = document.createElement('iframe');
         marco.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
         marco.srcdoc = html;
+        const origen = document.activeElement;
         marco.onload = () => {
             marco.contentWindow.focus();
             marco.contentWindow.print();
+            // El teclado y el lector vuelven a la página, no a la hoja oculta
+            window.focus();
+            origen?.focus?.();
             setTimeout(() => marco.remove(), 60000);
         };
         document.body.appendChild(marco);
@@ -2656,6 +2688,8 @@ class TiendaApp {
         const r = this.ventasManager.ponerEnEspera();
         if (!r.success) { this.uiManager.advertencia(r.message); return; }
         this._ocultarResultadoCobro();
+        // D-13: el dinero capturado era de la venta que se guardó, no de la siguiente
+        document.getElementById('pagoCliente').value = '';
         this.actualizarVistaVentaActual();
         document.getElementById('buscarVenta')?.focus();
     }
@@ -5119,7 +5153,7 @@ class TiendaApp {
                         Usuarios adicionales incluidos: <strong>${limite}</strong>${textoExtra}<br>
                         Cobro con tarjeta: <strong>${this.usuariosManager.puedeCobrarConTarjeta() ? 'complemento activo' : 'no incluido'}</strong>
                     </p>
-                    <a href="https://elaba987.github.io/pagina_inventario/" target="_blank"
+                    <a href="/home/#planes" target="_blank" rel="noopener"
                        class="btn btn-primary btn-sm plan-upgrade">
                         ⚡ Actualizar a Pro
                     </a>`;
@@ -5200,6 +5234,28 @@ class TiendaApp {
         }
     }
 
+    /**
+     * W-01, W-02: lo que ya se dibujó con los permisos del perfil que sale
+     * (reportes con costos, auditoría, fichas del panel) no debe quedar en la
+     * página para el siguiente perfil.
+     */
+    _limpiarPantallasDelPerfil() {
+        this._reporteSeq = (this._reporteSeq || 0) + 1;   // descarta un reporte que venía en camino
+        this._cerrarVentanas();
+        this.adminPanelManager?.desactivar();
+        this.uiManager.olvidarGrafico();
+        for (const id of ['contenidoReporte', 'statsGrid']) {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '';
+        }
+        for (const id of ['btnExportarReporteCSV', 'btnExportarReporteCompras']) document.getElementById(id)?.remove();
+        const cobro = document.getElementById('resultadoCobro');
+        cobro?.classList.add('hidden');
+        cobro?.querySelectorAll('div').forEach(d => { d.textContent = ''; });
+        const pago = document.getElementById('pagoCliente');
+        if (pago) pago.value = '';
+    }
+
     async cambiarPerfil() {
         if (this._cobro) {
             this.uiManager.advertencia('Hay un cobro con tarjeta en curso. Termínalo o cancélalo antes de cambiar de perfil.');
@@ -5214,7 +5270,7 @@ class TiendaApp {
         }
         this.ventasManager.vaciarCarrito();
         this.actualizarVistaVentaActual();
-        this.adminPanelManager?.desactivar();
+        this._limpiarPantallasDelPerfil();
         this.usuariosManager.detenerEscucha();
         this.usuariosManager.cerrarSesionPerfil();
         this.datosInicializados = false;
@@ -5434,10 +5490,11 @@ class TiendaApp {
         const usuariosSecundarios = usuarios.filter(u => !u.esPrincipal);
 
         if (usuariosSecundarios.length === 0) {
+            const limite = this.usuariosManager.obtenerLimiteUsuarios();
             contenedor.innerHTML = `
                 <div class="empty-state">
                     <p>No hay usuarios secundarios creados</p>
-                    <p class="text-sm">Puedes crear hasta ${this.usuariosManager.obtenerLimiteUsuarios()} usuarios con diferentes permisos</p>
+                    <p class="text-sm">Puedes crear ${limite === 1 ? '1 usuario' : `hasta ${limite} usuarios`} con sus propios permisos</p>
                 </div>`;
             return;
         }

@@ -193,7 +193,7 @@ async function crearCuenta({ db, auth }, s) {
         return fallo('Ya existe una cuenta con ese correo. Lígala desde «Editar».', 'cuenta-existente');
     }
     const lote = db.batch();
-    lote.set(db.collection('users').doc(cuenta.uid), { ...camposDePlan(s), ...(s.acceso ? camposDeAcceso(s.acceso) : {}), creadoEn: marca() }, { merge: true });
+    lote.set(db.collection('users').doc(cuenta.uid), { ...camposDePlan(s), ...(s.acceso ? camposDeAcceso(s.acceso) : {}), claveTemporal: true, creadoEn: marca() }, { merge: true });
     lote.update(ref, { uid: cuenta.uid, ...fechaEnFicha(ficha.data(), s.acceso), actualizadoEn: marca() });
     await lote.commit();
     return hecho(`Creó la cuenta ${s.correo} para ${nombreDe(ficha.data())} (${describirPlan(s.plan, s.usuariosExtra, s.complementoTarjeta)}${s.acceso ? `, ${describirAcceso(s.acceso)}` : ''})`,
@@ -202,12 +202,15 @@ async function crearCuenta({ db, auth }, s) {
 
 /**
  * Suspender = deshabilitar el acceso en Firebase Auth; los datos no se tocan.
- * Una sesión ya abierta se cierra al vencer su token (menos de una hora).
+ * W-07: la marca `suspendida` corta además en las reglas a una sesión ya abierta,
+ * cuyo token seguiría sirviendo hasta una hora.
  */
-async function suspenderCuenta({ auth }, s, { admins }) {
+async function suspenderCuenta({ db, auth }, s, { admins }) {
     if (admins.has(s.uid)) return fallo('La cuenta de la administración no se puede suspender');
     const cuenta = await buscarCuenta(auth, s.uid);
     if (!cuenta) return fallo('La cuenta ya no existe', 'no-existe');
+    const ref = db.collection('users').doc(s.uid);
+    if (s.suspender || (await ref.get()).exists) await ref.set({ suspendida: s.suspender }, { merge: true });
     if ((cuenta.disabled === true) === s.suspender) return { ok: true };
     await auth.updateUser(s.uid, { disabled: s.suspender });
     return hecho(`${s.suspender ? 'Suspendió' : 'Reactivó'} la cuenta ${cuenta.email}`);
@@ -230,12 +233,12 @@ async function registrarPago({ db }, s, { uid: autor }) {
         const raiz = cuenta?.data() || {};
         const yaVence = Boolean(raiz.accesoHasta) && raiz.licenciaCompleta !== true;
         const activar = s.activarVencimiento && cuenta?.exists === true && raiz.licenciaCompleta !== true;
-        const cubre = s.avanzar ? p.cubrirPago(c, s.fecha, { yaVence, activar }) : null;
+        const cubre = s.avanzar ? p.cubrirPago(c, s.fecha, { yaVence, activar, accesoHasta: raiz.accesoHasta || null }) : null;
         const nuevo = cubre ? cubre.proximoPago : anterior;
         const moverAcceso = nuevo !== anterior && (yaVence || activar);
         tx.set(pagoRef, {
             monto: s.monto, fecha: s.fecha, metodo: s.metodo, nota: s.nota, anulado: false,
-            proximoAnterior: anterior, proximoNuevo: nuevo, creadoEn: marca(), creadoPor: autor,
+            proximoAnterior: anterior, proximoNuevo: nuevo, periodo: c.periodo || 'ninguno', creadoEn: marca(), creadoPor: autor,
             // Para dejar todo como estaba si el pago se anula
             diaAnterior: c.diaPago ?? null,
             ...(moverAcceso ? { accesoAnterior: { accesoHasta: raiz.accesoHasta ?? null, enPrueba: raiz.enPrueba === true, configurado: 'accesoHasta' in raiz } } : {})
@@ -245,7 +248,9 @@ async function registrarPago({ db }, s, { uid: autor }) {
         }
         if (moverAcceso) tx.update(cuentaRef, { accesoHasta: nuevo, enPrueba: false });
         return hecho(`Registró un pago de ${pesos(s.monto)} de ${nombreDe(c)}${moverAcceso ? `: acceso hasta el ${nuevo}` : ''}`,
-            { proximoPago: nuevo, accesoHasta: moverAcceso ? nuevo : null });
+            { proximoPago: nuevo, accesoHasta: moverAcceso ? nuevo : null,
+                // Sin cobro periódico no hay cuánto extender: el panel lo avisa
+                sinExtender: yaVence && s.avanzar && !moverAcceso ? raiz.accesoHasta : null });
     });
 }
 
@@ -260,7 +265,7 @@ async function listarPagos({ db }, s) {
     };
 }
 
-/** Anula un pago mal capturado. Regresa la fecha solo si nadie la movió después. */
+/** Anula un pago mal capturado y recalcula los que siguen. No toca una fecha que alguien movió a mano. */
 async function anularPago({ db }, s, { uid: autor }) {
     const ref = db.collection('clientesSaiTeck').doc(s.id);
     const pagoRef = ref.collection('pagos').doc(s.pagoId);
@@ -270,22 +275,27 @@ async function anularPago({ db }, s, { uid: autor }) {
         const x = pago.data();
         const actual = cliente.data().proximoPago || null;
         if (x.anulado) return { ok: true, proximoPago: actual, fechaRegresada: false };
-        const regresar = x.proximoNuevo !== x.proximoAnterior && actual === x.proximoNuevo;
+        const vivos = (await tx.get(ref.collection('pagos').where('anulado', '==', false)))
+            .docs.filter(d => d.id !== s.pagoId).map(d => ({ ...d.data(), id: d.id }));
+        const { ultimo, final, cambios } = p.rehacerPagos(x, vivos, cliente.data().periodo);
+        // Si alguien movió la fecha a mano después de los pagos, esa fecha manda
+        const regresar = x.proximoNuevo !== x.proximoAnterior && actual === ultimo;
         const uid = cliente.data().uid;
-        const cuentaRef = regresar && x.accesoAnterior && uid ? db.collection('users').doc(uid) : null;
+        const cuentaRef = regresar && final.acceso && uid ? db.collection('users').doc(uid) : null;
         // Tampoco se toca el acceso si alguien lo cambió después de este pago
-        const regresarAcceso = cuentaRef !== null && (await tx.get(cuentaRef)).data()?.accesoHasta === x.proximoNuevo;
+        const regresarAcceso = cuentaRef !== null && (await tx.get(cuentaRef)).data()?.accesoHasta === ultimo;
         tx.update(pagoRef, { anulado: true, anuladoEn: marca(), anuladoPor: autor });
         if (regresar) {
-            tx.update(ref, { proximoPago: x.proximoAnterior, actualizadoEn: marca(),
-                ...(x.diaAnterior !== undefined ? { diaPago: x.diaAnterior } : {}) });
+            for (const { id, ...campos } of cambios) tx.update(ref.collection('pagos').doc(id), campos);
+            tx.update(ref, { proximoPago: final.proximoPago, actualizadoEn: marca(),
+                ...(x.diaAnterior !== undefined ? { diaPago: final.diaPago } : {}) });
         }
         if (regresarAcceso) {
-            const { accesoHasta, enPrueba, configurado } = x.accesoAnterior;
+            const { accesoHasta, enPrueba, configurado } = final.acceso;
             tx.update(cuentaRef, { accesoHasta: configurado ? accesoHasta : FieldValue.delete(), enPrueba });
         }
         return hecho(`Anuló un pago de ${pesos(x.monto)} de ${nombreDe(cliente.data())}`,
-            { proximoPago: regresar ? x.proximoAnterior : actual, fechaRegresada: regresar });
+            { proximoPago: regresar ? final.proximoPago : actual, fechaRegresada: regresar });
     });
 }
 
@@ -337,6 +347,25 @@ async function anularLicencia({ db }, s) {
     });
 }
 
+/**
+ * D-18: deja constancia de la versión de los Términos que aceptó la cuenta y de
+ * cuándo (cláusula 2.3) y, en el primer ingreso, de que ya cambió la contraseña
+ * temporal (4.1). Una versión ya registrada conserva su fecha original.
+ */
+async function aceptarTerminos({ db }, s, { uid }) {
+    const ref = db.collection('users').doc(uid);
+    return db.runTransaction(async tx => {
+        const cuenta = await tx.get(ref);
+        const actual = cuenta.data()?.terminos?.version;
+        const cambios = {
+            ...(!actual || s.version > actual ? { terminos: { version: s.version, aceptadosEn: marca() } } : {}),
+            ...(s.claveCambiada && cuenta.data()?.claveTemporal === true ? { claveTemporal: false } : {})
+        };
+        if (Object.keys(cambios).length) tx.set(ref, cambios, { merge: true });
+        return { ok: true };
+    });
+}
+
 /** El cliente activa su licencia. Comparte con los paquetes el freno a quien prueba claves. */
 async function canjearLicencia({ db }, s, { uid }) {
     const claveRef = db.collection('clavesLicencia').doc(p.huellaLicencia(s.clave));
@@ -371,22 +400,24 @@ async function canjearLicencia({ db }, s, { uid }) {
 
 // ─── Solicitudes de la página de ventas ────────────────────────────────────
 
-async function recibirSolicitud({ db }, { id, datos }, ip) {
+async function recibirSolicitud({ db }, { id, datos }, { visitante, red }) {
     const dia = p.hoyMexico();
-    const conexion = p.huellaConexion(ip, dia);
+    const conexion = p.huellaConexion(visitante, dia);
+    const huellaRed = p.huellaConexion(red, dia);
     const ref = db.collection('solicitudesLanding').doc(id);
     const limiteRef = db.collection('solicitudesLimite').doc(dia);
     return db.runTransaction(async tx => {
         const [previa, limite] = await tx.getAll(ref, limiteRef);
         if (previa.exists) return { ok: true };              // reintento del mismo envío
         const registro = limite.exists ? limite.data() : {};
-        if (!p.cabeSolicitud(registro, conexion)) {
+        if (!p.cabeSolicitud(registro, conexion, huellaRed)) {
             return fallo('Recibimos muchas solicitudes. Escríbenos por WhatsApp o correo.', 'limite');
         }
         tx.set(ref, { ...datos, estado: 'nueva', recibidaEn: marca() });
         tx.set(limiteRef, {
             total: (registro.total || 0) + 1,
-            conexiones: { [conexion]: (registro.conexiones?.[conexion] || 0) + 1 }
+            conexiones: { [conexion]: (registro.conexiones?.[conexion] || 0) + 1 },
+            redes: { [huellaRed]: (registro.redes?.[huellaRed] || 0) + 1 }
         }, { merge: true });
         return { ok: true };
     });
@@ -453,7 +484,7 @@ async function listarBitacora({ db }) {
 }
 
 const MANEJADORES = {
-    listarClientes, guardarCliente, archivarCliente, cambiarPlan, cambiarComplemento, crearCuenta, suspenderCuenta, cambiarAcceso,
+    aceptarTerminos, listarClientes, guardarCliente, archivarCliente, cambiarPlan, cambiarComplemento, crearCuenta, suspenderCuenta, cambiarAcceso,
     registrarPago, listarPagos, anularPago,
     generarLicencias, listarLicencias, anularLicencia, canjearLicencia,
     listarSolicitudes, estadoSolicitud, eliminarSolicitud, listarBitacora
