@@ -44,6 +44,7 @@ window.cuentaAccesoTotal = false;   // Techo máximo de la cuenta
 window.cuentaLicenciaCompleta = false;   // Licencia completa (pago único)
 window.cuentaUsuariosExtra = 0;          // Usuarios comprados aparte del plan
 window.cuentaComplementoTarjeta = false; // Básico con el cobro con tarjeta contratado
+window.cuentaAcceso = {};                // Vencimiento de la prueba o del periodo pagado (js/modules/acceso.js)
 
 // ─────────────────────────────────────────────────────────────
 // Lee el documento raíz de la cuenta y extrae el plan de suscripción.
@@ -62,6 +63,9 @@ async function cargarSuscripcionCuenta(uid) {
       window.cuentaUsuariosExtra = data.usuariosExtra ?? 0;
       window.cuentaComplementoTarjeta = data.complementoTarjeta === true;
       window.cuentaAccesoTotal = data.accesoTotal === true || window.cuentaLicenciaCompleta;
+      window.cuentaAcceso = {
+        accesoHasta: data.accesoHasta ?? null, enPrueba: data.enPrueba === true, licenciaCompleta: window.cuentaLicenciaCompleta
+      };
     } else {
       // Documento aún no creado → se crea con el plan Básico
       await window.db.collection('users').doc(uid).set({
@@ -80,7 +84,8 @@ async function cargarSuscripcionCuenta(uid) {
         accesoTotal: window.cuentaAccesoTotal,
         licenciaCompleta: window.cuentaLicenciaCompleta,
         usuariosExtra: window.cuentaUsuariosExtra,
-        complementoTarjeta: window.cuentaComplementoTarjeta
+        complementoTarjeta: window.cuentaComplementoTarjeta,
+        acceso: window.cuentaAcceso
       }));
     } catch (_) { /* almacenamiento lleno o bloqueado: no es crítico */ }
 
@@ -93,6 +98,7 @@ async function cargarSuscripcionCuenta(uid) {
     window.cuentaLicenciaCompleta = guardado?.licenciaCompleta === true;
     window.cuentaUsuariosExtra = guardado?.usuariosExtra ?? 0;
     window.cuentaComplementoTarjeta = guardado?.complementoTarjeta === true;
+    window.cuentaAcceso = guardado?.acceso || {};
   }
 }
 
@@ -194,6 +200,7 @@ function mostrarSeleccionPerfil() {
 }
 
 function mostrarApp() {
+  if (window.accesoBloqueado) return;   // terminó la prueba o el periodo pagado (acceso.js)
   document.getElementById('authContainer').classList.add('hidden');
   document.getElementById('profileContainer').classList.add('hidden');
   document.getElementById('appContainer').classList.remove('hidden');

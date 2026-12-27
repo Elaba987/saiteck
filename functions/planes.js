@@ -130,8 +130,37 @@ function perfilesHabilitados(perfiles, plan) {
     ]);
 }
 
+// ── Vencimiento del acceso (V 1.8) ──
+// users/{uid}.accesoHasta: 'YYYY-MM-DD', último día con acceso. Sin ese campo (o
+// null) la cuenta no vence: así siguen las que existían antes. La licencia
+// permanente nunca vence. firestore.rules hace la misma cuenta, con unos días de
+// margen para que lleguen las ventas hechas sin internet.
+
+const DIAS_PRUEBA = 15;
+/** Días que se conservan los datos después de bloquear una cuenta (Términos, 9.2 y 15.3) */
+const DIAS_CONSERVACION = 90;
+
+/**
+ * Momento en que se bloquea una cuenta: las 4:00 a. m. (centro de México) del día
+ * siguiente, para no cortar a una tienda que cierra después de medianoche.
+ * @returns {number|null} milisegundos, o null si la fecha no es válida
+ */
+function corteDeAcceso(accesoHasta) {
+    if (typeof accesoHasta !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(accesoHasta)) return null;
+    const dia = Date.parse(`${accesoHasta}T00:00:00Z`);
+    return Number.isNaN(dia) ? null : dia + 34 * 3600 * 1000;   // 24 h del día + 4 h + 6 h de diferencia con UTC
+}
+
+/** ¿Terminó la prueba o el periodo pagado? `cuenta` = campos de users/{uid} */
+function accesoVencido(cuenta, ahora) {
+    if (!cuenta || cuenta.licenciaCompleta === true) return false;
+    const corte = corteDeAcceso(cuenta.accesoHasta);
+    return corte !== null && ahora >= corte;
+}
+
 module.exports = {
     PERMISOS_BASICO, PERMISOS_PRO, PLANES, USUARIOS_EXTRA_MAXIMO, VERSION_PERMISOS,
     permisosAsignados, incluyeCobroConTarjeta, cobroConTarjetaDeDocumento,
-    planDeCuenta, planDeDocumento, esAccesoTotal, perfilesHabilitados
+    planDeCuenta, planDeDocumento, esAccesoTotal, perfilesHabilitados,
+    DIAS_PRUEBA, DIAS_CONSERVACION, corteDeAcceso, accesoVencido
 };

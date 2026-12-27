@@ -14,6 +14,7 @@ import { escaparHTML as esc, aFechaISOLocal, fechaLocalDesdeISO, sumarDiasISO, s
 import { llamarFuncion, llamarComoAdministracion } from './servidor.js';
 import { descargarArchivoTexto } from './descargas.js';
 import { mensajeDeError } from './errores.js';
+import { DIAS_PRUEBA, DIAS_CONSERVACION } from './planes.js';
 
 const FUNCION = 'panelSaiTeck';
 const CODIGO_ERROR = 'PNL-001';
@@ -25,6 +26,7 @@ const PLANES = { basico: 'Básico', pro: 'Pro', completa: 'Licencia permanente' 
 const PRECIO_COMPLEMENTO = '$89';
 const PERIODOS = { mensual: 'al mes', anual: 'al año', ninguno: 'sin cobro periódico' };
 const METODOS = { transferencia: 'Transferencia', efectivo: 'Efectivo', tarjeta: 'Tarjeta o Mercado Pago', otro: 'Otro' };
+const ACCESOS = { prueba: 'Prueba gratis', suscripcion: 'Periodo pagado', libre: 'Sin vencimiento' };
 const ESTADOS_SOLICITUD = {
     nueva: ['Nueva', 'badge-warning'], contactada: ['Contactada', 'badge-solid'],
     cliente: ['Ya es cliente', 'badge-success'], descartada: ['Descartada', 'badge-danger']
@@ -32,6 +34,7 @@ const ESTADOS_SOLICITUD = {
 const ESTADOS_PAGO = {
     vencido: ['Pago vencido', 'badge-danger', 0], porVencer: ['Por vencer', 'badge-warning', 1],
     alCorriente: ['Al corriente', 'badge-success', 2], sinFecha: ['Sin fecha de pago', 'badge-warning', 3],
+    prueba: ['En prueba gratis', 'badge-solid', 2],
     licencia: ['Sin mensualidad', 'badge-success', 4], sinCobro: ['Sin cobro periódico', 'badge-solid', 5]
 };
 
@@ -44,12 +47,13 @@ export function estadoDePago(cliente, hoy) {
     if (cliente.cuenta?.plan === 'completa' && cliente.periodo !== 'anual') return 'licencia';
     if (!cliente.proximoPago) return 'sinFecha';
     if (cliente.proximoPago < hoy) return 'vencido';
-    return cliente.proximoPago <= sumarDiasISO(hoy, DIAS_AVISO) ? 'porVencer' : 'alCorriente';
+    if (cliente.proximoPago <= sumarDiasISO(hoy, DIAS_AVISO)) return 'porVencer';
+    return cliente.cuenta?.enPrueba ? 'prueba' : 'alCorriente';
 }
 
-/** Ingreso mensual esperado: cuotas mensuales + la doceava parte de las anuales */
+/** Ingreso mensual esperado: cuotas mensuales + la doceava parte de las anuales. Quien está en prueba aún no paga. */
 export function ingresoMensual(clientes, hoy) {
-    return clientes.filter(c => !c.archivado && !['licencia', 'sinCobro'].includes(estadoDePago(c, hoy)))
+    return clientes.filter(c => !c.archivado && !c.cuenta?.enPrueba && !['licencia', 'sinCobro'].includes(estadoDePago(c, hoy)))
         .reduce((s, c) => s + (Number(c.cuota) || 0) / (c.periodo === 'anual' ? 12 : 1), 0);
 }
 
@@ -217,7 +221,7 @@ export class PanelSaiTeck {
             case 'cliente-editar': return this._formCliente(cliente);
             case 'cuenta-ficha': {
                 const cuenta = this._cuentasSinFicha.find(c => c.uid === id);
-                return this._formCliente({ correo: cuenta.correo, cuenta });
+                return this._formCliente({ correo: cuenta.correo, cuenta, proximoPago: cuenta.accesoHasta });
             }
             case 'cliente-pago':   return this._formPago(cliente);
             case 'cliente-pagos':  return this._verPagos(cliente);
@@ -227,6 +231,11 @@ export class PanelSaiTeck {
                 return this._formPlan(cuenta, cuenta.correo);
             }
             case 'cuenta-tarjeta':  return this._cambiarComplemento(id, boton.dataset.activo === 'si');
+            case 'cliente-acceso':  return this._formAcceso(cliente.cuenta, nombreDe(cliente));
+            case 'cuenta-acceso': {
+                const cuenta = this._cuentasSinFicha.find(c => c.uid === id);
+                return this._formAcceso(cuenta, cuenta.correo);
+            }
             case 'cliente-cuenta':  return this._formCuenta(cliente);
             case 'cuenta-suspender': return this._suspender(id, true);
             case 'cuenta-reactivar': return this._suspender(id, false);
@@ -239,7 +248,7 @@ export class PanelSaiTeck {
             }
             case 'pago-anular': {
                 const cli = boton.dataset.cliente;
-                if (!await this.ui.confirmar('El pago queda en el historial como anulado. Si fue el último, la fecha de pago regresa a la anterior.',
+                if (!await this.ui.confirmar('El pago queda en el historial como anulado. Si fue el último, la fecha de pago y el acceso que dio regresan a como estaban.',
                     { titulo: 'Anular pago', textoAceptar: 'Anular pago', tipo: 'advertencia' })) return;
                 const r = await this._hacer({ accion: 'anularPago', id: cli, pagoId: id }, 'Pago anulado');
                 if (!r) return;
@@ -284,7 +293,7 @@ export class PanelSaiTeck {
         const boton = form.querySelector('button[type="submit"]');
         await this._conBoton(boton, async () => {
             const cuerpo = { ...Object.fromEntries(new FormData(form)), ...JSON.parse(form.dataset.fijos) };
-            if (form.dataset.casillas) cuerpo[form.dataset.casillas] = form.elements[form.dataset.casillas].checked;
+            for (const casilla of form.dataset.casillas.split(' ').filter(Boolean)) cuerpo[casilla] = form.elements[casilla].checked;
             const r = await this._hacer(cuerpo);
             if (!r) return;
             if (cuerpo.accion === 'crearCuenta') {
@@ -293,7 +302,9 @@ export class PanelSaiTeck {
                 return;
             }
             this.cerrarModal('modalStk');
-            this.ui.exito(cuerpo.accion !== 'registrarPago' ? 'Guardado'
+            this.ui.exito(cuerpo.accion === 'cambiarAcceso' ? (r.accesoHasta ? `Acceso hasta el ${fechaTexto(r.accesoHasta)}` : 'La cuenta ya no vence')
+                : cuerpo.accion !== 'registrarPago' ? 'Guardado'
+                : r.accesoHasta ? `Pago registrado. Acceso hasta el ${fechaTexto(r.accesoHasta)}`
                 : r.proximoPago ? `Pago registrado. Próximo pago: ${fechaTexto(r.proximoPago)}` : 'Pago registrado');
             if (cuerpo.solicitudId) await this._cargarSolicitudes();
             else await this._cargarClientes();
@@ -329,17 +340,24 @@ export class PanelSaiTeck {
         const hoy = this._hoy;
         const activos = this._clientes.filter(c => !c.archivado);
         const cuantos = e => activos.filter(c => estadoDePago(c, hoy) === e).length;
+        const bloqueadas = activos.filter(c => c.cuenta?.vencida).length;
+        const enPrueba = activos.filter(c => c.cuenta?.enPrueba && !c.cuenta.vencida).length;
         const dato = (titulo, valor, clase) => `<div class="stat-card ${clase}"><h4>${titulo}</h4>${cifraTarjeta(valor)}</div>`;
         $('stkResumen').innerHTML = dato('Vencidos', cuantos('vencido'), 'is-danger')
             + dato(`Vencen en ${DIAS_AVISO} días`, cuantos('porVencer'), 'is-warning')
             + dato('Al corriente', cuantos('alCorriente'), 'is-success')
+            + dato('En prueba gratis', enPrueba, 'is-info')
+            + dato('Acceso bloqueado', bloqueadas, 'is-danger')
             + dato('Ingreso mensual esperado', pesos(ingresoMensual(this._clientes, hoy)), 'is-info');
 
         const termino = sinAcentos($('stkBuscar').value);
         const filtro = $('stkFiltro').value;
         const visibles = this._clientes
             .filter(c => (filtro === 'archivado') === (c.archivado === true))
-            .filter(c => !filtro || filtro === 'archivado' || estadoDePago(c, hoy) === filtro)
+            .filter(c => !filtro || filtro === 'archivado'
+                || (filtro === 'bloqueado' ? c.cuenta?.vencida
+                    : filtro === 'prueba' ? c.cuenta?.enPrueba && !c.cuenta.vencida
+                    : estadoDePago(c, hoy) === filtro))
             .filter(c => !termino || sinAcentos([c.negocio, c.contacto, c.telefono, c.correo, c.cuenta?.correo].join(' ')).includes(termino))
             .sort((a, b) => ESTADOS_PAGO[estadoDePago(a, hoy)][2] - ESTADOS_PAGO[estadoDePago(b, hoy)][2]
                 || String(a.proximoPago || '').localeCompare(String(b.proximoPago || ''))
@@ -352,10 +370,11 @@ export class PanelSaiTeck {
             <h4 class="stk-subtitulo">Cuentas de SaiTeck sin ficha</h4>
             <div class="paquete-tarjetas">${this._cuentasSinFicha.map(c => `
                 <div class="paquete-tarjeta">
-                    <div><strong>${esc(c.correo)}</strong> ${this._etiquetaPlan(c)}<br><small>${this._ultimoAcceso(c)}</small></div>
+                    <div><strong>${esc(c.correo)}</strong> ${this._etiquetaPlan(c)}<br><small>${this._ultimoAcceso(c)}</small>${this._vigencia(c)}</div>
                     <div class="acciones">
                         <button type="button" class="btn btn-primary btn-sm" data-stk="cuenta-ficha" data-id="${esc(c.uid)}">Crear ficha</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-stk="cuenta-plan" data-id="${esc(c.uid)}">Cambiar plan</button>
+                        ${this._botonAcceso(c, 'cuenta-acceso', c.uid)}
                         ${this._botonTarjeta(c)}
                         ${this._botonSuspender(c)}
                     </div>
@@ -366,7 +385,20 @@ export class PanelSaiTeck {
     _etiquetaPlan(cuenta) {
         const extra = cuenta.usuariosExtra ? ` + ${cuenta.usuariosExtra} usuario(s)` : '';
         const tarjeta = cuenta.plan === 'basico' && cuenta.cobroTarjeta ? ' + cobro con tarjeta' : '';
-        return `<span class="badge badge-solid">${esc(PLANES[cuenta.plan] + extra + tarjeta)}</span>${cuenta.suspendida ? ' <span class="badge badge-danger">Suspendida</span>' : ''}`;
+        return `<span class="badge badge-solid">${esc(PLANES[cuenta.plan] + extra + tarjeta)}</span>${cuenta.suspendida ? ' <span class="badge badge-danger">Suspendida</span>' : ''}${cuenta.vencida ? ' <span class="badge badge-danger">Acceso bloqueado</span>' : ''}`;
+    }
+    /** Hasta cuándo puede entrar la cuenta. La licencia permanente no vence. */
+    _vigencia(cuenta) {
+        if (cuenta.plan === 'completa') return '';
+        const hasta = cuenta.accesoHasta;
+        const texto = !hasta ? (cuenta.sinVencimiento ? 'Sin vencimiento' : 'Sin vencimiento automático: no se bloquea sola')
+            : cuenta.vencida ? `${cuenta.enPrueba ? 'Su prueba gratis' : 'Su periodo pagado'} terminó el ${fechaTexto(hasta)}. Sus datos se conservan hasta el ${fechaTexto(sumarDiasISO(hasta, DIAS_CONSERVACION))}`
+            : `${cuenta.enPrueba ? 'Prueba gratis' : 'Acceso'} hasta el ${fechaTexto(hasta)}; después se bloquea sola`;
+        return `<br><small>${esc(texto)}</small>`;
+    }
+    _botonAcceso(cuenta, accion, id) {
+        return cuenta.plan === 'completa' ? ''
+            : `<button type="button" class="btn btn-secondary btn-sm" data-stk="${accion}" data-id="${esc(id)}">Prueba y vencimiento</button>`;
     }
     /** El complemento solo existe en Básico: los otros planes ya cobran con tarjeta */
     _botonTarjeta(cuenta) {
@@ -392,29 +424,35 @@ export class PanelSaiTeck {
     _tarjetaCliente(c) {
         const estado = estadoDePago(c, this._hoy);
         const id = esc(c.id);
-        const recordatorio = {
+        const prueba = c.cuenta?.enPrueba === true;
+        const etiqueta = prueba && estado === 'vencido' ? ['Prueba terminada', 'badge-danger']
+            : prueba && estado === 'porVencer' ? ['Prueba por terminar', 'badge-warning'] : ESTADOS_PAGO[estado];
+        const recordatorio = (prueba ? {
+            vencido: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu prueba gratis de SaiTeck terminó el ${fechaTexto(c.proximoPago)}. Tus productos y ventas siguen guardados. ¿Te comparto los datos para contratar tu plan?`,
+            porVencer: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu prueba gratis de SaiTeck termina el ${fechaTexto(c.proximoPago)}. ¿Te gustaría seguir? Te comparto los planes.`
+        } : {
             vencido: `Hola${c.contacto ? ` ${c.contacto}` : ''}, tu pago de SaiTeck (${pesos(c.cuota)}) venció el ${fechaTexto(c.proximoPago)}. ¿Te comparto los datos para pagarlo?`,
             porVencer: `Hola${c.contacto ? ` ${c.contacto}` : ''}, te recuerdo que tu pago de SaiTeck (${pesos(c.cuota)}) vence el ${fechaTexto(c.proximoPago)}.`
-        }[estado] || '';
+        })[estado] || '';
         const wa = enlaceWhatsApp(c.telefono, recordatorio);
         const cobro = ['licencia', 'sinCobro'].includes(estado) ? '' : [
-            `${pesos(c.cuota)} ${PERIODOS[c.periodo]}`, c.proximoPago && `próximo pago ${fechaTexto(c.proximoPago)}`
+            `${pesos(c.cuota)} ${PERIODOS[c.periodo]}`, c.proximoPago && `${prueba ? 'primer' : 'próximo'} pago ${fechaTexto(c.proximoPago)}`
         ].filter(Boolean).join(' · ');
         const cuenta = c.cuenta ? `Cuenta: ${esc(c.cuenta.correo)} · ${this._ultimoAcceso(c.cuenta)}`
             : c.uid ? 'La cuenta ligada ya no existe' : 'Sin cuenta de SaiTeck ligada';
         return `<div class="paquete-tarjeta">
             <div class="stk-datos">
-                <strong>${esc(nombreDe(c))}</strong> ${badge(ESTADOS_PAGO[estado])} ${c.cuenta ? this._etiquetaPlan(c.cuenta) : ''}
+                <strong>${esc(nombreDe(c))}</strong> ${badge(etiqueta)} ${c.cuenta ? this._etiquetaPlan(c.cuenta) : ''}
                 ${cobro ? `<br>${esc(cobro)}` : ''}
                 <br><small>${esc([c.negocio && c.contacto, c.telefono, c.correo].filter(Boolean).join(' · ') || 'Sin datos de contacto')}</small>
-                <br><small>${cuenta}</small>
+                <br><small>${cuenta}</small>${c.cuenta ? this._vigencia(c.cuenta) : ''}
                 ${c.notas ? `<br><small class="stk-notas">${esc(c.notas)}</small>` : ''}
             </div>
             <div class="acciones">
                 <button type="button" class="btn btn-primary btn-sm" data-stk="cliente-pago" data-id="${id}">Registrar pago</button>
                 ${wa ? `<a class="btn btn-success btn-sm" href="${esc(wa)}" target="_blank" rel="noopener">${recordatorio ? 'Recordar por WhatsApp' : 'WhatsApp'}</a>` : ''}
                 <button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-pagos" data-id="${id}">Pagos</button>
-                ${c.cuenta ? `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-plan" data-id="${id}">Cambiar plan</button>${this._botonTarjeta(c.cuenta)}${this._botonSuspender(c.cuenta)}`
+                ${c.cuenta ? `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-plan" data-id="${id}">Cambiar plan</button>${this._botonAcceso(c.cuenta, 'cliente-acceso', c.id)}${this._botonTarjeta(c.cuenta)}${this._botonSuspender(c.cuenta)}`
                     : `<button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-cuenta" data-id="${id}">Crear cuenta</button>`}
                 <button type="button" class="btn btn-secondary btn-sm" data-stk="cliente-editar" data-id="${id}">Editar</button>
                 <button type="button" class="btn-link" data-stk="cliente-archivar" data-id="${id}">${c.archivado ? 'Restaurar' : 'Archivar'}</button>
@@ -442,6 +480,7 @@ export class PanelSaiTeck {
                 <div class="form-group"><label for="stkCuota">Cuota</label><input type="number" id="stkCuota" name="cuota" min="0" step="0.01" value="${v('cuota')}"></div>
                 <div class="form-group"><label for="stkProximo">Próximo pago</label><input type="date" id="stkProximo" name="proximoPago" value="${v('proximoPago')}"></div>
             </div>
+            ${c.cuenta?.accesoHasta && c.cuenta.plan !== 'completa' ? '<small class="field-hint">Esta cuenta vence sola: si cambias el próximo pago, su acceso cambia a esa misma fecha.</small>' : ''}
             <div class="form-group"><label for="stkNotas">Notas</label><textarea id="stkNotas" name="notas" rows="3" maxlength="1000">${v('notas')}</textarea></div>`));
     }
 
@@ -474,23 +513,66 @@ export class PanelSaiTeck {
         pintar();
     }
 
+    /** Campos compartidos por «Crear cuenta» y «Prueba y vencimiento» */
+    _camposAcceso(tipo, hasta) {
+        return `<div class="form-row">
+                <div class="form-group"><label for="stkTipoAcceso">Acceso</label><select id="stkTipoAcceso" name="acceso">${opciones(ACCESOS, tipo)}</select></div>
+                <div class="form-group" id="stkHastaGrupo"><label for="stkHasta">Último día de acceso</label><input type="date" id="stkHasta" name="hasta" min="${this._hoy}" value="${esc(hasta || '')}"></div>
+            </div>
+            <small class="field-hint" id="stkAccesoNota"></small>`;
+    }
+    /** @param {string|null} pagado  fecha sugerida para el periodo pagado */
+    _enlazarAcceso(pagado) {
+        const pintar = () => {
+            const libre = $('stkTipoAcceso').value === 'libre';
+            $('stkHastaGrupo').classList.toggle('hidden', libre);
+            $('stkHasta').required = !libre;
+            $('stkAccesoNota').textContent = libre ? 'La cuenta no se bloquea sola.'
+                : 'A la mañana siguiente se bloquea sola, sin borrar sus datos. Al registrar un pago vuelve a abrirse.';
+        };
+        $('stkTipoAcceso').addEventListener('change', () => {
+            $('stkHasta').value = $('stkTipoAcceso').value === 'prueba' ? sumarDiasISO(this._hoy, DIAS_PRUEBA) : (pagado || '');
+            pintar();
+        });
+        pintar();
+    }
+
+    _formAcceso(cuenta, nombre) {
+        const vigente = cuenta.accesoHasta >= this._hoy ? cuenta.accesoHasta : null;
+        const pagado = this._clientes.find(c => c.uid === cuenta.uid)?.proximoPago;
+        const tipo = cuenta.enPrueba || !cuenta.accesoHasta && !cuenta.sinVencimiento ? 'prueba' : cuenta.accesoHasta ? 'suscripcion' : 'libre';
+        this._abrirFormulario(`Acceso de ${nombre}`, this._formulario({ accion: 'cambiarAcceso', uid: cuenta.uid },
+            this._camposAcceso(tipo, vigente || (tipo === 'prueba' ? sumarDiasISO(this._hoy, DIAS_PRUEBA) : ''))));
+        this._enlazarAcceso(!cuenta.enPrueba && pagado >= this._hoy ? pagado : null);
+    }
+
     // ─── Cuentas de acceso ──────────────────────────────────────────────────
 
     _formCuenta(c) {
+        const pagado = c.proximoPago >= this._hoy ? c.proximoPago : null;
         this._abrirFormulario(`Crear cuenta para ${nombreDe(c)}`, this._formulario({ accion: 'crearCuenta', id: c.id }, `
             <div class="form-group"><label for="stkCorreoNuevo">Correo con el que va a entrar</label><input type="email" id="stkCorreoNuevo" name="correo" maxlength="120" required value="${esc(c.correo ?? '')}"></div>
             <div class="form-row">
                 <div class="form-group"><label for="stkPlan">Plan</label><select id="stkPlan" name="plan">${opciones(PLANES, 'basico')}</select></div>
                 <div class="form-group"><label for="stkExtra">Usuarios extra comprados</label><input type="number" id="stkExtra" name="usuariosExtra" min="0" max="50" step="1" value="0"></div>
             </div>
-            ${this._casillaTarjeta(false)}`, { boton: 'Crear cuenta', casillas: 'complementoTarjeta' }));
+            ${this._casillaTarjeta(false)}
+            <div id="stkAccesoCampos">${this._camposAcceso(pagado ? 'suscripcion' : 'prueba', pagado || sumarDiasISO(this._hoy, DIAS_PRUEBA))}</div>`,
+            { boton: 'Crear cuenta', casillas: 'complementoTarjeta' }));
         this._enlazarCasillaTarjeta();
+        this._enlazarAcceso(pagado);
+        // La licencia permanente no vence: no hay nada que elegir
+        $('stkPlan').addEventListener('change', () => {
+            const licencia = $('stkPlan').value === 'completa';
+            $('stkAccesoCampos').classList.toggle('hidden', licencia);
+            $('stkHasta').required = !licencia && $('stkTipoAcceso').value !== 'libre';
+        });
         this._clienteNuevo = c;
     }
 
     /** Datos de acceso recién creados: la contraseña solo se ve esta vez */
-    _mostrarAcceso({ correo, contrasena }) {
-        const texto = `Hola${this._clienteNuevo.contacto ? ` ${this._clienteNuevo.contacto}` : ''}, ya puedes entrar a SaiTeck:\n${window.location.origin}\nCorreo: ${correo}\nContraseña temporal: ${contrasena}`;
+    _mostrarAcceso({ correo, contrasena, pruebaHasta }) {
+        const texto = `Hola${this._clienteNuevo.contacto ? ` ${this._clienteNuevo.contacto}` : ''}, ya puedes entrar a SaiTeck:\n${window.location.origin}\nCorreo: ${correo}\nContraseña temporal: ${contrasena}${pruebaHasta ? `\nTu prueba gratis llega hasta el ${fechaTexto(pruebaHasta)}.` : ''}`;
         const wa = enlaceWhatsApp(this._clienteNuevo.telefono, texto);
         this._abrirFormulario('Cuenta creada', `
             <p class="section-desc">Mándale estos datos ahora: la contraseña no se vuelve a mostrar. Si prefiere elegir la suya, envíale el correo para cambiarla.</p>
@@ -532,6 +614,9 @@ export class PanelSaiTeck {
 
     _formPago(c) {
         const periodico = c.periodo !== 'ninguno';
+        const vence = periodico && c.cuenta && c.cuenta.plan !== 'completa';
+        const yaVence = vence && Boolean(c.cuenta.accesoHasta);
+        const activable = vence && !yaVence;
         this._abrirFormulario(`Pago de ${nombreDe(c)}`, this._formulario(
             { accion: 'registrarPago', id: c.id, pagoId: crypto.randomUUID() }, `
             <div class="form-row">
@@ -540,8 +625,9 @@ export class PanelSaiTeck {
                 <div class="form-group"><label for="stkMetodo">Forma de pago</label><select id="stkMetodo" name="metodo">${opciones(METODOS, 'transferencia')}</select></div>
             </div>
             <div class="form-group"><label for="stkNotaPago">Nota</label><input type="text" id="stkNotaPago" name="nota" maxlength="120" placeholder="Opcional"></div>
-            ${periodico ? `<label class="check-label" for="stkAvanzar"><input type="checkbox" id="stkAvanzar" name="avanzar" checked> Cubre ${c.periodo === 'anual' ? 'un año' : 'un mes'}: recorrer la fecha del próximo pago</label>` : ''}`,
-            { boton: 'Registrar pago', casillas: periodico ? 'avanzar' : '' }));
+            ${periodico ? `<label class="check-label" for="stkAvanzar"><input type="checkbox" id="stkAvanzar" name="avanzar" checked> Cubre ${c.periodo === 'anual' ? 'un año' : 'un mes'}: recorrer la fecha del próximo pago${yaVence ? ' y su acceso' : ''}</label>` : ''}
+            ${activable ? `<label class="check-label" for="stkActivarVence"><input type="checkbox" id="stkActivarVence" name="activarVencimiento" ${c.cuenta.sinVencimiento ? '' : 'checked'}> Bloquear la cuenta sola si no paga el siguiente periodo</label>` : ''}`,
+            { boton: 'Registrar pago', casillas: [periodico && 'avanzar', activable && 'activarVencimiento'].filter(Boolean).join(' ') }));
     }
 
     async _verPagos(c) {

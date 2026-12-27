@@ -10,6 +10,9 @@
 //                     incluye el plan (cualquiera de los tres).
 //   complementoTarjeta: true = un Básico que paga aparte el cobro con tarjeta.
 //                     El Pro y la Licencia completa ya lo incluyen.
+//   accesoHasta:      'YYYY-MM-DD', último día con acceso (prueba o periodo pagado).
+//                     Sin este campo la cuenta no vence.
+//   enPrueba:         true = está en su prueba gratis.
 //
 // Las mismas listas viven en functions/planes.js (servidor). Una prueba
 // (functions/test/planes.test.js) falla si dejan de coincidir.
@@ -146,6 +149,34 @@ export function perfilesHabilitados(perfiles, plan) {
         ...perfiles.filter(p => p.esPrincipal).map(p => p.id),
         ...secundarios.slice(0, plan.usuariosAdicionales).map(p => p.id)
     ]);
+}
+
+// ── Vencimiento del acceso (V 1.8) ──
+// users/{uid}.accesoHasta: 'YYYY-MM-DD', último día con acceso. Sin ese campo (o
+// null) la cuenta no vence: así siguen las que existían antes. La licencia
+// permanente nunca vence. firestore.rules hace la misma cuenta, con unos días de
+// margen para que lleguen las ventas hechas sin internet.
+
+export const DIAS_PRUEBA = 15;
+/** Días que se conservan los datos después de bloquear una cuenta (Términos, 9.2 y 15.3) */
+export const DIAS_CONSERVACION = 90;
+
+/**
+ * Momento en que se bloquea una cuenta: las 4:00 a. m. (centro de México) del día
+ * siguiente, para no cortar a una tienda que cierra después de medianoche.
+ * @returns {number|null} milisegundos, o null si la fecha no es válida
+ */
+export function corteDeAcceso(accesoHasta) {
+    if (typeof accesoHasta !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(accesoHasta)) return null;
+    const dia = Date.parse(`${accesoHasta}T00:00:00Z`);
+    return Number.isNaN(dia) ? null : dia + 34 * 3600 * 1000;   // 24 h del día + 4 h + 6 h de diferencia con UTC
+}
+
+/** ¿Terminó la prueba o el periodo pagado? `cuenta` = campos de users/{uid} */
+export function accesoVencido(cuenta, ahora) {
+    if (!cuenta || cuenta.licenciaCompleta === true) return false;
+    const corte = corteDeAcceso(cuenta.accesoHasta);
+    return corte !== null && ahora >= corte;
 }
 
 /** Lo que ve una tienda en Básico que intenta cobrar con tarjeta sin el complemento */

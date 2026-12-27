@@ -36,8 +36,26 @@ service cloud.firestore {
 
     match /users/{uid} {
 
-      function esDueno() {
+      function esCuenta() {
         return request.auth != null && request.auth.uid == uid;
+      }
+
+      // ── Prueba gratis y periodo pagado (V 1.8) ──
+      // accesoHasta ('YYYY-MM-DD') es el último día con acceso; sin él la cuenta
+      // no vence. La app se bloquea a las 4:00 a. m. del día siguiente (34 h
+      // después del inicio de ese día en UTC). Aquí se dan 7 días más: una venta
+      // hecha sin internet antes del corte todavía puede llegar.
+      function accesoVigente() {
+        let ruta = /databases/$(database)/documents/users/$(uid);
+        return !exists(ruta) || fechaVigente(get(ruta).data);
+      }
+      function fechaVigente(cuenta) {
+        let hasta = cuenta.get('accesoHasta', null);
+        return hasta == null || cuenta.get('licenciaCompleta', false) == true
+          || request.time < timestamp.date(int(hasta[0:4]), int(hasta[5:7]), int(hasta[8:10])) + duration.value(202, 'h');
+      }
+      function esDueno() {
+        return esCuenta() && accesoVigente();
       }
 
       // ── Documento raíz: plan contratado ──
@@ -50,8 +68,9 @@ service cloud.firestore {
       // licencia o en la consola de Firebase, que no pasan por estas reglas.
       // maxUsuarios ya no se usa (el plan fija los usuarios adicionales: Básico 1, Pro 3, Licencia completa 5; lo
       // aplica nipPerfil).
-      allow read: if esDueno();
-      allow create: if esDueno()
+      // Se lee aunque haya vencido: así la app sabe que está bloqueada y cuándo se renovó.
+      allow read: if esCuenta();
+      allow create: if esCuenta()
         && request.resource.data.keys().hasOnly(['accesoTotal', 'maxUsuarios', 'creadoEn'])
         && request.resource.data.accesoTotal == false;
 

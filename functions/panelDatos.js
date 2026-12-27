@@ -12,7 +12,7 @@
 
 const crypto = require('crypto');
 const paquetes = require('./paquetes');
-const { USUARIOS_EXTRA_MAXIMO } = require('./planes');
+const { USUARIOS_EXTRA_MAXIMO, DIAS_PRUEBA } = require('./planes');
 
 const PREFIJO_LICENCIA = 'LIC';
 const MAX_LICENCIAS_POR_LOTE = 50;
@@ -20,6 +20,7 @@ const PERIODOS = ['mensual', 'anual', 'ninguno'];
 const METODOS_PAGO = ['transferencia', 'efectivo', 'tarjeta', 'otro'];
 const ESTADOS_SOLICITUD = ['nueva', 'contactada', 'cliente', 'descartada'];
 const PLANES_VALIDOS = ['basico', 'pro', 'completa'];
+const TIPOS_ACCESO = ['prueba', 'suscripcion', 'libre'];
 
 // ─── Claves de licencia ────────────────────────────────────────────────────
 
@@ -84,11 +85,27 @@ function siguientePago({ periodo, proximoPago, diaPago }, fechaDelPago) {
     return sumarMeses(base, periodo === 'anual' ? 12 : 1, diaPago || Number(base.slice(8)));
 }
 
+/**
+ * Qué cubre un pago: { proximoPago, diaPago }.
+ * Con vencimiento automático, quien pagó ya vencido estuvo sin servicio: su periodo
+ * empieza el día en que pagó. Sin él se respeta su día de pago, salvo que al
+ * activarle el vencimiento la fecha resultara ya pasada.
+ * @param {object} opciones { yaVence, activar, hoy }
+ */
+function cubrirPago(cliente, fechaDelPago, { yaVence = false, activar = false, hoy = hoyMexico() } = {}) {
+    const siguiente = siguientePago(cliente, fechaDelPago);
+    const atrasado = cliente.proximoPago && siguiente !== cliente.proximoPago && cliente.proximoPago < fechaDelPago;
+    if (atrasado && (yaVence || (activar && siguiente < hoy))) {
+        return { proximoPago: siguientePago({ periodo: cliente.periodo }, fechaDelPago), diaPago: Number(fechaDelPago.slice(8)) };
+    }
+    return { proximoPago: siguiente, diaPago: cliente.diaPago || (siguiente ? Number(siguiente.slice(8)) : null) };
+}
+
 // ─── Solicitudes del panel ─────────────────────────────────────────────────
 
 const ACCIONES_CLIENTE = ['canjearLicencia'];
 const ACCIONES_ADMIN = [
-    'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan', 'cambiarComplemento', 'crearCuenta', 'suspenderCuenta',
+    'listarClientes', 'guardarCliente', 'archivarCliente', 'cambiarPlan', 'cambiarComplemento', 'crearCuenta', 'suspenderCuenta', 'cambiarAcceso',
     'registrarPago', 'listarPagos', 'anularPago',
     'generarLicencias', 'listarLicencias', 'anularLicencia',
     'listarSolicitudes', 'estadoSolicitud', 'eliminarSolicitud', 'listarBitacora'
@@ -111,6 +128,20 @@ function monto(valor) {
     const n = Number(valor);
     return valor !== '' && valor !== null && Number.isFinite(n) && n >= 0 && n <= 999999.99
         ? Math.round(n * 100) / 100 : null;
+}
+
+/**
+ * Hasta cuándo puede entrar una cuenta. No acepta fechas pasadas: bloquear en el
+ * momento es suspender.
+ * @returns {{error:string} | {tipo:'prueba'|'suscripcion'|'libre', hasta:string|null}}
+ */
+function leerAcceso(tipo, hasta, hoy = hoyMexico()) {
+    if (!TIPOS_ACCESO.includes(tipo)) return { error: 'Tipo de acceso no válido' };
+    if (tipo === 'libre') return { tipo, hasta: null };
+    const fecha = hasta || (tipo === 'prueba' ? sumarDias(hoy, DIAS_PRUEBA) : null);
+    if (!fechaValida(fecha)) return { error: 'Escribe hasta qué día tiene acceso' };
+    if (fecha < hoy) return { error: 'Esa fecha ya pasó. Para bloquear la cuenta hoy usa «Suspender».' };
+    return { tipo, hasta: fecha };
 }
 
 function validarPanel(datos) {
@@ -179,6 +210,16 @@ function validarPanel(datos) {
             }
             // El Pro y la licencia ya incluyen el cobro con tarjeta: el complemento es del Básico
             s.complementoTarjeta = s.plan === 'basico' && d.complementoTarjeta === true;
+            if (accion === 'crearCuenta' && d.acceso !== undefined) {
+                s.acceso = leerAcceso(s.plan === 'completa' ? 'libre' : d.acceso, d.hasta);
+                if (s.acceso.error) return mal(s.acceso.error);
+            }
+            break;
+
+        case 'cambiarAcceso':
+            if (!exigirId('uid')) return mal('Cuenta no válida');
+            s.acceso = leerAcceso(d.acceso, d.hasta);
+            if (s.acceso.error) return mal(s.acceso.error);
             break;
 
         case 'cambiarComplemento':
@@ -198,6 +239,7 @@ function validarPanel(datos) {
             s.metodo = d.metodo;
             s.nota = linea(d.nota, 120);
             s.avanzar = d.avanzar !== false;
+            s.activarVencimiento = d.activarVencimiento === true;
             break;
 
         case 'listarPagos':
@@ -276,6 +318,6 @@ function cabeSolicitud(registro, conexion) {
 module.exports = {
     MAX_LICENCIAS_POR_LOTE, MAX_POR_CONEXION, MAX_POR_DIA, ACCIONES_ADMIN,
     generarClaveLicencia, normalizarClaveLicencia, huellaLicencia, generarContrasena,
-    fechaValida, hoyMexico, sumarMeses, sumarDias, siguientePago,
+    fechaValida, hoyMexico, sumarMeses, sumarDias, siguientePago, cubrirPago, leerAcceso,
     validarPanel, validarFormulario, huellaConexion, cabeSolicitud
 };

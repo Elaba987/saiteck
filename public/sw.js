@@ -12,7 +12,7 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saiteck-v30';
+const VERSION = 'saiteck-v31';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
 const ESPERA_RED_MS = 3000;
@@ -28,6 +28,7 @@ const ARCHIVOS_APP = [
     'img/icon-512.png',
     'js/app.js',
     'js/firebase-config.js',
+    'js/modules/acceso.js',
     'js/modules/adminPanel.js',
     'js/modules/auditoria.js',
     'js/modules/configuracion.js',

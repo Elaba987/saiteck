@@ -132,6 +132,10 @@ function administracionAutorizada(usuario, res) {
  */
 async function cobroConTarjetaContratado(uid, res) {
     const raiz = await admin.firestore().collection('users').doc(uid).get();
+    if (planes.accesoVencido(raiz.data(), Date.now())) {
+        res.status(403).json({ codigo: 'cuenta-vencida', error: 'Tu periodo de uso de SaiTeck terminó. Renuévalo para volver a cobrar.' });
+        return false;
+    }
     if (planes.cobroConTarjetaDeDocumento(raiz)) return true;
     res.status(403).json({
         codigo: 'sin-complemento',
@@ -183,7 +187,7 @@ exports.mpPoint = onRequest(
             // uno que ya está en marcha sigue funcionando aunque falte el complemento
             if (((method === 'POST' && path === '/v1/orders') || method === 'PATCH')
                 && !await cobroConTarjetaContratado(uid, res)) {
-                await registrar(uid, 'api', 'aviso', `${method} ${rutaSinQuery(path)} bloqueado: el plan Básico no tiene el complemento de cobro con tarjeta`);
+                await registrar(uid, 'api', 'aviso', `${method} ${rutaSinQuery(path)} bloqueado: periodo de uso vencido o plan Básico sin el complemento de cobro con tarjeta`);
                 return;
             }
 
@@ -943,7 +947,10 @@ exports.panelSaiTeck = onRequest(
         if (!s.ok) { res.status(400).json(s); return; }
 
         if (s.accion === 'canjearLicencia') {
-            if (!nip.adminVigente(usuario, Date.now())) {
+            // Una cuenta bloqueada no llega a la pantalla del NIP: puede activarla con su sesión
+            const bloqueada = async () => planes.accesoVencido(
+                (await admin.firestore().collection('users').doc(usuario.uid).get()).data(), Date.now());
+            if (!nip.adminVigente(usuario, Date.now()) && !await bloqueada()) {
                 res.status(403).json({ ok: false, codigo: 'sin-permiso', error: 'Solo un administrador puede activar la licencia. Verifica tu NIP.' });
                 return;
             }

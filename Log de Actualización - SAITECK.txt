@@ -569,3 +569,24 @@ Reportes y Auditoría más claros
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.8 - 27 de Diciembre de 2026
+Pruebas gratis y periodos de uso que se bloquean solos
+- Panel SaiTeck: al crear una cuenta se elige prueba gratis (15 días), periodo pagado o sin vencimiento. El botón
+  "Prueba y vencimiento" de cada cuenta alarga la prueba, cambia la fecha o quita el vencimiento.
+- Al terminar la prueba o el periodo, la cuenta se bloquea sola a las 4:00 a. m. (centro de México) del día siguiente.
+  No se borra nada: el panel muestra hasta cuándo se conservan los datos (90 días) y borrarlos sigue siendo manual.
+- Registrar un pago extiende el acceso y quita el bloqueo solo. Quien paga ya bloqueado recibe su periodo completo desde
+  el día en que paga. Anular el pago regresa el acceso a como estaba.
+- Cliente: el administrador ve cuántos días le quedan de prueba y, en un plan pagado, un aviso desde 5 días antes. Al
+  bloquearse ve una pantalla con WhatsApp, "Ya pagué, revisar mi cuenta" y la activación de una licencia permanente.
+- Las cuentas que ya existían no vencen hasta que se active al registrarles un pago o con "Prueba y vencimiento". La
+  licencia permanente y las cuentas de la administración nunca vencen.
+- Reglas: una cuenta vencida deja de leer y escribir; hay 7 días de margen para que lleguen las ventas hechas sin internet.
+- Service worker v31. Nuevos campos en users/{uid}: accesoHasta y enPrueba (los escribe solo el servidor).
+- Despliegue: reglas + functions + hosting juntos. Sin permisos, secretos ni variables nuevas.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

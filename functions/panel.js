@@ -4,7 +4,7 @@
 const { FieldValue } = require('firebase-admin/firestore');
 const paquetes = require('./paquetes');
 const p = require('./panelDatos');
-const { planDeDocumento, incluyeCobroConTarjeta } = require('./planes');
+const { planDeDocumento, incluyeCobroConTarjeta, accesoVencido } = require('./planes');
 
 const MAX_CUENTAS = 5000;
 const DIAS_AVISO = 5;            // igual que en public/js/modules/panelSaiTeck.js
@@ -17,6 +17,10 @@ const nombreDe = c => c.negocio || c.contacto || 'Cliente';
 const hecho = (bitacora, datos = {}) => ({ ok: true, ...datos, bitacora });
 const describirPlan = (plan, extra, tarjeta) => NOMBRES_PLAN[plan] + (extra ? ` + ${extra} usuario(s) extra` : '')
     + (plan === 'basico' && tarjeta ? ' + cobro con tarjeta' : '');
+/** Campos de users/{uid} para un acceso ya validado (panelDatos.leerAcceso) */
+const camposDeAcceso = a => ({ accesoHasta: a.hasta, enPrueba: a.tipo === 'prueba' });
+const describirAcceso = a => a.tipo === 'libre' ? 'sin vencimiento'
+    : `${a.tipo === 'prueba' ? 'prueba gratis' : 'acceso'} hasta el ${a.hasta}`;
 const fallo = (error, codigo = 'datos') => ({ ok: false, codigo, error });
 
 // ─── Clientes ──────────────────────────────────────────────────────────────
@@ -32,12 +36,16 @@ async function leerCuentas({ db, auth }, admins) {
     } while (pagina && usuarios.length < MAX_CUENTAS);
     if (usuarios.length === 0) return new Map();
     const docs = await db.getAll(...usuarios.map(u => db.collection('users').doc(u.uid)),
-        { fieldMask: ['accesoTotal', 'licenciaCompleta', 'usuariosExtra', 'complementoTarjeta'] });
+        { fieldMask: ['accesoTotal', 'licenciaCompleta', 'usuariosExtra', 'complementoTarjeta', 'accesoHasta', 'enPrueba'] });
     return new Map(usuarios.map((u, i) => {
         const plan = planDeDocumento(docs[i]);
+        const raiz = docs[i].data() || {};
         return [u.uid, {
             uid: u.uid, correo: u.email || '', suspendida: u.disabled === true, plan: plan.id, usuariosExtra: plan.usuariosExtra || 0,
-            cobroTarjeta: incluyeCobroConTarjeta(plan, docs[i].data()?.complementoTarjeta),
+            cobroTarjeta: incluyeCobroConTarjeta(plan, raiz.complementoTarjeta),
+            // sinVencimiento: se decidió que no venza; sin fecha y sin eso, nadie lo ha configurado
+            accesoHasta: raiz.accesoHasta || null, sinVencimiento: raiz.accesoHasta === null,
+            enPrueba: raiz.enPrueba === true, vencida: accesoVencido(raiz, Date.now()),
             creadaEn: Date.parse(u.metadata?.creationTime) || null,
             ultimoAcceso: Date.parse(u.metadata?.lastRefreshTime || u.metadata?.lastSignInTime) || null
         }];
@@ -83,12 +91,21 @@ async function guardarCliente({ db, auth }, s, { uid: autor, admins }) {
             const otra = otras.docs.find(d => d.id !== ref.id);
             if (otra) return fallo(`Esa cuenta ya está ligada a ${otra.data().negocio || otra.data().contacto}`, 'cuenta-ligada');
         }
+        // Si la cuenta vence, su acceso sigue a la fecha de pago que se acaba de cambiar
+        const antes = actual.exists ? actual.data() : {};
+        const cuentaRef = ficha.uid ? db.collection('users').doc(ficha.uid) : null;
+        const raiz = cuentaRef ? (await tx.get(cuentaRef)).data() : null;
+        const moverAcceso = raiz?.accesoHasta && raiz.licenciaCompleta !== true && ficha.proximoPago
+            && ficha.proximoPago !== raiz.accesoHasta
+            && (antes.uid !== ficha.uid || antes.proximoPago !== ficha.proximoPago);
         // Un día 31 que hoy cae en 28 (febrero) no debe perderse por guardar la ficha sin tocar la fecha
         if (actual.exists && actual.data().proximoPago === ficha.proximoPago) ficha.diaPago = actual.data().diaPago ?? ficha.diaPago;
         if (actual.exists) tx.update(ref, { ...ficha, actualizadoEn: marca() });
         else tx.set(ref, { ...ficha, archivado: false, creadoEn: marca(), creadoPor: autor });
         if (solicitud?.exists) tx.update(solicitudRef, { estado: 'cliente', clienteId: ref.id });
-        return { ok: true, id: ref.id };
+        if (!moverAcceso) return { ok: true, id: ref.id };
+        tx.update(cuentaRef, { accesoHasta: ficha.proximoPago });
+        return hecho(`Cambió el acceso de ${nombreDe(ficha)}: hasta el ${ficha.proximoPago}`, { id: ref.id });
     });
 }
 
@@ -120,7 +137,9 @@ async function cambiarPlan({ db, auth }, s) {
     const ref = db.collection('users').doc(s.uid);
     const raiz = await ref.get();
     const antes = planDeDocumento(raiz);
-    await ref.set({ ...camposDePlan(s), planCambiadoEn: marca() }, { merge: true });
+    // La licencia permanente no vence, y si después se le quita no revive una fecha vieja
+    const acceso = s.plan === 'completa' ? camposDeAcceso({ tipo: 'libre', hasta: null }) : {};
+    await ref.set({ ...camposDePlan(s), ...acceso, planCambiadoEn: marca() }, { merge: true });
     return hecho(`Cambió el plan de ${cuenta.email}: ${describirPlan(antes.id, antes.usuariosExtra, raiz.data()?.complementoTarjeta === true)} → ${describirPlan(s.plan, s.usuariosExtra, s.complementoTarjeta)}`);
 }
 
@@ -134,6 +153,26 @@ async function cambiarComplemento({ db, auth }, s) {
     if ((raiz.data()?.complementoTarjeta === true) === s.activo) return { ok: true };
     await ref.set({ complementoTarjeta: s.activo, planCambiadoEn: marca() }, { merge: true });
     return hecho(`${s.activo ? 'Activó' : 'Quitó'} el cobro con tarjeta de ${cuenta.email}`);
+}
+
+/** Una ficha con cobro periódico tiene como próximo pago el último día de acceso */
+const fechaEnFicha = (ficha, acceso) => (acceso?.hasta && ficha.periodo !== 'ninguno'
+    ? { proximoPago: acceso.hasta, diaPago: Number(acceso.hasta.slice(8)) } : {});
+
+/** Da una prueba gratis, fija hasta cuándo tiene acceso o quita el vencimiento */
+async function cambiarAcceso({ db, auth }, s, { admins }) {
+    if (admins.has(s.uid)) return fallo('La cuenta de la administración no vence');
+    const cuenta = await buscarCuenta(auth, s.uid);
+    if (!cuenta) return fallo('La cuenta ya no existe', 'no-existe');
+    const ref = db.collection('users').doc(s.uid);
+    return db.runTransaction(async tx => {
+        const raiz = await tx.get(ref);
+        const fichas = await tx.get(db.collection('clientesSaiTeck').where('uid', '==', s.uid));
+        if (planDeDocumento(raiz).id === 'completa') return fallo('La licencia permanente no vence');
+        tx.set(ref, camposDeAcceso(s.acceso), { merge: true });
+        fichas.forEach(f => tx.update(f.ref, { ...fechaEnFicha(f.data(), s.acceso), actualizadoEn: marca() }));
+        return hecho(`Cambió el acceso de ${cuenta.email}: ${describirAcceso(s.acceso)}`, { accesoHasta: s.acceso.hasta });
+    });
 }
 
 /**
@@ -154,11 +193,11 @@ async function crearCuenta({ db, auth }, s) {
         return fallo('Ya existe una cuenta con ese correo. Lígala desde «Editar».', 'cuenta-existente');
     }
     const lote = db.batch();
-    lote.set(db.collection('users').doc(cuenta.uid), { ...camposDePlan(s), creadoEn: marca() }, { merge: true });
-    lote.update(ref, { uid: cuenta.uid, actualizadoEn: marca() });
+    lote.set(db.collection('users').doc(cuenta.uid), { ...camposDePlan(s), ...(s.acceso ? camposDeAcceso(s.acceso) : {}), creadoEn: marca() }, { merge: true });
+    lote.update(ref, { uid: cuenta.uid, ...fechaEnFicha(ficha.data(), s.acceso), actualizadoEn: marca() });
     await lote.commit();
-    return hecho(`Creó la cuenta ${s.correo} para ${nombreDe(ficha.data())} (${describirPlan(s.plan, s.usuariosExtra, s.complementoTarjeta)})`,
-        { correo: s.correo, contrasena });
+    return hecho(`Creó la cuenta ${s.correo} para ${nombreDe(ficha.data())} (${describirPlan(s.plan, s.usuariosExtra, s.complementoTarjeta)}${s.acceso ? `, ${describirAcceso(s.acceso)}` : ''})`,
+        { correo: s.correo, contrasena, pruebaHasta: s.acceso?.tipo === 'prueba' ? s.acceso.hasta : null });
 }
 
 /**
@@ -185,15 +224,28 @@ async function registrarPago({ db }, s, { uid: autor }) {
         if (pago.exists) return { ok: true, repetido: true, proximoPago: cliente.data().proximoPago || null };
         const c = cliente.data();
         const anterior = c.proximoPago || null;
-        const nuevo = s.avanzar ? p.siguientePago(c, s.fecha) : anterior;
+        // Lo que ya vence se extiende con el pago; lo demás, solo si se pidió activarlo
+        const cuentaRef = c.uid ? db.collection('users').doc(c.uid) : null;
+        const cuenta = cuentaRef ? await tx.get(cuentaRef) : null;
+        const raiz = cuenta?.data() || {};
+        const yaVence = Boolean(raiz.accesoHasta) && raiz.licenciaCompleta !== true;
+        const activar = s.activarVencimiento && cuenta?.exists === true && raiz.licenciaCompleta !== true;
+        const cubre = s.avanzar ? p.cubrirPago(c, s.fecha, { yaVence, activar }) : null;
+        const nuevo = cubre ? cubre.proximoPago : anterior;
+        const moverAcceso = nuevo !== anterior && (yaVence || activar);
         tx.set(pagoRef, {
             monto: s.monto, fecha: s.fecha, metodo: s.metodo, nota: s.nota, anulado: false,
-            proximoAnterior: anterior, proximoNuevo: nuevo, creadoEn: marca(), creadoPor: autor
+            proximoAnterior: anterior, proximoNuevo: nuevo, creadoEn: marca(), creadoPor: autor,
+            // Para dejar todo como estaba si el pago se anula
+            diaAnterior: c.diaPago ?? null,
+            ...(moverAcceso ? { accesoAnterior: { accesoHasta: raiz.accesoHasta ?? null, enPrueba: raiz.enPrueba === true, configurado: 'accesoHasta' in raiz } } : {})
         });
         if (nuevo !== anterior) {
-            tx.update(ref, { proximoPago: nuevo, diaPago: c.diaPago || Number(nuevo.slice(8)), actualizadoEn: marca() });
+            tx.update(ref, { proximoPago: nuevo, diaPago: cubre.diaPago, actualizadoEn: marca() });
         }
-        return hecho(`Registró un pago de ${pesos(s.monto)} de ${nombreDe(c)}`, { proximoPago: nuevo });
+        if (moverAcceso) tx.update(cuentaRef, { accesoHasta: nuevo, enPrueba: false });
+        return hecho(`Registró un pago de ${pesos(s.monto)} de ${nombreDe(c)}${moverAcceso ? `: acceso hasta el ${nuevo}` : ''}`,
+            { proximoPago: nuevo, accesoHasta: moverAcceso ? nuevo : null });
     });
 }
 
@@ -219,8 +271,19 @@ async function anularPago({ db }, s, { uid: autor }) {
         const actual = cliente.data().proximoPago || null;
         if (x.anulado) return { ok: true, proximoPago: actual, fechaRegresada: false };
         const regresar = x.proximoNuevo !== x.proximoAnterior && actual === x.proximoNuevo;
+        const uid = cliente.data().uid;
+        const cuentaRef = regresar && x.accesoAnterior && uid ? db.collection('users').doc(uid) : null;
+        // Tampoco se toca el acceso si alguien lo cambió después de este pago
+        const regresarAcceso = cuentaRef !== null && (await tx.get(cuentaRef)).data()?.accesoHasta === x.proximoNuevo;
         tx.update(pagoRef, { anulado: true, anuladoEn: marca(), anuladoPor: autor });
-        if (regresar) tx.update(ref, { proximoPago: x.proximoAnterior, actualizadoEn: marca() });
+        if (regresar) {
+            tx.update(ref, { proximoPago: x.proximoAnterior, actualizadoEn: marca(),
+                ...(x.diaAnterior !== undefined ? { diaPago: x.diaAnterior } : {}) });
+        }
+        if (regresarAcceso) {
+            const { accesoHasta, enPrueba, configurado } = x.accesoAnterior;
+            tx.update(cuentaRef, { accesoHasta: configurado ? accesoHasta : FieldValue.delete(), enPrueba });
+        }
         return hecho(`Anuló un pago de ${pesos(x.monto)} de ${nombreDe(cliente.data())}`,
             { proximoPago: regresar ? x.proximoAnterior : actual, fechaRegresada: regresar });
     });
@@ -300,7 +363,7 @@ async function canjearLicencia({ db }, s, { uid }) {
         // La clave no se gasta: puede servir para otra cuenta
         if (yaTiene) return fallo('Tu cuenta ya tiene la licencia permanente. Tu clave sigue sin usarse.', 'ya-tiene');
         tx.update(claveRef, { estado: 'canjeada', canjeadaPor: uid, canjeadaEn: marca() });
-        tx.set(cuentaRef, { licenciaCompleta: true, licenciaDesde: marca() }, { merge: true });
+        tx.set(cuentaRef, { licenciaCompleta: true, licenciaDesde: marca(), accesoHasta: null, enPrueba: false }, { merge: true });
         if (intentosSnap.exists) tx.delete(intentosRef);
         return hecho(`Activó su licencia permanente con la clave LIC-…-${c.sufijo}`, { repetido: false });
     });
@@ -390,7 +453,7 @@ async function listarBitacora({ db }) {
 }
 
 const MANEJADORES = {
-    listarClientes, guardarCliente, archivarCliente, cambiarPlan, cambiarComplemento, crearCuenta, suspenderCuenta,
+    listarClientes, guardarCliente, archivarCliente, cambiarPlan, cambiarComplemento, crearCuenta, suspenderCuenta, cambiarAcceso,
     registrarPago, listarPagos, anularPago,
     generarLicencias, listarLicencias, anularLicencia, canjearLicencia,
     listarSolicitudes, estadoSolicitud, eliminarSolicitud, listarBitacora
