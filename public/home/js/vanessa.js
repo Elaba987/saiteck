@@ -157,26 +157,26 @@
             nombre: 'licencia permanente',
             precio: 'La licencia permanente cuesta <b>$6,990 en un solo pago</b>, con IVA incluido. No pagas mensualidades.',
             usuarios: 'La licencia incluye al administrador y <b>5 usuarios adicionales</b>: los 3 del Pro y 2 de regalo. Si necesitas más, cada usuario extra cuesta $490 en un solo pago.',
-            incluye: 'La <b>licencia permanente ($6,990, pago único con IVA)</b> trae todo lo del Pro con Mercado Pago incluido, 5 usuarios adicionales, el paquete de productos Completo de 500 productos y soporte y actualizaciones durante el primer año. Después la renovación es opcional, de $1,300 al año, y sin ella sigues usando tu sistema. Es para un solo negocio.',
+            incluye: 'La <b>licencia permanente ($6,990, pago único con IVA)</b> trae todo lo del Pro con Mercado Pago incluido, 5 usuarios adicionales, el paquete de productos Completo de 500 productos y soporte y actualizaciones durante el primer año. Después la renovación es opcional, de $650 al año, y sin ella sigues usando la versión que tienes. Es para un solo negocio.',
             tarjeta: 'Sí, la licencia permanente incluye el cobro con tarjeta con Mercado Pago Point.',
             chips: ['¿Qué pasa después del primer año?', '¿Qué es el paquete Completo?', 'Quiero contratar']
         },
         arranque: {
             nombre: 'paquete Arranque',
-            precio: 'El paquete <b>Arranque</b> cuesta <b>$199 en un solo pago</b> y trae 100 productos.',
-            incluye: 'El <b>Arranque</b> trae <b>100 productos</b> básicos de cualquier tienda, con código de barras y precio de venta sugerido, por $199 en un solo pago. Puedes editarlos antes de cargarlos.',
+            precio: 'El paquete <b>Arranque</b> cuesta <b>$125 en un solo pago</b> y trae 100 productos.',
+            incluye: 'El <b>Arranque</b> trae <b>100 productos</b> básicos de cualquier tienda, con código de barras y precio de venta sugerido, por $125 en un solo pago. Puedes editarlos antes de cargarlos.',
             chips: ['¿Y el paquete Tienda?', '¿Cómo se usa la clave?', 'Quiero contratar']
         },
         tienda: {
             nombre: 'paquete Tienda',
-            precio: 'El paquete <b>Tienda</b> cuesta <b>$349 en un solo pago</b> y trae 250 productos.',
-            incluye: 'El <b>Tienda</b> trae <b>250 productos</b>, un surtido amplio para tiendas de barrio, con código de barras y precio de venta sugerido, por $349 en un solo pago.',
+            precio: 'El paquete <b>Tienda</b> cuesta <b>$250 en un solo pago</b> y trae 250 productos.',
+            incluye: 'El <b>Tienda</b> trae <b>250 productos</b>, un surtido amplio para tiendas de barrio, con código de barras y precio de venta sugerido, por $250 en un solo pago.',
             chips: ['¿Y el paquete Completo?', '¿Cómo se usa la clave?', 'Quiero contratar']
         },
         completo: {
             nombre: 'paquete Completo',
-            precio: 'El paquete <b>Completo</b> cuesta <b>$499 en un solo pago</b> y trae 500 productos. Es gratis si contratas el plan anual o la licencia permanente.',
-            incluye: 'El <b>Completo</b> trae <b>500 productos</b> con código de barras y precio de venta sugerido, y te ayudamos con la configuración inicial de tu cuenta. Cuesta $499 en un solo pago y es gratis con el plan anual o la licencia permanente.',
+            precio: 'El paquete <b>Completo</b> cuesta <b>$350 en un solo pago</b> y trae 500 productos. Es gratis si contratas el plan anual o la licencia permanente.',
+            incluye: 'El <b>Completo</b> trae <b>500 productos</b> con código de barras y precio de venta sugerido, y te ayudamos con la configuración inicial de tu cuenta. Cuesta $350 en un solo pago y es gratis con el plan anual o la licencia permanente.',
             chips: ['¿Qué trae la licencia?', '¿Cómo se usa la clave?', 'Quiero contratar']
         },
         extra: {
@@ -257,21 +257,21 @@
         { id: 'ticket', claves: [['ticket']], peso: 0.9, r: [
             'Cada venta genera su ticket con folio, productos, forma de pago y quién atendió, y puedes consultar el historial de tickets.'] },
         { id: 'seguridad', claves: [['seguridad']], peso: 1, r: [
-            'Tu información se guarda en la nube: si se descompone tu equipo, entras desde otro y todo sigue ahí. Solo tú y las personas a las que des acceso pueden verla, y cada empleado entra con su propio NIP y ve solo lo que tú le permites.'] },
+            'Tu información se guarda en la nube: si se descompone tu equipo, entras desde otro y todo sigue ahí. La ven tú y las personas a las que des acceso, y cada empleado entra con su propio NIP y ve solo lo que tú le permites. El administrador de SaiTeck tiene acceso técnico y solo lo usa para darte soporte cuando lo pides, corregir fallas o atender un problema de seguridad. Lee el <a href="aviso-de-privacidad.html">aviso de privacidad</a>.'] },
         { id: 'internet', claves: [['internet']], peso: 1, r: [
             'SaiTeck necesita internet para sincronizar tus datos entre dispositivos. Si se recarga la página o se cierra el navegador a mitad de una venta, la venta que estabas capturando no se pierde. El cobro con tarjeta sí necesita conexión.'] },
         { id: 'usuarios_general', claves: [['usuario']], peso: 0.8, r: [
             'Cada persona entra con su propio NIP de 4 dígitos y tú decides qué puede ver, crear o borrar. Usuarios adicionales al administrador: Básico 1, Pro 3 y licencia 5. ¿Necesitas más? $49 al mes cada uno ($490 en pago único con la licencia).'],
           chips: ['¿Qué plan me conviene?'] },
         { id: 'paquetes', claves: [['paquete'], ['capturar'], ['mano']], peso: 1, r: [
-            'Con un <b>paquete de productos</b> no capturas producto por producto: recibes una clave de un solo uso que carga productos comunes a tu SaiTeck, con código de barras y precio sugerido. Hay tres:<br>• <b>Arranque:</b> 100 productos, $199<br>• <b>Tienda:</b> 250 productos, $349<br>• <b>Completo:</b> 500 productos, $499 (gratis con el plan anual o la licencia)<br>Todos son pago único.'],
+            'Con un <b>paquete de productos</b> no capturas producto por producto: recibes una clave de un solo uso que carga productos comunes a tu SaiTeck, con código de barras y precio sugerido. Hay tres:<br>• <b>Arranque:</b> 100 productos, $125<br>• <b>Tienda:</b> 250 productos, $250<br>• <b>Completo:</b> 500 productos, $350 (gratis con el plan anual o la licencia)<br>Todos son pago único.'],
           chips: ['¿Cómo se usa la clave?', '¿Puedo editar los productos?'] },
         { id: 'clave', claves: [['clave'], ['como', 'usa']], peso: 0.9, r: [
             'Es muy sencillo: compras tu paquete, recibes una clave de un solo uso, la escribes en SaiTeck, revisas la lista y la cargas. Antes de cargarlos puedes ajustar los productos a tu tienda.'] },
         { id: 'editar', claves: [['editar'], ['modificar'], ['cambiar', 'precio']], peso: 0.8, r: [
             'Sí. Puedes revisar y ajustar los productos del paquete antes de cargarlos, y después editarlos cuando quieras desde tu inventario.'] },
         { id: 'renovar', claves: [['renovar'], ['despues', 'primer'], ['primer', 'anual']], peso: 1.1, r: [
-            'La licencia incluye soporte y actualizaciones el primer año. Después puedes renovarlos por <b>$1,300 al año</b>, o no renovar y seguir usando tu sistema como lo tienes.'] },
+            'La licencia incluye soporte y actualizaciones el primer año. Después puedes renovarlos por <b>$650 al año</b>, o no renovar y seguir usando tu sistema en la versión que tienes, sin funciones nuevas.'] },
         { id: 'soporte', claves: [['soporte']], peso: 0.9, r: [
             'Hablas directo con el equipo que desarrolla SaiTeck. Escríbenos por {contacto} y te ayudamos.'] },
         { id: 'cambiar_plan', claves: [['cambiar', 'plan'], ['subir', 'plan'], ['bajar', 'plan']], peso: 1.1, r: [
@@ -286,9 +286,9 @@
         { id: 'factura', claves: [['factura']], peso: 1, accion: 'contacto', r: [
             'Sobre facturación e IVA te contestamos directo para darte el dato exacto. Escríbenos por {contacto}. Por ahora te puedo decir que los precios de los planes y de la licencia ya incluyen IVA.'] },
         { id: 'prueba', claves: [['prueba']], peso: 1, accion: 'contacto', r: [
-            'Escríbenos por {contacto} y con gusto te mostramos cómo funciona SaiTeck con tus propios productos.'] },
+            'Tienes <b>15 días de prueba gratis</b>, sin tarjeta y sin cargos automáticos. Al terminar, eliges un plan para seguir. Escríbenos por {contacto} y te creamos tu cuenta.'] },
         { id: 'cancelar', claves: [['cancelar']], peso: 1, accion: 'contacto', r: [
-            'Para los detalles de contratación y cancelación te atendemos directo. Escríbenos por {contacto}.'] },
+            'No hay plazo forzoso: cancelas cuando quieras escribiéndonos por {contacto}. Si pides tu reembolso dentro de los 7 días siguientes a tu pago, te lo devolvemos completo. Lee los <a href="terminos-y-condiciones.html">términos y condiciones</a>.'] },
         { id: 'pagar', claves: [['pagar'], ['forma', 'pago'], ['metodo', 'pago']], peso: 0.8, accion: 'contacto', r: [
             'Para las formas de pago de tu plan escríbenos por {contacto} y te damos los datos.'] },
         { id: 'sucursales', claves: [['sucursales']], peso: 1, accion: 'contacto', r: [
