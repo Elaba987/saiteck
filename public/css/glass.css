@@ -1488,3 +1488,18 @@ p.stk-notas { margin: 6px 0; }
 #stkResumen { margin-bottom: 16px; }
 #modalStkContenido textarea { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--glass-line); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--ink); font: inherit; resize: vertical; }
 @media (max-width: 600px) { #stkResumen { grid-template-columns: 1fr 1fr; gap: 10px; } #stkResumen .stat-value { --cifra-max: 22px; } }
+
+/* ── Prueba gratis y periodo pagado (V 1.8) ── */
+.acceso-card { text-align: center; }
+.acceso-card h2 { margin: 12px 0; }
+.acceso-card p { margin-bottom: 14px; }
+.acceso-cuenta { margin: 20px 0 0; font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.acceso-bloqueado .modal-overlay { display: none !important; }
+.aviso-acceso {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    margin-bottom: 20px; padding: 12px 18px; font-size: 14px; color: var(--ink);
+    background: var(--glass-bg-strong); border: 1px solid rgba(var(--color-advertencia-rgb), 0.5);
+    border-left: 5px solid var(--color-advertencia); border-radius: var(--radius-md);
+}
+.aviso-acceso.hidden { display: none; }
+.aviso-acceso span { flex: 1 1 260px; }

@@ -52,6 +52,22 @@
     </div>
 
     <!-- ═══════════════════════════════════════════════════════
+         PRUEBA O PERIODO PAGADO TERMINADO (js/modules/acceso.js)
+    ═══════════════════════════════════════════════════════ -->
+    <div id="accesoContainer" class="auth-container hidden">
+        <div class="auth-card acceso-card">
+            <img src="img/logo_saiteck.png" alt="SaiTeck" class="auth-logo">
+            <h2 id="accesoTitulo"></h2>
+            <p id="accesoTexto"></p>
+            <p id="accesoDatos" class="field-hint"></p>
+            <a id="btnAccesoWhatsApp" class="btn btn-success btn-block" target="_blank" rel="noopener">Escribir por WhatsApp</a>
+            <button type="button" id="btnAccesoRevisar" class="btn btn-primary btn-block">Ya pagué, revisar mi cuenta</button>
+            <button type="button" id="btnAccesoLicencia" class="btn btn-secondary btn-block">Activar licencia con clave</button>
+            <p class="acceso-cuenta"><span id="accesoCuenta"></span> · <button type="button" id="btnAccesoSalir" class="btn-link">Cerrar sesión</button></p>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════
          PANTALLA DE SELECCIÓN DE PERFIL
     ═══════════════════════════════════════════════════════ -->
     <div id="profileContainer" class="profile-container hidden">
@@ -107,6 +123,7 @@
 
         <!-- CONTENIDO PRINCIPAL -->
         <main class="main-content">
+            <div id="avisoAcceso" class="aviso-acceso hidden" role="status"></div>
 
             <!-- ─── DASHBOARD ─── -->
             <section id="dashboard" class="section">
@@ -591,6 +608,8 @@
                                 <option value="vencido">Pago vencido</option>
                                 <option value="porVencer">Por vencer</option>
                                 <option value="alCorriente">Al corriente</option>
+                                <option value="prueba">En prueba gratis</option>
+                                <option value="bloqueado">Acceso bloqueado</option>
                                 <option value="sinFecha">Sin fecha de pago</option>
                                 <option value="licencia">Licencia, sin mensualidad</option>
                                 <option value="archivado">Archivados</option>

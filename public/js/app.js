@@ -27,6 +27,7 @@ import { descargarArchivoTexto } from './modules/descargas.js';
 import { instalarLimites } from './modules/limites.js';
 import { PaquetesManager, formatearClaveEscrita } from './modules/paquetes.js';
 import { PanelSaiTeck, formatearLicenciaEscrita } from './modules/panelSaiTeck.js';
+import { ControlAcceso } from './modules/acceso.js';
 import { MENSAJE_SIN_COMPLEMENTO } from './modules/planes.js';
 import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, stockFaltante, esDevolucion, veCostos } from './modules/util.js';
 
@@ -128,6 +129,8 @@ class TiendaApp {
         this.inicializarModalDevolucion();
         this.inicializarBuscarTicket();
         this.inicializarIndicadorConexion();
+        this.controlAcceso = new ControlAcceso(this.uiManager);
+        this.controlAcceso.inicializar();
         this.registrarServiceWorker();
         this.capturarErroresInesperados();
         instalarLimites(document, mensaje => this.uiManager.advertencia(mensaje));
@@ -813,6 +816,7 @@ class TiendaApp {
             this.aplicarPermisosEnPantalla();
             this.actualizarInfoUsuarioEnConfiguracion();
             this.aplicarAjusteFiado();
+            this.controlAcceso.pintarAviso();
 
             // K-01: la venta en curso sobrevive a recargas y cierres del navegador
             const recuperados = this.ventasManager.restaurarCarrito();
@@ -1077,6 +1081,9 @@ class TiendaApp {
     // GESTIÓN DE PERFILES
     // ============================================================
     async cargarPantallaPerfil() {
+        // Prueba o periodo pagado vencidos: en lugar de los perfiles queda la pantalla de bloqueo
+        if (!await this.controlAcceso.permitido()) return;
+
         // La cuenta ya se conoce: la apariencia (modo oscuro y colores) se aplica
         // desde la selección de perfil, sin esperar al NIP. No bloquea la lista.
         this.configuracionManager.cargarColoresDesdeFirestore();
@@ -5118,6 +5125,9 @@ class TiendaApp {
                     </a>`;
             }
         }
+
+        const vigencia = this.controlAcceso.textoVigencia();
+        if (vigencia) configPlanBadge?.insertAdjacentHTML('beforeend', `<p class="plan-note"><strong>${esc(vigencia)}</strong></p>`);
 
         document.getElementById('btnActivarLicencia')?.classList.toggle('hidden',
             !this.usuariosManager.esAdministrador() || this.usuariosManager.obtenerPlan().id === 'completa');
