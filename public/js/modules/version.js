@@ -3,5 +3,5 @@
 // VERSION es el nombre del commit de la versión. Al publicar una nueva, cambia
 // los dos datos de aquí y VERSION en sw.js.
 
-export const VERSION = 'V 1.7.5';
+export const VERSION = 'V 1.7.6';
 export const FECHA_VERSION = '26 de diciembre de 2026';
