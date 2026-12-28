@@ -127,17 +127,19 @@ test('semana: siete días contra los siete anteriores', async () => {
     assert.match(a.cuerpo, /21.*27/);
 });
 
-test('proveedores: mañana por la noche, hoy por la mañana, nada si no viene nadie', async () => {
+test('proveedores: los de hoy sin marcar y los de mañana, a cualquier hora', async () => {
     const c = await cuenta();
     const p = c.base.collection('proveedores');
-    await p.add({ nombre: 'Panadería', fechaVisita: '2026-12-29', visitaRealizada: false });
+    const a = (dia, hora) => avisos.avisoProveedores(c.base, { zona: ZONA }, en(dia, hora));
     await p.add({ nombre: 'Refrescos', fechaVisita: LUNES, visitaRealizada: false });
+    for (const hora of [0, 8, 15, 23]) assert.deepEqual(await a(LUNES, hora), { titulo: 'Hoy viene 1 proveedor', cuerpo: 'Hoy: Refrescos' });
+    await p.add({ nombre: 'Panadería', fechaVisita: '2026-12-29', visitaRealizada: false });
     await p.add({ nombre: 'Lácteos', fechaVisita: '2026-12-20', visitaRealizada: false });
-    await p.add({ nombre: 'Ya vino', fechaVisita: '2026-12-29', visitaRealizada: true });
-    const noche = await avisos.avisoProveedores(c.base, { zona: ZONA }, en(LUNES, 21));
-    assert.deepEqual(noche, { titulo: 'Mañana viene 1 proveedor', cuerpo: 'Panadería.\nVisitas sin marcar: Lácteos' });
-    assert.equal((await avisos.avisoProveedores(c.base, { zona: ZONA }, en(LUNES, 7))).titulo, 'Hoy viene 1 proveedor');
-    assert.equal(await avisos.avisoProveedores(c.base, { zona: ZONA }, en('2026-12-30', 21)), null);
+    await p.add({ nombre: 'Ya vino', fechaVisita: LUNES, visitaRealizada: true });
+    assert.equal((await a(LUNES, 15)).cuerpo, 'Hoy: Refrescos\nMañana: Panadería\nVisitas sin marcar: Lácteos');
+    assert.equal((await a('2026-12-26', 8)), null);
+    assert.equal((await a(DOMINGO, 21)).titulo, 'Mañana viene 1 proveedor');
+    assert.equal(await a('2026-12-30', 21), null);
 });
 
 test('la tarea manda una sola vez, a su hora, y reprograma', async () => {
@@ -212,7 +214,7 @@ test('la clave se crea una sola vez y la app no puede leer nada de esto', async 
 test('el aviso de instalación sale solo en iPhone sin la app instalada', async () => {
     const { situacionDelEquipo, ayudaPermiso } = await modulo('avisos.js');
     const edge = { navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0' } };
-    assert.match(ayudaPermiso('default', edge), /Edge.*campana/);
+    assert.match(ayudaPermiso('default', edge), /campana tachada.*izquierda/);
     assert.match(ayudaPermiso('denied', edge), /candado/);
     const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', platform: 'iPhone', serviceWorker: {} };
     const push = { PushManager: 1, Notification: 1 };

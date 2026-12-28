@@ -203,23 +203,29 @@ async function avisoSemana(base, equipo, ms) {
     };
 }
 
-/** Por la mañana, quién viene hoy; desde mediodía, quién viene mañana. null si no viene nadie. */
+/** Quién viene hoy (y sigue sin marcar) y quién viene mañana. null si no viene nadie. */
 async function avisoProveedores(base, equipo, ms) {
-    const { dia: hoy, hora } = enZona(ms, equipo.zona);
-    const dia = hora < 12 ? hoy : sumarDias(hoy, 1);
+    const { dia: hoy } = enZona(ms, equipo.zona);
+    const manana = sumarDias(hoy, 1);
     const snap = await base.collection('proveedores')
-        .where('fechaVisita', '>=', sumarDias(hoy, -DIAS_ATRASO_VISITA)).where('fechaVisita', '<=', dia).get();
+        .where('fechaVisita', '>=', sumarDias(hoy, -DIAS_ATRASO_VISITA)).where('fechaVisita', '<=', manana).get();
     const pendientes = snap.docs.map(d => d.data()).filter(p => !p.visitaRealizada);
     const nombres = lista => {
         const n = lista.map(p => String(p.nombre || 'Sin nombre'));
         return n.slice(0, 5).join(', ') + (n.length > 5 ? ` y ${n.length - 5} más` : '');
     };
-    const vienen = pendientes.filter(p => p.fechaVisita === dia);
-    if (!vienen.length) return null;
+    const deHoy = pendientes.filter(p => p.fechaVisita === hoy);
+    const deManana = pendientes.filter(p => p.fechaVisita === manana);
+    if (!deHoy.length && !deManana.length) return null;
+    const vienen = lista => (lista.length === 1 ? 'viene 1 proveedor' : `vienen ${lista.length} proveedores`);
     const atrasados = pendientes.filter(p => p.fechaVisita < hoy);
     return {
-        titulo: `${dia === hoy ? 'Hoy' : 'Mañana'} ${vienen.length === 1 ? 'viene 1 proveedor' : `vienen ${vienen.length} proveedores`}`,
-        cuerpo: nombres(vienen) + (atrasados.length ? `.\nVisitas sin marcar: ${nombres(atrasados)}` : '')
+        titulo: deHoy.length ? `Hoy ${vienen(deHoy)}` : `Mañana ${vienen(deManana)}`,
+        cuerpo: [
+            deHoy.length && `Hoy: ${nombres(deHoy)}`,
+            deManana.length && `Mañana: ${nombres(deManana)}`,
+            atrasados.length && `Visitas sin marcar: ${nombres(atrasados)}`
+        ].filter(Boolean).join('\n')
     };
 }
 

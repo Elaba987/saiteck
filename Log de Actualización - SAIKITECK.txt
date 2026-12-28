@@ -665,15 +665,16 @@ V 1.10 - 28 de Diciembre de 2026
 Notificaciones al celular del dueño
 - Configuración: "Notificaciones en este equipo" manda avisos aunque SaikiTeck esté cerrado. El administrador elige cuáles
   quiere y a qué hora: venta y ganancia del día, proveedores que vienen (plan Pro) y ganancia de la semana (los domingos).
-- En el Inicio, el administrador ve una invitación para activarlos con un solo toque. Si el navegador esconde la pregunta
-  (Edge lo hace) o la tenía bloqueada, se le dice dónde tocar y se activan solos en cuanto da el permiso.
+- Al entrar el administrador, el navegador pregunta de una vez si permite las notificaciones; con «Permitir» quedan activas.
+  Safari y Firefox piden antes un toque en «Activar avisos». Edge bloquea la pregunta en sitios que no conoce: se indica
+  qué campana tocar y se activan solas al permitirlo. Al volver a iniciar sesión se retoman con las mismas horas.
 - "Enviar prueba ahora" manda en el momento lo que se eligió, con los datos de la tienda.
-- Antes de mediodía el aviso cuenta hasta ayer y dice quién viene hoy; desde mediodía cuenta hasta esa hora y dice quién
-  viene mañana.
+- Antes de mediodía la venta y la semana cuentan hasta ayer; desde mediodía, hasta esa hora. El de proveedores dice quién
+  viene hoy (si no se ha marcado su visita) y quién viene mañana.
 - En iPhone se explica que primero hay que instalar la app. Ese texto solo sale en iPhone y iPad sin la app instalada.
 - Activarlos pide el NIP de administrador. Al cerrar sesión en el equipo se apagan. Una cuenta suspendida o vencida no recibe.
 - Código de error nuevo: CFG-004. Librería nueva en el servidor: web-push.
-- Service worker v36. Despliegue: reglas + functions + hosting juntos (2 funciones nuevas: avisosEquipo y enviarAvisos).
+- Service worker v37. Despliegue: reglas + functions + hosting juntos (2 funciones nuevas: avisosEquipo y enviarAvisos).
   Sin permisos, secretos ni variables nuevas.
 
 ********************************************************************************************************
