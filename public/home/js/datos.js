@@ -3,10 +3,12 @@
 // ============================================================
 const CONTACTO = window.SAIKITECK_CONTACTO = { whatsapp: '525627744203', whatsappVisible: '56 2774 4203', correo: 'saikiteck.contacto@gmail.com' };
 
-// pestañas de la sección Reportes
+// pestañas de la sección Reportes. movil: true usa img/NOMBRE-m.webp en el celular
 const REPORTES = [
-  { nombre: 'Ventas y ganancia', img: 'rep-ventas', w: 1400, h: 1522, alt: 'Reporte de la semana con ingresos, costos y ganancia en una gráfica de barras' },
+  { nombre: 'Comparar periodos', img: 'rep-comparar', movil: true, w: 1400, h: 894, alt: 'Ganancia neta de dos semanas comparada con las dos anteriores: ventas, ingresos, costo de lo vendido, gastos, mermas y la diferencia de cada renglón' },
+  { nombre: 'Ventas', img: 'rep-ventas', w: 1400, h: 1522, alt: 'Reporte de la semana con ingresos, costos y ganancia en una gráfica de barras' },
   { nombre: 'Lo más vendido', img: 'rep-ranking', w: 1400, h: 710, alt: 'Ranking de productos con cantidad vendida y ganancia de cada uno' },
+  { nombre: 'Sin movimiento', img: 'rep-sin-movimiento', movil: true, w: 1400, h: 1044, alt: 'Productos con existencias que no se vendieron en el periodo y el dinero detenido en cada uno' },
   { nombre: 'Compras', img: 'rep-compras', w: 1400, h: 551, alt: 'Reporte de compras a proveedores' },
   { nombre: 'Entradas y salidas', img: 'rep-flujo', w: 1400, h: 1495, alt: 'Reporte de entradas y salidas con el flujo neto' },
   { nombre: 'Resumen del día', img: 'rep-resumen', w: 1100, h: 1416, alt: 'Resumen del día con ventas, utilidad, efectivo esperado, fiado y productos por pedir' }
@@ -56,8 +58,8 @@ const EQUIPO = [
 const SI = '✓', NO = '—';
 const TABLA = [
   ['Cobro con lector o cámara', SI, SI, SI], ['Venta por pieza y a granel', SI, SI, SI], ['Caja, corte, gastos y devoluciones', SI, SI, SI],
-  ['Clientes y fiado', SI, SI, SI], ['Avisos de productos por agotarse', SI, SI, SI], ['Tablero del día, ventas y tickets', SI, SI, SI],
-  ['Cobro con tarjeta (Mercado Pago Point)', '+$89 al mes', SI, SI], ['Proveedores, visitas y pedidos', NO, SI, SI], ['Gráficas, ranking, compras y resumen del día', NO, SI, SI], ['Auditoría de movimientos', NO, SI, SI],
+  ['Clientes y fiado', SI, SI, SI], ['Avisos de productos por agotarse', SI, SI, SI], ['Tablero del día, ventas y tickets', SI, SI, SI], ['Ganancia neta y comparación de ventas entre periodos', SI, SI, SI],
+  ['Cobro con tarjeta (Mercado Pago Point)', '+$89 al mes', SI, SI], ['Proveedores, visitas y pedidos', NO, SI, SI], ['Gráficas, ranking, compras y resumen del día', NO, SI, SI], ['Productos sin movimiento', NO, SI, SI], ['Auditoría de movimientos', NO, SI, SI],
   ['Usuarios además del administrador', '1', '3', '5'], ['Usuario extra', '$49 al mes', '$49 al mes', '$490 único'], ['Paquete de 500 productos', '$350', '$350', 'Incluido'], ['Soporte y versiones nuevas', 'Siempre', 'Siempre', 'Primer año']
 ];
 

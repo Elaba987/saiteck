@@ -102,7 +102,7 @@ button,.btn{font:inherit;touch-action:manipulation;user-select:none;-webkit-user
 .hoja{display:grid;height:min(700px,58vw);width:min(1060px,100%);margin:auto;border:clamp(7px,1vw,13px) solid #15132e;border-radius:clamp(20px,2.6vw,34px);background:#e9e6fa;overflow:clip;box-shadow:0 40px 90px #1d1a3a66}
 .hoja>div{grid-area:1/1;padding:clamp(12px,2vw,28px);opacity:0;visibility:hidden;transition:opacity 160ms ease,visibility 0s 160ms}
 .hoja>.va{opacity:1;visibility:visible;transition:opacity 260ms ease}
-.hoja img{width:100%;border-radius:14px}#rp4 img{max-width:500px;margin:auto}
+.hoja img{width:100%;border-radius:14px}#rp6 img{max-width:500px;margin:auto}
 .pie{margin-top:26px;font-weight:550}
 
 /* ---------- 6. auditoría ---------- */
@@ -340,7 +340,7 @@ form.vanessa-input{display:flex;gap:8px;padding:12px;border-radius:0;background:
   .m-venta img{width:104%;max-width:none;right:-12%}.m-colores img{width:104%;left:-2%}
   .rejilla .m-pedido{align-items:flex-start}.m-pedido img{width:98%;right:-4%}
   .equipos img{height:86vw;object-position:46% 100%}
-  .hoja{height:128vw}.hoja img{width:150%;max-width:none}#rp4 img{width:100%}
+  .hoja{height:108vw}.hoja img{width:150%;max-width:none}.hoja source+img,#rp6 img{width:100%}
   .foto{height:78svh}.foto img{object-position:38% 30%}
   .extra{grid-column:1/-1}.extra img{aspect-ratio:2/1}.packs{gap:8px}.pack{grid-column:auto;padding:6px 6px 12px;border-radius:18px}.pack img{border-radius:13px}.pack b,.pack span{padding-left:4px;font-size:14px}
   .repisa img:nth-child(1){display:none}.repisa img:nth-child(2){width:56vw}.repisa img:nth-child(3){width:17vw}.repisa img:nth-child(4){width:27vw;margin-left:-3vw}
@@ -359,7 +359,8 @@ form.vanessa-input{display:flex;gap:8px;padding:12px;border-radius:0;background:
 @media(min-width:701px) and (max-width:1000px) and (orientation:portrait){
   .tableta{height:auto;width:62vw;max-width:none;margin-left:-29vw}
 }
-@media(max-width:380px){.nav .marca span{display:none}.pagos button{font-size:13.5px}}
+@media(max-width:420px){.nav .marca span{display:none}}
+@media(max-width:380px){.pagos button{font-size:13.5px}}
 
 /* ---------- menos movimiento: solo aparece y desaparece ---------- */
 @media(prefers-reduced-motion:reduce){
