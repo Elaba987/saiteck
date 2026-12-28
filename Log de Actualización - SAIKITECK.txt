@@ -653,6 +653,7 @@ Comparar periodos, ganancia neta y productos sin movimiento
 - Ganancia neta en el reporte de Ventas: ingresos menos costo de lo vendido, gastos y mermas. La ve quien puede ver costos.
 - Productos sin movimiento: los que tienen existencias y no se vendieron en el periodo, con el dinero detenido en cada uno.
   Va junto al ranking (plan Pro) y mira hasta 45 días atrás, que es lo que se conserva con detalle por producto.
+- El letrero "Sin conexión" ya no tapa botones en el celular: es más corto y va arriba, junto al botón del menú.
 - Service worker v34. Despliegue: solo hosting. Sin reglas, permisos, secretos ni variables nuevas.
 
 ********************************************************************************************************

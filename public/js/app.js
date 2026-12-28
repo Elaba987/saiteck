@@ -430,9 +430,10 @@ class TiendaApp {
         const pendientes = this.ventasManager.estadoSync?.pendientes || 0;
 
         if (!enLinea) {
-            barra.textContent = pendientes > 0
-                ? `📴 Sin conexión · ${pendientes} venta(s) guardada(s) en este equipo`
-                : '📴 Sin conexión · puedes seguir vendiendo, todo se guarda en este equipo';
+            // En el celular solo se ve lo corto (glass.css oculta el <span>)
+            barra.innerHTML = pendientes > 0
+                ? `📴 Sin conexión · ${pendientes} venta(s)<span> guardada(s) en este equipo</span>`
+                : '📴 Sin conexión<span> · puedes seguir vendiendo, todo se guarda en este equipo</span>';
             barra.classList.remove('hidden', 'is-sync');
         } else if (pendientes > 0) {
             barra.textContent = `🔄 Sincronizando ${pendientes} venta(s)…`;

@@ -1361,6 +1361,14 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 }
 .indicador-conexion.is-sync { background: rgba(var(--color-primario-rgb), 0.95); color: var(--color-on-primario); }
 .indicador-conexion.hidden { display: none; }
+/* En el celular va en la franja libre junto al botón ☰ y se desplaza con la página: no tapa nada */
+@media (max-width: 768px) {
+    .indicador-conexion {
+        position: absolute; left: auto; right: 12px; top: 14px; bottom: auto; transform: none;
+        z-index: 900; max-width: calc(100vw - 96px); white-space: nowrap;
+    }
+    .indicador-conexion span { display: none; }
+}
 
 /* ── Devoluciones (K-03) ── */
 .devolucion-lista { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; max-height: 40vh; overflow-y: auto; }
