@@ -157,6 +157,15 @@
 
             <!-- ─── DASHBOARD ─── -->
             <section id="dashboard" class="section">
+                <!-- Invitación a activar los avisos con un toque (V 1.10): js/modules/avisos.js -->
+                <div id="avisosInvitacion" class="aviso-acceso hidden">
+                    <span id="avisosInvitacionTexto"></span>
+                    <div class="btn-row">
+                        <button type="button" id="btnInvitacionActivar" class="btn btn-primary">🔔 Activar avisos</button>
+                        <button type="button" id="btnInvitacionCerrar" class="btn btn-secondary">Ahora no</button>
+                    </div>
+                    <p id="avisosAyudaInicio" class="avisos-ayuda hidden" role="status"></p>
+                </div>
                 <div class="card">
                     <h3>📊 Panel de Control</h3>
                     <div id="statsGrid" class="stats-grid"></div>
@@ -876,6 +885,7 @@
                                 Si cierras sesión en este equipo, los avisos se apagan.
                             </small>
                             <p id="avisosEstado" class="field-hint" role="status"></p>
+                            <p id="avisosAyuda" class="alert alert-warning avisos-ayuda hidden" role="status"></p>
                             <div class="btn-row">
                                 <button type="button" id="btnAvisosGuardar" class="btn btn-primary">Activar avisos</button>
                                 <button type="button" id="btnAvisosProbar" class="btn btn-secondary hidden">Enviar prueba ahora</button>

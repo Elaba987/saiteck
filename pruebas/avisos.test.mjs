@@ -210,7 +210,10 @@ test('la clave se crea una sola vez y la app no puede leer nada de esto', async 
 });
 
 test('el aviso de instalación sale solo en iPhone sin la app instalada', async () => {
-    const { situacionDelEquipo } = await modulo('avisos.js');
+    const { situacionDelEquipo, ayudaPermiso } = await modulo('avisos.js');
+    const edge = { navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0' } };
+    assert.match(ayudaPermiso('default', edge), /Edge.*campana/);
+    assert.match(ayudaPermiso('denied', edge), /candado/);
     const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', platform: 'iPhone', serviceWorker: {} };
     const push = { PushManager: 1, Notification: 1 };
     assert.equal(situacionDelEquipo({ navigator: iphone }), 'instalar');

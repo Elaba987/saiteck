@@ -484,6 +484,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-primario
 .form-group .check-label, .form-group label.check-label { margin: 0; }
 .aviso-opcion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
 .aviso-opcion .form-group { margin: 0; }
+.aviso-acceso .avisos-ayuda { flex: 1 1 100%; margin: 0; font-weight: 600; }
 .check-granel, .form-group label.check-granel { font-weight: 600; font-size: 14px; color: var(--color-primario-ink); }
 .check-granel input { cursor: pointer; }
 

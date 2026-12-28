@@ -1366,7 +1366,7 @@ class TiendaApp {
         if (opciones.push !== false && seccion !== previa) {
             try { history.pushState({ saikiteckSeccion: seccion }, ''); } catch { /* sin historial */ }
         }
-        if (seccion === 'dashboard')      this.actualizarDashboard();
+        if (seccion === 'dashboard')    { this.actualizarDashboard(); this.avisosManager.invitar(); }
         if (seccion === 'reportes')       this.mostrarOpcionesReporte();
         if (seccion === 'administracion') this._activarAdminPanel();
         else                               this.adminPanelManager?.desactivar();
