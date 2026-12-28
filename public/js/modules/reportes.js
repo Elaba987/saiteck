@@ -1,13 +1,15 @@
 // reportes.js - Módulo optimizado para generación de reportes
 
-import { filtrarPorPeriodo, tituloPeriodo, rangoDePeriodo } from './fechasUtil.js';
+import { filtrarPorPeriodo, tituloPeriodo, rangoDePeriodo, rangoAComparar } from './fechasUtil.js';
 import { descargarCSV } from './descargas.js';
 import { Reloj } from './reloj.js';
+import { primerDiaDeVentana, VENTANA_COMPRAS_DIAS } from './historial.js';
 import { codigoCompleto } from './errores.js';
 import {
     fechaLocalDesdeISO, aFechaISOLocal, sumarDiasISO, redondearMoneda, redondearCantidad,
-    esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta, veCostos
+    esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta, veCostos, stockVisible
 } from './util.js';
+import { ventasPorProducto } from './reposicion.js';
 
 export class ReportesManager {
     constructor(ventasManager, pedidosManager = null) {
@@ -20,6 +22,7 @@ export class ReportesManager {
     setClientesManager(mgr)  { this.clientesManager = mgr; }
     setGastosManager(mgr)    { this.gastosManager = mgr; }
     setTotalesManager(mgr)   { this.totalesManager = mgr; }
+    setProductosManager(mgr) { this.productosManager = mgr; }
 
     generarReporte(tipo, parametros = {}) {
         const generadores = {
@@ -208,6 +211,101 @@ export class ReportesManager {
 
     calcularGanancia(ventas) {
         return redondearMoneda(this.calcularTotal(ventas) - this.calcularCostos(ventas));
+    }
+
+    // ─── COMPARACIÓN ENTRE PERIODOS ───────────────────────────────────────
+
+    /**
+     * Lo que se compara de cada tipo de reporte: [concepto, valor, formato]. Lo
+     * que resta va en negativo y el último renglón es el resultado principal.
+     */
+    _filasComparables(tipoDato, r, dias) {
+        if (tipoDato === 'compras') {
+            return [['Pedidos', r.cantidadPedidos, 'numero'], ['Productos comprados', r.cantidadProductos, 'numero'], ['Total gastado', r.totalCompras]];
+        }
+        if (tipoDato === 'flujo') {
+            return [['Entradas', r.entradas], ['Cambio a clientes', -r.salidasCambio], ['Pagos a proveedores', -r.salidasProveedor],
+                ['Gastos registrados', -r.salidasGastos], ['Flujo neto (caja)', r.neto]];
+        }
+        const ventas = [['Ventas', r.cantidadVentas, 'numero'], ['Ingresos', r.totalVentas]];
+        if (!veCostos()) return ventas;
+        // Ganancia neta = utilidad bruta − gastos − mermas
+        const sumar = (lista, campo) => redondearMoneda(filtrarPorPeriodo(lista, 'rango', dias)
+            .reduce((s, x) => s + (Number(x[campo]) || 0), 0));
+        const gastos = sumar(this.gastosManager?.obtenerVigentes() ?? [], 'monto');
+        const mermas = sumar(this.productosManager?.bajas ?? [], 'costoPerdido');
+        return [...ventas, ['Costo de lo vendido', -r.totalCostos], ['Gastos registrados', -gastos],
+            ['Mermas (costo)', -mermas], ['Ganancia neta', redondearMoneda(r.ganancia - gastos - mermas)]];
+    }
+
+    /**
+     * Agrega `reporte.comparacion`: el mismo reporte en otro periodo. Sin `desde`
+     * es el periodo anterior; con `desde`, el que empieza (o contiene) ese día.
+     */
+    async completarComparacion(reporte, { tipoDato, tipo, parametros = {}, desde = null, proveedorId = null }) {
+        const rango = rangoDePeriodo(tipo, parametros);
+        const otro  = rango && rangoAComparar(tipo, rango, desde);
+        if (!otro) return reporte;
+        const generar = {
+            ventas:  p => this.completarHistorico(this.generarReporte('rango', p)),
+            flujo:   p => this.completarHistorico(this.generarReporteFlujo('rango', p)),
+            compras: p => this.pedidosManager.generarReporteCompras('rango', p, proveedorId)
+        }[tipoDato];
+        const reporteOtro = await generar(otro);
+        const dias = {
+            fechaInicio: aFechaISOLocal(rango.inicio),
+            fechaFin: [aFechaISOLocal(rango.fin), aFechaISOLocal(Reloj.ahora())].sort()[0]
+        };
+        const filasOtro = this._filasComparables(tipoDato, reporteOtro, otro);
+        const sinCompras = tipoDato !== 'ventas' && otro.fechaInicio < primerDiaDeVentana(Reloj.ahora(), VENTANA_COMPRAS_DIAS);
+        reporte.comparacion = {
+            tipoDato, actual: dias, otro,
+            filas: this._filasComparables(tipoDato, reporte, dias)
+                .map(([concepto, valor, formato = 'dinero'], i) => ({ concepto, formato, actual: valor, otro: filasOtro[i][1] })),
+            hayDatos: filasOtro.some(([, valor]) => valor !== 0),
+            incompleta: [reporte, reporteOtro].some(r => r.historico?.error || r.historico?.faltan),
+            sinCompras
+        };
+        return reporte;
+    }
+
+    // ─── PRODUCTOS SIN MOVIMIENTO ─────────────────────────────────────────
+
+    /**
+     * Productos con existencias que no se vendieron en el periodo, primero los
+     * que tienen más dinero detenido. Solo mira los días con detalle de tickets:
+     * `recortado` avisa que el periodo empezaba antes.
+     * @returns {{desde: string, hasta: string, recortado: boolean, items: object[], total: number}|null}
+     *          null si el periodo es de un solo día o no tiene detalle por producto
+     */
+    productosSinMovimiento(reporte) {
+        if (!reporte?.rango || !this.productosManager) return null;
+        const primero = this.ventasManager.primerDiaConDetalle();
+        const inicio  = aFechaISOLocal(reporte.rango.inicio);
+        const desde   = inicio < primero ? primero : inicio;
+        const hasta   = [aFechaISOLocal(reporte.rango.fin), aFechaISOLocal(Reloj.ahora())].sort()[0];
+        if (desde >= hasta) return null;
+
+        const vendidos = ventasPorProducto(reporte.ventas, new Date(0));
+        // Quien no puede ver costos ve el valor a precio de venta
+        const precio = veCostos() ? 'precioCompra' : 'precioVenta';
+        const items = [];
+        for (const p of this.productosManager.obtenerTodos()) {
+            const stock = stockVisible(p);
+            // Los tickets antiguos guardaban solo la clave del producto
+            const vendido = (vendidos.get(p.id) || 0) + (vendidos.get(`clave:${p.clave}`) || 0);
+            if (!(stock > 0) || vendido > 0) continue;
+            const alta = p.createdAt?.toDate?.();
+            const diaAlta = alta ? aFechaISOLocal(alta) : '';
+            if (diaAlta > hasta) continue;   // todavía no existía
+            items.push({
+                clave: p.clave, nombre: p.nombre, esGranel: Boolean(p.esGranel), stock: redondearCantidad(stock),
+                valor: redondearMoneda(stock * (Number(p[precio]) || 0)),
+                agregado: diaAlta > desde ? diaAlta : null
+            });
+        }
+        items.sort((a, b) => b.valor - a.valor);
+        return { desde, hasta, recortado: inicio < primero, items, total: redondearMoneda(items.reduce((s, i) => s + i.valor, 0)) };
     }
 
     /**

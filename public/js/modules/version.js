@@ -6,5 +6,5 @@
 /** Fecha de «Última actualización» de los Términos y Condiciones que se piden aceptar */
 export const VERSION_TERMINOS = '2026-12-27';
 
-export const VERSION = 'V 1.8.2';
-export const FECHA_VERSION = '27 de diciembre de 2026';
+export const VERSION = 'V 1.9';
+export const FECHA_VERSION = '28 de diciembre de 2026';

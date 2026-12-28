@@ -720,6 +720,7 @@ class TiendaApp {
             this.reportesManager.setClientesManager(this.clientesManager);
             this.reportesManager.setGastosManager(this.gastosManager);
             this.reportesManager.setTotalesManager(this.totalesManager);
+            this.reportesManager.setProductosManager(this.productosManager);
             this.cierreManager = new CierreManager({
                 ventas: this.ventasManager, productos: this.productosManager, gastos: this.gastosManager,
                 clientes: this.clientesManager, caja: this.cajaManager, dashboard: this.dashboardManager
@@ -4477,6 +4478,8 @@ class TiendaApp {
         document.getElementById('tipoDatoReporte')?.addEventListener('change', () => this.mostrarOpcionesReporte());
         document.getElementById('tipoReporte').addEventListener('change', () => this.mostrarOpcionesReporte());
         document.getElementById('btnGenerarReporte').addEventListener('click', () => this.generarReporte());
+        document.getElementById('compararCon').addEventListener('change', () => { this.mostrarOpcionesReporte(); this._refrescarReporteSiVisible(); });
+        document.getElementById('compararDesde').addEventListener('change', () => this.generarReporte());
     }
 
     /** Si el usuario está viendo Reportes, lo refresca solo cuando cambian ventas o pedidos */
@@ -4506,6 +4509,16 @@ class TiendaApp {
         const tipoDato       = selectTipoDato?.value || 'ventas';
         const tipo           = document.getElementById('tipoReporte').value;
         const opcionesFecha  = document.getElementById('opcionesFecha');
+
+        document.getElementById('opcionCompararDesde').classList.toggle('hidden',
+            document.getElementById('compararCon').value !== 'otra');
+        document.getElementById('compararDesdeEtiqueta').textContent = {
+            diario: 'Día a comparar', fecha: 'Día a comparar',
+            semanal: 'Primer día de la semana a comparar', rango: 'Primer día del rango a comparar',
+            mensual: 'Cualquier día del mes a comparar', 'mes-especifico': 'Cualquier día del mes a comparar',
+            anual: 'Cualquier día del año a comparar', 'año-especifico': 'Cualquier día del año a comparar'
+        }[tipo];
+        document.getElementById('compararDesde').max = aFechaISOLocal(Reloj.ahora());
 
         if (tipoDato !== 'compras') {
             document.getElementById('btnExportarReporteCompras')?.remove();
@@ -4613,6 +4626,8 @@ class TiendaApp {
             await this.reportesManager.completarHistorico(reporte);
             if (secuencia !== this._reporteSeq) return;   // se pidió otro reporte mientras tanto
         }
+        await this._compararReporte(reporte, tipo, parametros);
+        if (secuencia !== this._reporteSeq) return;
 
         // Se clona/reemplaza el contenedor para no acumular listeners
         // cada vez que se regenera el reporte (evita fugas de memoria y
@@ -4628,7 +4643,24 @@ class TiendaApp {
             { id: 'btnExportarReporteCSV', texto: '📊 Exportar ventas (CSV / Excel)' });
     }
 
-    _generarReporteCompras(silencioso = false) {
+    /** Agrega al reporte la comparación elegida en «Comparar con» */
+    async _compararReporte(reporte, tipo, parametros) {
+        const desde = this._fechaDeComparacion();
+        if (desde === undefined) return;   // eligió «otra fecha» y todavía no la indica
+        await this.reportesManager.completarComparacion(reporte, {
+            tipoDato: document.getElementById('tipoDatoReporte').value, tipo, parametros, desde,
+            proveedorId: document.getElementById('proveedorReporteSelect').value || null
+        });
+    }
+
+    /** null = periodo anterior; 'YYYY-MM-DD' = la elegida; undefined = falta elegirla */
+    _fechaDeComparacion() {
+        if (document.getElementById('compararCon').value !== 'otra') return null;
+        const input = document.getElementById('compararDesde');
+        return input.value && input.checkValidity() ? input.value : undefined;
+    }
+
+    async _generarReporteCompras(silencioso = false) {
         if (!this.usuariosManager.tienePermiso('pedidos_reportes')) {
             this._avisarReporte('❌ No tienes permiso para ver reportes de compras', silencioso);
             return;
@@ -4641,6 +4673,9 @@ class TiendaApp {
 
         const proveedorId = document.getElementById('proveedorReporteSelect')?.value || null;
         const reporte      = this.pedidosManager.generarReporteCompras(tipo, parametros, proveedorId || null);
+        const secuencia    = this._reporteSeq = (this._reporteSeq || 0) + 1;
+        await this._compararReporte(reporte, tipo, parametros);
+        if (secuencia !== this._reporteSeq) return;
 
         const contenedorOriginal = document.getElementById('contenidoReporte');
         const contenedor = contenedorOriginal.cloneNode(false);
@@ -4677,6 +4712,8 @@ class TiendaApp {
             await this.reportesManager.completarHistorico(reporte);
             if (secuencia !== this._reporteSeq) return;
         }
+        await this._compararReporte(reporte, tipo, parametros);
+        if (secuencia !== this._reporteSeq) return;
         const contenedor = document.getElementById('contenidoReporte');
         this.uiManager.renderizarReporteFlujo(reporte, contenedor);
     }

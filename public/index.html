@@ -599,6 +599,20 @@
                         </div>
                     </div>
 
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="compararCon">Comparar con</label>
+                            <select id="compararCon">
+                                <option value="anterior">El periodo anterior</option>
+                                <option value="otra">Otra fecha…</option>
+                            </select>
+                        </div>
+                        <div id="opcionCompararDesde" class="form-group hidden">
+                            <label for="compararDesde" id="compararDesdeEtiqueta">Día a comparar</label>
+                            <input type="date" id="compararDesde" min="2020-01-01">
+                        </div>
+                    </div>
+
                     <button id="btnGenerarReporte" class="btn btn-primary">Generar Reporte</button>
                     <div id="contenidoReporte"></div>
                 </div>
