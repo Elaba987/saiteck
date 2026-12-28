@@ -46,13 +46,10 @@ const PAQUETES = [
 const EQUIPO = [
   { id: 'lector', grupo: 'cobrar', nombre: 'Lector de códigos', img: 'escaner', texto: 'Conéctalo y empieza a escanear.', opciones: [
     { nombre: 'Con cable' }, { nombre: 'Inalámbrico' }] },
-  { id: 'terminal', grupo: 'cobrar', nombre: 'Terminal de cobro', img: 'terminal', texto: 'SaikiTeck le manda el importe.' },
+  // Representantes Point: solo material oficial de Mercado Pago. Con la foto oficial en img/, agrega img: 'NOMBRE'.
+  { id: 'terminal', grupo: 'cobrar', nombre: 'Terminal Point Smart 2', texto: 'De Mercado Pago. La vendemos como representante independiente.' },
   { id: 'bascula', grupo: 'cobrar', nombre: 'Báscula', img: 'bascula', texto: 'Pesa y escribe los gramos en SaikiTeck.' },
-  { id: 'impresora', grupo: 'cobrar', nombre: 'Impresora de tickets', img: 'impresora', texto: 'Estamos preparando la impresión desde SaikiTeck.', pronto: true },
-  { id: 'celular', grupo: 'equipo', nombre: 'Celular', img: 'eq-celular', foto: true, texto: 'Cobra y escanea con la cámara.' },
-  { id: 'tableta', grupo: 'equipo', nombre: 'Tableta', img: 'eq-tableta', foto: true, texto: 'La medida justa para el mostrador.' },
-  { id: 'laptop', grupo: 'equipo', nombre: 'Laptop', img: 'eq-laptop', foto: true, texto: 'Para cobrar y revisar tus números.' },
-  { id: 'pc', grupo: 'equipo', nombre: 'PC de escritorio', img: 'pc', texto: 'Mini PC con monitor. Teclado y mouse aparte.' }
+  { id: 'impresora', grupo: 'cobrar', nombre: 'Impresora de tickets', img: 'impresora', texto: 'Estamos preparando la impresión desde SaikiTeck.', pronto: true }
 ];
 
 const SI = '✓', NO = '—';
@@ -64,7 +61,7 @@ const TABLA = [
 ];
 
 const FAQ = [
-  ['¿Necesito comprar equipo?', 'No. SaikiTeck se abre en el celular, la tableta o la computadora que ya tienes, y puedes escanear con la cámara. Si quieres un lector o equipo nuevo, lo encuentras en la Tienda SaikiTeck.'],
+  ['¿Necesito comprar equipo?', 'No. SaikiTeck se abre en el celular, la tableta o la computadora que ya tienes, y puedes escanear con la cámara. Si quieres un lector, una terminal o una báscula, los encuentras en la Tienda SaikiTeck.'],
   ['¿Puedo cobrar con tarjeta?', 'Sí. En Pro y en la licencia viene incluido, y en Básico lo agregas por $89 al mes. Funciona con una terminal Mercado Pago Point vinculada a tu propia cuenta.'],
   ['¿Tengo que capturar todos mis productos a mano?', 'No necesariamente. Con un paquete recibes una clave de un solo uso que carga cientos de productos comunes con su código de barras y precio sugerido. Los revisas y ajustas antes de cargarlos.'],
   ['¿Qué incluye la licencia permanente?', 'Pagas $6,990 una sola vez, con IVA incluido: todo el sistema, cobro con tarjeta, 5 usuarios además del administrador y el paquete de 500 productos. El primer año incluye soporte y versiones nuevas. Después puedes renovarlos por $650 al año, o no renovar y seguir usando la versión que tienes. Funciona mientras SaikiTeck esté en línea.'],

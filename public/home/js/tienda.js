@@ -12,7 +12,8 @@
     ...PAQUETES.map(p => ({ id: 'paquete-' + p.id, grupo: 'saikiteck', familia: 'paquete', nombre: `Paquete ${p.id}`, img: p.img, foto: true, texto: `${p.nombre} listos para vender.`, precio: p.precio })),
     ...EQUIPO.map(e => ({ ...e, varios: true }))
   ];
-  const GRUPOS = [['saikiteck', 'SaikiTeck'], ['cobrar', 'Para cobrar'], ['equipo', 'Equipo']];
+  const GRUPOS = [['saikiteck', 'SaikiTeck'], ['cobrar', 'Para cobrar']];
+  const imagen = (p, extra = '') => p.img ? `<img src="img/${p.img}.webp" alt=""${extra}>` : '<span class="sinFoto" aria-hidden="true">Point Smart 2</span>';
   const busca = id => catalogo.find(p => p.id === id.split(':')[0]);
 
   let pedido = new Map();
@@ -32,7 +33,7 @@
   // ---------- anaqueles ----------
   const tarjeta = p => {
     const l = p.pronto ? null : linea(p.id);
-    return `<article class="articulo" data-id="${p.id}"><div class="foto2${p.foto ? ' llena' : ''}"><img src="img/${p.img}.webp" alt="" loading="lazy"></div><h3>${p.nombre}</h3><p>${p.texto}</p>${l && l.modelo ? `<p class="modelo">${l.modelo}</p>` : ''}${p.opciones ? `<div class="sel" role="group" aria-label="Tipo">${p.opciones.map((o, i) => `<button data-o="${i}" aria-pressed="${!i}">${o.nombre}</button>`).join('')}</div>` : ''}<div class="compra">${p.pronto ? '<b>Próximamente</b>' : `<b>${l.modelo ? '<small>Aprox.</small> ' : ''}<span class="v"></span></b><button class="btn chico" data-mas></button>`}</div></article>`;
+    return `<article class="articulo" data-id="${p.id}"><div class="foto2${p.foto ? ' llena' : ''}">${imagen(p, ' loading="lazy"')}</div><h3>${p.nombre}</h3><p>${p.texto}</p>${l && l.modelo ? `<p class="modelo">${l.modelo}</p>` : ''}${p.opciones ? `<div class="sel" role="group" aria-label="Tipo">${p.opciones.map((o, i) => `<button data-o="${i}" aria-pressed="${!i}">${o.nombre}</button>`).join('')}</div>` : ''}<div class="compra">${p.pronto ? '<b>Próximamente</b>' : `<b>${l.modelo ? '<small>Aprox.</small> ' : ''}<span class="v"></span></b><button class="btn chico" data-mas></button>`}</div></article>`;
   };
   $('filtros').innerHTML = [['', 'Todo'], ...GRUPOS].map(([k, n]) => `<button data-g="${k}" aria-pressed="${!k}">${n}</button>`).join('');
   $('anaqueles').innerHTML = GRUPOS.map(([k, n]) => `<section class="anaquel" data-g="${k}"><h2>${n}</h2><div class="articulos">${catalogo.filter(p => p.grupo === k).map(tarjeta).join('')}</div></section>`).join('');
@@ -70,7 +71,7 @@
     const ls = [...pedido].map(([id, n]) => ({ id, n, ...linea(id) }));
     const suma = m => ls.reduce((s, l) => s + (l.mensual === m ? (l.precio || 0) * l.n : 0), 0);
     const mes = suma(true), una = suma(false), total = [mes && `${pesos(mes)} al mes`, una && `${pesos(una)} una sola vez`].filter(Boolean), porCotizar = ls.some(l => l.precio === undefined);
-    $('lineas').innerHTML = ls.map(l => `<li data-id="${l.id}"><img src="img/${l.img}.webp" alt=""><div><b>${l.nombre}</b><span>${cuesta(l)}</span></div>${l.varios ? `<div class="paso"><button data-d="-1" aria-label="Quitar uno: ${l.nombre}">−</button><output>${l.n}</output><button data-d="1" aria-label="Agregar uno: ${l.nombre}">+</button></div>` : `<button class="quita" data-d="-1" aria-label="Quitar ${l.nombre}">Quitar</button>`}</li>`).join('') || '<li class="nada">Todavía no agregas nada.</li>';
+    $('lineas').innerHTML = ls.map(l => `<li data-id="${l.id}">${imagen(l)}<div><b>${l.nombre}</b><span>${cuesta(l)}</span></div>${l.varios ? `<div class="paso"><button data-d="-1" aria-label="Quitar uno: ${l.nombre}">−</button><output>${l.n}</output><button data-d="1" aria-label="Agregar uno: ${l.nombre}">+</button></div>` : `<button class="quita" data-d="-1" aria-label="Quitar ${l.nombre}">Quitar</button>`}</li>`).join('') || '<li class="nada">Todavía no agregas nada.</li>';
     $('totales').innerHTML = total.map(t => { const [a, ...b] = t.split(' '); return `<p><b>${a}</b> ${b.join(' ')}</p>`; }).join('') + (porCotizar ? `<p>${total.length ? 'Más el' : 'El'} equipo, que te cotizamos por WhatsApp.</p>` : '');
     $('enviaPedido').hidden = !ls.length;
     $('enviaPedido').href = `https://wa.me/${CONTACTO.whatsapp}?text=${encodeURIComponent(`Hola. Quiero pedir en la Tienda SaikiTeck:\n${ls.map(l => `${l.n} × ${l.nombre}${l.modelo ? ` (${l.modelo})` : ''}: ${cuesta(l)}`).join('\n')}${total.length ? `\nTotal en la página: ${total.join(' y ')}.` : ''}`)}`;

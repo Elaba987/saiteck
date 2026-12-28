@@ -190,7 +190,7 @@
         },
         tarjeta: {
             nombre: 'cobro con tarjeta',
-            precio: 'El cobro con tarjeta viene <b>incluido en el Pro y en la licencia</b>. En el Básico es un complemento de <b>$89 al mes</b>. La terminal Mercado Pago Point se compra aparte con Mercado Pago, y sus comisiones las cobra Mercado Pago.',
+            precio: 'El cobro con tarjeta viene <b>incluido en el Pro y en la licencia</b>. En el Básico es un complemento de <b>$89 al mes</b>. La terminal Mercado Pago Point se compra aparte, y sus comisiones las cobra Mercado Pago.',
             incluye: 'Con el cobro con tarjeta, SaikiTeck manda el cobro a tu terminal <b>Mercado Pago Point</b> y ves en pantalla cuando se aprueba. El dinero llega directo a tu propia cuenta de Mercado Pago. Viene incluido en Pro y licencia; en Básico cuesta $89 al mes.',
             chips: ['¿Dónde consigo la terminal?', '¿Qué trae el Pro?']
         }
@@ -289,7 +289,7 @@
         { id: 'cambiar_plan', claves: [['cambiar', 'plan'], ['subir', 'plan'], ['bajar', 'plan']], peso: 1.1, r: [
             'Sí, puedes subir al Pro cuando lo necesites. Si regresas al Básico, tu información se conserva y los usuarios que pasen del límite solo quedan en pausa, no se borran.'] },
         { id: 'terminal', claves: [['donde', 'tarjeta'], ['empezar', 'tarjeta'], ['consigo']], peso: 1.2, r: [
-            'La terminal Mercado Pago Point la puedes pedir en la Tienda SaikiTeck o comprar directamente con Mercado Pago. Después la vinculas a tu cuenta de Mercado Pago y SaikiTeck le manda los cobros. Las comisiones por cobro las cobra Mercado Pago.'] },
+            'La terminal Point Smart 2 la puedes pedir en la Tienda SaikiTeck, que la vende como representante independiente, o comprarla directamente con Mercado Pago. Después la vinculas a tu cuenta de Mercado Pago y SaikiTeck le manda los cobros. Las comisiones por cobro las cobra Mercado Pago.'] },
         { id: 'personalizar', claves: [['personalizar']], peso: 0.9, r: [
             'Puedes poner los colores de tu negocio en el sistema, y se ven igual en todos tus dispositivos.'] },
         { id: 'anual', claves: [['anual']], peso: 0.8, accion: 'contacto', r: [
@@ -538,7 +538,7 @@
 
     // "Tienda" también es un paquete: aquí se distingue cuando preguntan por la tienda de equipo.
     const PIDE_TIENDA = /tienda saikiteck|^(ver |ir a )?(la )?tienda\W*$|accesorios|(vend|compr|consig)\w* .*(lector|esc[aá]ner|terminal|b[aá]scula|celular|tablet|laptop|computadora|pc|equipo)/i;
-    const enTienda = () => ({ html: 'En la <b>Tienda SaikiTeck</b> encuentras lector de códigos, terminal, báscula, celular, tableta, laptop y PC, además de los planes y paquetes. Armas tu pedido y lo cierras por WhatsApp. Confirmamos precio y existencia antes de que pagues.', chips: ['Ir a la tienda', '¿Qué plan me conviene?'] });
+    const enTienda = () => ({ html: 'En la <b>Tienda SaikiTeck</b> encuentras lector de códigos, terminal y báscula, además de los planes y paquetes. No vendemos celulares ni computadoras: SaikiTeck funciona en los que ya tienes. Armas tu pedido y lo cierras por WhatsApp. Confirmamos precio y existencia antes de que pagues.', chips: ['Ir a la tienda', '¿Qué plan me conviene?'] });
 
     function enviar(texto) {
         texto = texto.trim();

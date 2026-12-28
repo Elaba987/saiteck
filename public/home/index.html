@@ -8,7 +8,7 @@
 <meta name="description" content="SaikiTeck es el punto de venta e inventario para tu tienda: cobra, controla tu inventario, lleva el fiado y conoce tu ganancia desde el celular, la tableta o la computadora. Desde $169 al mes, IVA incluido.">
 <meta name="theme-color" content="#A9A8F5">
 <link rel="icon" href="img/icono.png">
-<link rel="stylesheet" href="css/estilos.css?v=3">
+<link rel="stylesheet" href="css/estilos.css?v=4">
 <script src="js/arranque.js"></script>
 </head>
 <body>
@@ -123,7 +123,7 @@
         <article class="extra"><img src="img/addon-mercado-pago.webp" alt="Memoria USB de cobro con Mercado Pago" loading="lazy" width="900" height="900"><h3>Cobro con tarjeta</h3><p id="tTarjeta"></p><button class="interruptor" id="tarjeta" role="switch" aria-checked="false" aria-label="Cobro con tarjeta"><i></i></button></article>
         <div class="packs" id="paquetes" role="group" aria-label="Productos ya cargados"></div>
       </div>
-      <aside class="cuenta"><div class="montos" aria-live="polite"><div id="mensual"></div><div id="unico"></div></div><ul id="desglose"></ul><a class="btn ambar" id="pedir" target="_blank" rel="noopener" href="https://wa.me/525627744203">Pedirlo por WhatsApp</a><a class="btn linea" id="aTienda" href="#tienda">Sumarle equipo de la tienda</a></aside>
+      <aside class="cuenta"><div class="montos" aria-live="polite"><div id="mensual"></div><div id="unico"></div></div><ul id="desglose"></ul><a class="btn ambar" id="pedir" target="_blank" rel="noopener" href="https://wa.me/525627744203">Pedirlo por WhatsApp</a><a class="btn linea" id="aTienda" href="#tienda">Sumarle lector o terminal</a></aside>
     </div>
     <p class="nota">Precios en pesos mexicanos. Los planes y la licencia incluyen IVA. La licencia permanente es para un solo negocio. La terminal Mercado Pago Point va por separado y Mercado Pago cobra sus comisiones.</p>
     <details class="comparar"><summary>Comparar los planes función por función</summary><div class="desliza"><table><thead><tr><th>Función</th><th>Básico</th><th>Pro</th><th>Licencia</th></tr></thead><tbody id="tabla"></tbody></table></div></details>
@@ -132,8 +132,8 @@
 
 <!-- 9. ENTRADA A LA TIENDA -->
 <section class="vitrina" id="vitrina">
-  <div class="ancho"><h2>Tienda SaikiTeck</h2><p class="intro">Lector, terminal, báscula y equipo, listos para tu mostrador.</p><a class="btn" href="#tienda">Entrar a la tienda</a></div>
-  <div class="repisa" aria-hidden="true"><img src="img/bascula.webp" alt="" loading="lazy" width="1000" height="511"><img src="img/pc.webp" alt="" loading="lazy" width="900" height="600"><img src="img/escaner.webp" alt="" loading="lazy" width="760" height="795"><img src="img/terminal.webp" alt="" loading="lazy" width="760" height="602"></div>
+  <div class="ancho"><h2>Tienda SaikiTeck</h2><p class="intro">Lector, terminal y báscula, listos para tu mostrador.</p><a class="btn" href="#tienda">Entrar a la tienda</a></div>
+  <div class="repisa" aria-hidden="true"><img src="img/bascula.webp" alt="" loading="lazy" width="1000" height="511"><img src="img/escaner.webp" alt="" loading="lazy" width="760" height="795"></div>
 </section>
 
 <!-- 10. PREGUNTAS -->
@@ -171,7 +171,13 @@
 <main class="local" id="local" hidden>
   <header class="fachada"><div class="toldo" aria-hidden="true"></div><h1>Tienda SaikiTeck</h1><p>Lo que tu mostrador necesita. Arma tu pedido y ciérralo por WhatsApp.</p></header>
   <div class="ancho"><div class="sel filtros" id="filtros" role="group" aria-label="Mostrar"></div><div id="anaqueles"></div>
-  <p class="nota">Precios en pesos mexicanos. Las imágenes son ilustrativas. El equipo se cotiza: te confirmamos modelo, precio y envío antes de que pagues.</p></div>
+  <section class="anaquel requisitos"><h2>¿Sirve el equipo que ya tienes?</h2><p class="intro">Con Chrome o Safari actualizado e internet, lo más seguro es que sí.</p>
+    <div class="articulos">
+      <article class="articulo"><div class="foto2 llena"><img src="img/eq-celular.webp" alt="" loading="lazy"></div><h3>Celular</h3><p>Android 10 o iPhone con iOS 15.4, o más nuevos. Desde 3 GB de memoria.</p></article>
+      <article class="articulo"><div class="foto2 llena"><img src="img/eq-tableta.webp" alt="" loading="lazy"></div><h3>Tableta</h3><p>Android 10 o iPad con iPadOS 15.4, o más nuevos. Desde 3 GB de memoria.</p></article>
+      <article class="articulo"><div class="foto2 llena"><img src="img/eq-laptop.webp" alt="" loading="lazy"></div><h3>Computadora</h3><p>Windows 10 o más nuevo, con 4 GB de memoria y disco SSD.</p></article>
+    </div></section>
+  <p class="nota">Precios en pesos mexicanos. Las imágenes son ilustrativas. Lector, terminal y báscula se cotizan: te confirmamos modelo, precio y envío antes de que pagues. SaikiTeck vende las terminales Point como representante independiente; no es Mercado Pago ni habla en su nombre.</p></div>
 </main>
 <button class="verPedido" id="verPedido" hidden></button>
 <dialog class="pedido" id="pedido" aria-labelledby="tPedido"><div class="cabeza"><h2 id="tPedido">Tu pedido</h2><button class="cerrar" id="cierraPedido" aria-label="Cerrar"></button></div><ul id="lineas"></ul><div class="cobro2"><div id="totales"></div><a class="btn ambar" id="enviaPedido" target="_blank" rel="noopener" href="https://wa.me/525627744203">Pedir por WhatsApp</a></div></dialog>
@@ -187,9 +193,9 @@
   </div>
   <button class="vanessa-toggle" id="vanessaToggle" aria-label="Preguntarle a Vanessa" aria-expanded="false"><img src="img/vanessa.webp" alt="" width="560" height="750"></button>
 </div>
-<script src="js/datos.js?v=5"></script>
+<script src="js/datos.js?v=6"></script>
 <script src="js/main.js?v=4"></script>
-<script src="js/tienda.js?v=3"></script>
-<script src="js/vanessa.js?v=5"></script>
+<script src="js/tienda.js?v=4"></script>
+<script src="js/vanessa.js?v=6"></script>
 </body>
 </html>
