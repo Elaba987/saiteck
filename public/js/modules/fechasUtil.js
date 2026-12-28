@@ -4,7 +4,7 @@
 //
 // Las fechas capturadas ('YYYY-MM-DD') se interpretan en hora LOCAL.
 
-import { fechaLocalDesdeISO } from './util.js';
+import { fechaLocalDesdeISO, aFechaISOLocal } from './util.js';
 import { Reloj } from './reloj.js';
 
 export function filtrarPorPeriodo(items, tipo, parametros = {}, obtenerFecha = (item) => item.fecha) {
@@ -126,4 +126,42 @@ export function rangoDePeriodo(tipo, parametros = {}) {
         default: return null;
     }
     return Number.isNaN(rango.inicio.getTime()) || Number.isNaN(rango.fin.getTime()) ? null : rango;
+}
+
+/**
+ * Periodo contra el que se compara otro del mismo tipo (mes con mes, semana con
+ * semana…). Sin `desde` es el inmediato anterior; con `desde` ('YYYY-MM-DD'), el
+ * mes o año que contiene ese día, o los mismos días contados desde ahí.
+ * Si el periodo sigue en curso se comparan solo los días transcurridos: contra
+ * el mes anterior completo, el actual siempre parecería ir perdiendo.
+ * @returns {{fechaInicio: string, fechaFin: string}|null}  null si no hay qué comparar
+ */
+export function rangoAComparar(tipo, rango, desde = null) {
+    const ahora = Reloj.ahora();
+    const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+    const { inicio } = rango;
+    const elegido = desde ? fechaLocalDesdeISO(desde) : null;
+    if (inicio > hoy || (elegido && !(elegido <= hoy))) return null;
+
+    const anio = inicio.getFullYear(), mes = inicio.getMonth();
+    let ini, fin;
+    if (tipo === 'mensual' || tipo === 'mes-especifico') {
+        ini = elegido ? new Date(elegido.getFullYear(), elegido.getMonth(), 1) : new Date(anio, mes - 1, 1);
+        const ultimo = new Date(ini.getFullYear(), ini.getMonth() + 1, 0).getDate();
+        const enCurso = anio === hoy.getFullYear() && mes === hoy.getMonth()
+            && hoy.getDate() < new Date(anio, mes + 1, 0).getDate();
+        fin = new Date(ini.getFullYear(), ini.getMonth(), enCurso ? Math.min(hoy.getDate(), ultimo) : ultimo);
+    } else if (tipo === 'anual' || tipo === 'año-especifico') {
+        const otro = elegido ? elegido.getFullYear() : anio - 1;
+        ini = new Date(otro, 0, 1);
+        const mesFin = anio === hoy.getFullYear() ? hoy.getMonth() : 11;
+        const ultimo = new Date(otro, mesFin + 1, 0).getDate();   // 29 de febrero
+        fin = new Date(otro, mesFin, anio === hoy.getFullYear() ? Math.min(hoy.getDate(), ultimo) : ultimo);
+    } else {
+        const dias = (a, b) => Math.round((b - a) / 86400000);   // redondeo: un cambio de horario dura 23 o 25 h
+        const ultimo = new Date(rango.fin.getFullYear(), rango.fin.getMonth(), rango.fin.getDate());
+        ini = elegido || new Date(anio, mes, inicio.getDate() - dias(inicio, ultimo) - 1);
+        fin = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + dias(inicio, ultimo < hoy ? ultimo : hoy));
+    }
+    return { fechaInicio: aFechaISOLocal(ini), fechaFin: aFechaISOLocal(fin < hoy ? fin : hoy) };
 }

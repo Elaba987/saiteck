@@ -539,6 +539,7 @@ table tr:hover td { background: var(--table-td-bg-hover); }
 tr.is-dimmed td { opacity: 0.6; }
 
 .table-summary th, .table-summary td { padding: 11px 14px; }
+.table-summary td.text-right { white-space: nowrap; }
 .table-total-row td { border-top: 2px solid rgba(var(--color-primario-rgb), 0.35); }
 
 /* ===================== TARJETAS DE ESTADÍSTICAS ===================== */
@@ -1360,6 +1361,14 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 }
 .indicador-conexion.is-sync { background: rgba(var(--color-primario-rgb), 0.95); color: var(--color-on-primario); }
 .indicador-conexion.hidden { display: none; }
+/* En el celular va en la franja libre junto al botón ☰ y se desplaza con la página: no tapa nada */
+@media (max-width: 768px) {
+    .indicador-conexion {
+        position: absolute; left: auto; right: 12px; top: 14px; bottom: auto; transform: none;
+        z-index: 900; max-width: calc(100vw - 96px); white-space: nowrap;
+    }
+    .indicador-conexion span { display: none; }
+}
 
 /* ── Devoluciones (K-03) ── */
 .devolucion-lista { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; max-height: 40vh; overflow-y: auto; }
@@ -1431,7 +1440,7 @@ body.dlg-abierto .toast-contenedor { z-index: 3999; }
 
 /* ── Utilidad del día con detalle plegado (F-01) ── */
 .stat-detalle { margin-top: 6px; font-size: 0.85rem; color: var(--ink-soft); }
-.stat-detalle summary { cursor: pointer; }
+.stat-detalle summary, .glass-panel > summary { cursor: pointer; }
 .stat-detalle > div { padding-top: 2px; }
 
 /* ── Fase 4: caja, clientes/fiado, gastos y bajas ── */

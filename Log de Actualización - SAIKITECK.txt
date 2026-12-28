@@ -643,3 +643,20 @@ El sistema ahora se llama SaikiTeck
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.9 - 28 de Diciembre de 2026
+Comparar periodos, ganancia neta y productos sin movimiento
+- Reportes: "Comparar con" pone cada reporte junto a otro periodo del mismo tipo: día con día, semana con semana, mes con
+  mes, año con año o un rango con otro igual de largo. Puede ser el periodo anterior o el que se elija.
+- Funciona en Ventas, Compras a Proveedores y Entradas y Salidas.
+- Un periodo que sigue en curso se compara contra los mismos días del otro, no contra el periodo completo.
+- Ganancia neta en el reporte de Ventas: ingresos menos costo de lo vendido, gastos y mermas. La ve quien puede ver costos.
+- Productos sin movimiento: los que tienen existencias y no se vendieron en el periodo, con el dinero detenido en cada uno.
+  Va junto al ranking (plan Pro) y mira hasta 45 días atrás, que es lo que se conserva con detalle por producto.
+- El letrero "Sin conexión" ya no tapa botones en el celular: es más corto y va arriba, junto al botón del menú.
+- Service worker v34. Despliegue: solo hosting. Sin reglas, permisos, secretos ni variables nuevas.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

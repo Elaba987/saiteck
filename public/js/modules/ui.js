@@ -1,7 +1,8 @@
 // ui.js - Módulo para manejo de la interfaz de usuario
 import { leerColor, mezclar } from './tema.js';
-import { escaparHTML as esc, fechaLocalDesdeISO, esFechaISOValida, redondearCantidad, stockVisible, stockFaltante, cifraTarjeta } from './util.js';
+import { escaparHTML as esc, fechaLocalDesdeISO, aFechaISOLocal, esFechaISOValida, redondearCantidad, redondearMoneda, stockVisible, stockFaltante, cifraTarjeta } from './util.js';
 import { dialogos } from './dialogos.js';
+import { Reloj } from './reloj.js';
 //
 // Todo dato capturado por usuarios se inserta con esc(): evita inyectar código
 // y que unas comillas (ej. 1/2") corten un atributo y trunquen el valor.
@@ -153,6 +154,85 @@ export class UIManager {
             ? `<br>⚠️ Aún faltan los totales del ${esc(dia(h.faltan.desde))} al ${esc(dia(h.faltan.hasta))}: se completan solos al abrir la app con internet.`
             : '';
         return `<div class="info-panel">📦 Incluye ${h.dias} día(s) anteriores (hasta el ${esc(dia(h.hasta))}) con solo sus totales: de esos días no hay detalle por ticket ni por producto.${faltan}</div>`;
+    }
+
+    /** El reporte contra otro periodo ('' si no hay qué comparar) */
+    _panelComparacion(c) {
+        if (!c) return '';
+        const cifra = (n, formato) => formato === 'numero' ? String(redondearCantidad(n)).replace('-', '−')
+            : `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`;
+        const dia = (d, opciones) => fechaLocalDesdeISO(d).toLocaleDateString('es-MX', opciones);
+        const periodo = ({ fechaInicio: a, fechaFin: b }) => {
+            const completa = { day: 'numeric', month: 'short', year: 'numeric' };
+            if (a === b) return dia(a, completa);
+            return `${dia(a, a.slice(0, 4) === b.slice(0, 4) ? { day: 'numeric', month: 'short' } : completa)} al ${dia(b, completa)}`;
+        };
+        const elOtro = `${c.otro.fechaInicio === c.otro.fechaFin ? 'el' : 'del'} ${periodo(c.otro)}`;
+        const clave = c.filas[c.filas.length - 1];
+        const dif = redondearMoneda(clave.actual - clave.otro);
+        // Gastar más con proveedores no es bueno ni malo: ahí no lleva color
+        const color = n => c.tipoDato === 'compras' ? '' : n >= 0 ? 'text-success' : 'text-danger';
+
+        let texto;
+        if (!c.hayDatos) texto = `Sin registros ${elOtro}: no hay con qué comparar.`;
+        else if (dif === 0) texto = `Igual que ${elOtro}.`;
+        else {
+            // Sobre un resultado de cero o negativo, el porcentaje no dice nada
+            const pct = clave.otro > 0 ? ` (${dif < 0 ? '−' : '+'}${Math.abs(dif / clave.otro * 100).toFixed(1)}%)` : '';
+            texto = `<strong class="${color(dif)}">${dif > 0 ? '▲' : '▼'} ${cifra(Math.abs(dif), clave.formato)} ${dif > 0 ? 'más' : 'menos'}${pct}</strong> que ${elOtro}.`;
+        }
+        const avisos = [
+            c.incompleta ? '⚠️ Faltan totales de días antiguos: la comparación estará completa al abrir la app con internet.' : '',
+            c.sinCompras ? '⚠️ Las compras a proveedores solo se conservan 400 días: las de ese periodo pueden faltar.' : '',
+            c.actual.fechaFin === aFechaISOLocal(Reloj.ahora()) && c.actual.fechaFin !== c.otro.fechaFin ? 'El día de hoy todavía no termina.' : ''
+        ].filter(Boolean);
+        return `
+            <div class="glass-panel" id="panelComparacion">
+                <h4 class="block-title">⚖️ ${clave.concepto}: <span class="${color(clave.actual)}">${cifra(clave.actual, clave.formato)}</span></h4>
+                <p>${texto}</p>
+                <div class="table-wrap"><table class="table-summary">
+                    <thead><tr><th>Concepto</th><th class="text-right">${periodo(c.actual)}</th><th class="text-right">${periodo(c.otro)}</th><th class="text-right">Diferencia</th></tr></thead>
+                    <tbody>
+                        ${c.filas.map(f => `
+                            <tr${f === clave ? ' class="table-total-row text-bold"' : ''}><td>${f.concepto}</td>${[f.actual, f.otro, redondearMoneda(f.actual - f.otro)].map(n =>
+                                `<td class="text-right">${cifra(n, f.formato)}</td>`).join('')}</tr>`).join('')}
+                    </tbody>
+                </table></div>
+                ${avisos.length ? `<p class="note-panel-text">${avisos.join('<br>')}</p>` : ''}
+                ${clave.concepto === 'Ganancia neta' ? '<p class="note-panel-text">Resta solo los gastos y mermas que registraste. La mercancía ya está en el costo de lo vendido: no la registres también como gasto.</p>' : ''}
+            </div>`;
+    }
+
+    /** Productos con existencias que no se vendieron en el periodo ('' si no aplica) */
+    _panelSinMovimiento(datos) {
+        if (!datos) return '';
+        const LIMITE = 100;
+        const veCostos = window.appInstance?.usuariosManager?.puedeVerCostos() ?? true;
+        const dia = d => fechaLocalDesdeISO(d).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+        const { items } = datos;
+        const etiqueta = veCostos ? 'Dinero detenido (costo)' : 'Valor a precio de venta';
+        return `
+            <details class="glass-panel" id="panelSinMovimiento">
+                <summary><strong>🐌 Productos sin movimiento: ${items.length}</strong></summary>
+                <p class="note-panel-text">
+                    Tienen existencias y no se vendieron del ${dia(datos.desde)} al ${dia(datos.hasta)}.
+                    ${datos.recortado ? 'De días anteriores no hay detalle por producto.' : ''}
+                    ${items.length ? `${etiqueta}: <strong>$${datos.total.toFixed(2)}</strong>.` : ''}
+                    ${items.length > LIMITE ? `Se muestran los ${LIMITE} de mayor valor.` : ''}
+                </p>
+                ${items.length ? `
+                <div class="table-wrap"><table>
+                    <thead><tr><th>Producto</th><th>Existencias hoy</th><th>${etiqueta}</th></tr></thead>
+                    <tbody>
+                        ${items.slice(0, LIMITE).map(p => `
+                            <tr>
+                                <td>${esc(p.nombre)} <small class="text-muted">clave: ${esc(p.clave)}</small>${p.agregado ? ` <span class="badge">Agregado el ${dia(p.agregado)}</span>` : ''}</td>
+                                <td>${p.stock} ${p.esGranel ? 'kg' : 'unidades'}</td>
+                                <td>$${p.valor.toFixed(2)}</td>
+                            </tr>`).join('')}
+                    </tbody>
+                </table></div>` : '<p class="empty-state">✅ Todo lo que tienes en existencia se vendió al menos una vez</p>'}
+            </details>`;
     }
 
     // === RENDERIZADO DE PRODUCTOS ===
@@ -564,7 +644,9 @@ export class UIManager {
             </div>
         `;
 
-        contenedor.innerHTML = htmlStats + htmlGrafico + htmlRanking + htmlTickets;
+        const htmlSinMovimiento = puedeGenerarRep ? this._panelSinMovimiento(reportesManager.productosSinMovimiento(reporte)) : '';
+
+        contenedor.innerHTML = htmlStats + this._panelComparacion(reporte.comparacion) + htmlGrafico + htmlSinMovimiento + htmlRanking + htmlTickets;
 
         if (puedeGenerarRep && veCostos && reporte.ventas.length > 0) {
             this.dibujarGraficoComparativo(reporte, 'barras');
@@ -1123,7 +1205,7 @@ export class UIManager {
             </table></div>
         ` : '<p class="empty-state">No hay compras para este periodo</p>';
 
-        contenedor.innerHTML = htmlStats + htmlLista;
+        contenedor.innerHTML = htmlStats + this._panelComparacion(reporte.comparacion) + htmlLista;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -1162,6 +1244,7 @@ export class UIManager {
                     ${cifraTarjeta(`$${reporte.neto.toFixed(2)}`)}
                 </div>
             </div>
+            ${this._panelComparacion(reporte.comparacion)}
 
             <div class="glass-panel">
                 <h4 class="block-title">Resumen — ${esc(reporte.titulo)}</h4>
