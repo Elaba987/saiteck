@@ -845,6 +845,45 @@
                         <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste (si no lo eres, la casilla aparece bloqueada).</small>
                     </div>
 
+                    <!-- Notificaciones de este equipo (V 1.10): solo administradores -->
+                    <div class="config-section hidden" id="seccionAvisos">
+                        <h4>🔔 Notificaciones en este equipo</h4>
+                        <p class="section-desc">
+                            Recibe avisos en este celular o computadora aunque SaikiTeck esté cerrado.
+                            Llevan cantidades de tu negocio: actívalos solo en tu equipo, no en el del mostrador.
+                        </p>
+                        <p id="avisosIphone" class="alert alert-warning hidden">
+                            <strong>En iPhone primero hay que instalar la app:</strong> toca Compartir, elige
+                            «Agregar a inicio» y abre SaikiTeck desde el ícono nuevo. Ahí podrás activar los avisos.
+                        </p>
+                        <p id="avisosNoDisponible" class="field-hint hidden">Este navegador no permite recibir notificaciones.</p>
+                        <div id="avisosOpciones" class="hidden">
+                            <div class="aviso-opcion">
+                                <label class="check-label"><input type="checkbox" id="avisoVentas" checked> Venta y ganancia del día</label>
+                                <div class="form-group"><select id="avisoVentasHora" aria-label="Hora del aviso de venta del día"></select></div>
+                            </div>
+                            <div class="aviso-opcion" id="avisoProveedoresFila">
+                                <label class="check-label"><input type="checkbox" id="avisoProveedores" checked> Proveedores que vienen</label>
+                                <div class="form-group"><select id="avisoProveedoresHora" aria-label="Hora del aviso de proveedores"></select></div>
+                            </div>
+                            <div class="aviso-opcion">
+                                <label class="check-label"><input type="checkbox" id="avisoSemana" checked> Ganancia de la semana (los domingos)</label>
+                                <div class="form-group"><select id="avisoSemanaHora" aria-label="Hora del aviso de la semana"></select></div>
+                            </div>
+                            <small class="field-hint">
+                                Antes de mediodía, la venta y la semana cuentan hasta ayer, y los proveedores son los de hoy.
+                                Desde mediodía, cuentan hasta esa hora, y los proveedores son los de mañana.
+                                Si cierras sesión en este equipo, los avisos se apagan.
+                            </small>
+                            <p id="avisosEstado" class="field-hint" role="status"></p>
+                            <div class="btn-row">
+                                <button type="button" id="btnAvisosGuardar" class="btn btn-primary">Activar avisos</button>
+                                <button type="button" id="btnAvisosProbar" class="btn btn-secondary hidden">Enviar prueba ahora</button>
+                                <button type="button" id="btnAvisosQuitar" class="btn btn-secondary hidden">Desactivar</button>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- ── TERMINALES MERCADO PAGO (solo administradores) ── -->
                     <div id="seccionTerminales" class="config-section">
                         <div class="terminales-section-header">

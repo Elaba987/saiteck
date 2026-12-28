@@ -14,6 +14,7 @@ import { AdminPanelManager }   from './modules/adminPanel.js';
 import { TerminalesManager }   from './modules/terminales.js';
 import { MercadoPagoManager, ESTADOS_FINALES_MP } from './modules/mercadopago.js';
 import { ConexionMPManager }   from './modules/mpConexion.js';
+import { AvisosManager }       from './modules/avisos.js';
 import { codigoCompleto, conCodigo, mensajeDeError } from './modules/errores.js';
 import { PedidosManager }      from './modules/pedidos.js';
 import { GastosManager }       from './modules/gastos.js';
@@ -69,6 +70,7 @@ class TiendaApp {
         this.terminalesManager    = new TerminalesManager();
         this.mercadoPagoManager   = new MercadoPagoManager();
         this.conexionMPManager    = new ConexionMPManager(this.mercadoPagoManager);
+        this.avisosManager        = new AvisosManager(this.usuariosManager, this.uiManager);
         this.adminPanelManager    = null;
         this.paquetesManager      = new PaquetesManager(this.productosManager, this.usuariosManager, this.auditoriaManager);
 
@@ -1369,7 +1371,7 @@ class TiendaApp {
         if (seccion === 'administracion') this._activarAdminPanel();
         else                               this.adminPanelManager?.desactivar();
         if (seccion === 'saikiteck')        this.panelSaikiTeck.abrir();
-        if (seccion === 'configuracion')  this._actualizarVistaTerminales();
+        if (seccion === 'configuracion') { this._actualizarVistaTerminales(); this.avisosManager.abrir(); }
         if (seccion === 'proveedores')    this.actualizarVistaPedidos();
     }
 
@@ -1414,6 +1416,7 @@ class TiendaApp {
         this.inicializarCodigos();
         this.inicializarPaquetes();
         this.panelSaikiTeck.inicializar();
+        this.avisosManager.inicializar();
         for (const id of ['btnCambiarMiNIP', 'btnCambiarMiNIPPanel']) {
             document.getElementById(id)?.addEventListener('click', () => this.cambiarMiNIP());
         }

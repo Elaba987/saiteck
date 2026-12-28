@@ -660,3 +660,21 @@ Comparar periodos, ganancia neta y productos sin movimiento
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.10 - 28 de Diciembre de 2026
+Notificaciones al celular del dueño
+- Configuración: "Notificaciones en este equipo" manda avisos aunque SaikiTeck esté cerrado. El administrador elige cuáles
+  quiere y a qué hora: venta y ganancia del día, proveedores que vienen (plan Pro) y ganancia de la semana (los domingos).
+- "Enviar prueba ahora" manda en el momento lo que se eligió, con los datos de la tienda.
+- Antes de mediodía el aviso cuenta hasta ayer y dice quién viene hoy; desde mediodía cuenta hasta esa hora y dice quién
+  viene mañana.
+- En iPhone se explica que primero hay que instalar la app. Ese texto solo sale en iPhone y iPad sin la app instalada.
+- Activarlos pide el NIP de administrador. Al cerrar sesión en el equipo se apagan. Una cuenta suspendida o vencida no recibe.
+- Código de error nuevo: CFG-004. Librería nueva en el servidor: web-push.
+- Service worker v35. Despliegue: reglas + functions + hosting juntos (2 funciones nuevas: avisosEquipo y enviarAvisos).
+  Sin permisos, secretos ni variables nuevas.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

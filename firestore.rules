@@ -28,6 +28,10 @@ service cloud.firestore {
     match /solicitudesLimite/{id}            { allow read, write: if false; }
     match /bitacoraSaiTeck/{id}              { allow read, write: if false; }
 
+    // ── Notificaciones al celular (V 1.10): solo el servidor (avisosEquipo, enviarAvisos) ──
+    match /avisosEquipos/{id} { allow read, write: if false; }
+    match /avisosConfig/{id}  { allow read, write: if false; }
+
     // Órdenes de Point: el dueño sigue su estado en tiempo real; escribe el servidor
     match /mpOrdenes/{orderId} {
       allow get: if request.auth != null && resource.data.uid == request.auth.uid;

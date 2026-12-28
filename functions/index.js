@@ -16,6 +16,8 @@
 //   paquetesProductos    Canje de claves de paquetes de productos y su administración (V 1.1)
 //   panelSaiTeck         Canje de licencias y panel de administración de SaikiTeck (V 1.7)
 //   solicitudLanding     Recibe el formulario de la página de ventas (V 1.7)
+//   avisosEquipo         Activa y configura las notificaciones de un equipo (V 1.10)
+//   enviarAvisos         Cada hora manda las notificaciones que ya tocan (V 1.10)
 //
 // Secretos (Secret Manager):
 //   firebase functions:secrets:set MP_CLIENT_ID
@@ -43,6 +45,7 @@ const planes = require('./planes');
 const paquetes = require('./paquetes');
 const panelDatos = require('./panelDatos');
 const panel = require('./panel');
+const avisos = require('./avisos');
 const { registrar } = require('./registroMP');
 
 admin.initializeApp();
@@ -990,5 +993,40 @@ exports.solicitudLanding = onRequest(
             console.error('[solicitudLanding] Error:', err);
             res.status(500).json({ ok: false, codigo: 'interno', error: 'No se pudo enviar. Intenta de nuevo o escríbenos por WhatsApp.' });
         }
+    }
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FUNCIONES: avisosEquipo y enviarAvisos (V 1.10)
+// Notificaciones al celular del dueño (avisos.js).
+//   clave, leer, quitar   cualquier perfil de la cuenta
+//   guardar, probar       administrador con NIP vigente: el aviso lleva ganancias
+// ═══════════════════════════════════════════════════════════════════════════════
+exports.avisosEquipo = onRequest(
+    { cors: true, region: 'us-central1' },
+    async (req, res) => {
+        if (!soloPost(req, res)) return;
+        const usuario = await usuarioAutenticado(req, res);
+        if (!usuario) return;
+        const s = avisos.validarAvisos(req.body);
+        if (!s.ok) { res.status(400).json(s); return; }
+        if (['guardar', 'probar'].includes(s.accion) && !nip.adminVigente(usuario, Date.now())) {
+            res.status(403).json({ ok: false, codigo: 'nip-vencido', error: 'Verifica tu NIP de administrador para continuar' });
+            return;
+        }
+        try {
+            res.status(200).json(await avisos.ejecutar({ db: admin.firestore() }, s, usuario));
+        } catch (err) {
+            console.error('[avisosEquipo] Error:', s.accion, err?.statusCode || '', err);
+            res.status(500).json({ ok: false, codigo: 'interno', error: 'Error interno. Intenta de nuevo.' });
+        }
+    }
+);
+
+exports.enviarAvisos = onSchedule(
+    { schedule: '0 * * * *', timeZone: 'America/Mexico_City', region: 'us-central1', timeoutSeconds: 540, maxInstances: 1 },
+    async () => {
+        const r = await avisos.enviarPendientes({ db: admin.firestore() });
+        console.log(`[enviarAvisos] Equipos ${r.equipos}, avisos ${r.enviados}, fallidos ${r.fallidos}`);
     }
 );

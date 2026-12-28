@@ -169,6 +169,7 @@ Soporte: Solo un administrador con conexión cambia ajustes. Revisar users/{uid}
 | CFG-001 | No se pudo guardar un ajuste de venta |
 | CFG-002 | No se pudo guardar la meta de ventas |
 | CFG-003 | No se pudo guardar el tema o los colores |
+| CFG-004 | No se pudieron activar, probar o quitar las notificaciones de este equipo |
 
 ### MP: Mercado Pago
 

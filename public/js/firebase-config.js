@@ -141,6 +141,11 @@ async function todoEnviado(esperaMs = ESPERA_ENVIO_MS) {
 /** Todo cierre de sesión pasa por aquí: decide antes si la copia local se puede borrar */
 async function cerrarSesion() {
   copiaLocalYaEnviada = await todoEnviado();
+  // V 1.10: sin sesión no deben seguir llegando cantidades del negocio a este equipo
+  try {
+    const registro = await navigator.serviceWorker?.getRegistration();
+    await (await registro?.pushManager?.getSubscription())?.unsubscribe();
+  } catch (_) { /* sin avisos activos */ }
   await window.auth.signOut();
 }
 

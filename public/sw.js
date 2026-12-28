@@ -13,7 +13,7 @@
 // Al publicar una versión nueva basta con cambiar VERSION para que todos los
 // dispositivos descarguen de nuevo el cascarón completo.
 
-const VERSION = 'saikiteck-v34';
+const VERSION = 'saikiteck-v35';
 const CACHE_APP = `${VERSION}-app`;
 const CACHE_EXT = `${VERSION}-ext`;
 const ESPERA_RED_MS = 3000;        // para abrir la página
@@ -36,6 +36,7 @@ const ARCHIVOS_APP = [
     'js/modules/bienvenida.js',
     'js/modules/adminPanel.js',
     'js/modules/auditoria.js',
+    'js/modules/avisos.js',
     'js/modules/configuracion.js',
     'js/modules/dashboard.js',
     'js/modules/gastos.js',
@@ -199,4 +200,23 @@ self.addEventListener('fetch', (evento) => {
         evento.respondWith(copiaPrimero(solicitud));
     }
     // Todo lo demás (Firestore, Auth, Functions, Mercado Pago) pasa sin tocarse
+});
+
+// ─── Notificaciones (V 1.10) ───
+// El servidor (functions/avisos.js) manda { titulo, cuerpo, tipo }.
+self.addEventListener('push', (evento) => {
+    let aviso = {};
+    try { aviso = evento.data.json(); } catch (_) { /* sin contenido */ }
+    evento.waitUntil(self.registration.showNotification(aviso.titulo || 'SaikiTeck', {
+        body: aviso.cuerpo || '', icon: 'img/icon-192.png', lang: 'es-MX', tag: aviso.tipo, renotify: Boolean(aviso.tipo)
+    }));
+});
+
+self.addEventListener('notificationclick', (evento) => {
+    evento.notification.close();
+    evento.waitUntil((async () => {
+        const paginas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const app = paginas.find(p => !new URL(p.url).pathname.startsWith('/home'));
+        await (app ? app.focus() : self.clients.openWindow('./'));
+    })());
 });
