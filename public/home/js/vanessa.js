@@ -66,6 +66,7 @@
         robot: 'ia', bot: 'ia', chatbot: 'ia', ia: 'ia', persona: 'persona',
         cambiar: 'cambiar', subir: 'subir', bajar: 'bajar', plan: 'plan', planes: 'plan', donde: 'donde', consigo: 'consigo', conseguir: 'consigo',
         reporte: 'reportes', ganancia: 'reportes', ganancias: 'reportes', utilidad: 'reportes', estadisticas: 'reportes', graficas: 'reportes',
+        mes: 'periodo', meses: 'periodo', semana: 'periodo', semanas: 'periodo', periodos: 'periodo', fechas: 'periodo', compras: 'reportes',
         corte: 'caja', cierre: 'caja', gastos: 'caja', efectivo: 'caja', cambio: 'caja',
         devolucion: 'devoluciones', devolver: 'devoluciones', regresar: 'devoluciones',
         diferencia: 'comparar', diferencias: 'comparar', comparar: 'comparar', comparativa: 'comparar', versus: 'comparar', vs: 'comparar',
@@ -86,7 +87,9 @@
     const ESPECIALES = { 'que tal': 'saludo', 'mercado pago': 'tarjeta', 'a credito': 'fiado', 'sin internet': 'internet',
         'usuario extra': 'extra', 'usuario adicional': 'extra', 'usuarios extra': 'extra', 'usuarios adicionales': 'extra',
         'mas usuarios': 'extra', 'pago unico': 'licencia', 'un solo pago': 'licencia', 'una sola vez': 'licencia',
-        'plan anual': 'anual', 'codigo de barras': 'escaner', 'punto de venta': 'pos', 'inteligencia artificial': 'ia', 'quien hizo': 'auditoria', 'no estoy': 'auditoria' };
+        'plan anual': 'anual', 'codigo de barras': 'escaner', 'punto de venta': 'pos', 'inteligencia artificial': 'ia', 'quien hizo': 'auditoria',
+        'ganancia neta': 'neta', 'utilidad neta': 'neta', 'ganancia real': 'neta', 'sin movimiento': 'quieto', 'sin movimientos': 'quieto', 'no se venden': 'quieto', 'no se vende': 'quieto',
+        'no se mueven': 'quieto', 'no se mueve': 'quieto', 'no se han vendido': 'quieto', 'dinero detenido': 'quieto', 'no estoy': 'auditoria' };
 
     function distancia(a, b) {
         if (Math.abs(a.length - b.length) > 2) return 9;
@@ -249,8 +252,17 @@
             'Los proveedores vienen en el <b>plan Pro</b> y en la licencia: catálogo de proveedores, agenda de visitas y pedidos desde tu lista frecuente. El Básico no los incluye.'],
           chips: ['¿Qué trae el Pro?', '¿Cuánto cuesta el Pro?'] },
         { id: 'reportes', claves: [['reportes']], peso: 1, r: [
-            'Todos los planes traen el tablero del día, el reporte de ventas, los tickets y la descarga a Excel. El <b>Pro</b> y la licencia suman gráficas, los productos más vendidos con su ganancia, compras a proveedores, entradas y salidas de dinero y el resumen del día para mandarlo por WhatsApp.'],
-          chips: ['¿Qué es la auditoría?', '¿Qué trae el Pro?'] },
+            'Todos los planes traen el tablero del día, el reporte de ventas con tu ganancia neta y su comparación con otro periodo, los tickets y la descarga a Excel. El <b>Pro</b> y la licencia suman gráficas, los productos más vendidos, los que no se mueven, compras a proveedores, entradas y salidas de dinero y el resumen del día para mandarlo por WhatsApp.'],
+          chips: ['¿Puedo comparar un mes con otro?', '¿Qué es la auditoría?', '¿Qué trae el Pro?'] },
+        { id: 'periodos', claves: [['comparar', 'periodo'], ['comparar', 'reportes'], ['comparar', 'neta'], ['comparar', 'venta'], ['comparar', 'ventas']], peso: 1.3, r: [
+            'Sí. En Reportes pones un día, una semana, un mes, un año o las fechas que elijas junto a otro periodo igual, y ves cuánto subiste o bajaste. La comparación de ventas viene en <b>todos los planes</b>; la de compras y la de entradas y salidas, en el <b>Pro</b> y la licencia.'],
+          chips: ['¿Qué es la ganancia neta?', '¿Qué productos no se venden?'] },
+        { id: 'neta', claves: [['neta']], peso: 1.3, r: [
+            'La ganancia neta es lo que te queda después de restar a tus ventas el costo de lo vendido, los gastos y las mermas que registraste. Viene en <b>todos los planes</b> y solo la ve quien tiene permiso de ver costos.'],
+          chips: ['¿Puedo comparar un mes con otro?', '¿Qué trae el Pro?'] },
+        { id: 'quieto', claves: [['quieto']], peso: 1.6, r: [
+            'SaikiTeck te muestra los productos con existencias que no vendiste en el periodo y cuánto dinero tienes detenido en cada uno. Revisa hasta 45 días atrás. Viene en el <b>Pro</b> y en la licencia.'],
+          chips: ['¿Qué trae el Pro?', '¿Puedo comparar un mes con otro?'] },
         { id: 'auditoria', claves: [['auditoria']], peso: 1.3, r: [
             'La auditoría guarda quién hizo qué y a qué hora: ventas, devoluciones, cambios de precio, mermas, retiros, cortes de caja y entradas al sistema. Puedes buscar por fecha, persona o tipo de movimiento y descargarla para Excel. Viene en el <b>Pro</b> y en la licencia.'],
           chips: ['¿Qué trae el Pro?', '¿Cada empleado tiene su acceso?'] },

@@ -71,7 +71,7 @@
   // ---------- reportes ----------
   const repMenu = $('repMenu'), repHoja = $('repHoja');
   repMenu.innerHTML = REPORTES.map((q, i) => `<button role="tab" id="rt${i}" data-i="${i}" aria-controls="rp${i}">${q.nombre}</button>`).join('');
-  repHoja.innerHTML = REPORTES.map((q, i) => `<div role="tabpanel" id="rp${i}" aria-labelledby="rt${i}"><img src="img/${q.img}.webp" alt="${q.alt}" loading="lazy" width="${q.w}" height="${q.h}"></div>`).join('');
+  repHoja.innerHTML = REPORTES.map((q, i) => `<div role="tabpanel" id="rp${i}" aria-labelledby="rt${i}"><picture>${q.movil ? `<source media="(max-width:700px)" srcset="img/${q.img}-m.webp">` : ''}<img src="img/${q.img}.webp" alt="${q.alt}" loading="lazy" width="${q.w}" height="${q.h}"></picture></div>`).join('');
   function ponReporte(i, foco) {
     [...repMenu.children].forEach((b, k) => { b.setAttribute('aria-selected', k === i); b.tabIndex = k === i ? 0 : -1; });
     [...repHoja.children].forEach((p, k) => { p.classList.toggle('va', k === i); });
