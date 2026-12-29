@@ -660,3 +660,19 @@ Comparar periodos, ganancia neta y productos sin movimiento
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.9.1 - 28 de Diciembre de 2026
+Escanear varios productos seguidos con la cámara
+- En Realizar Venta y Llegó mercancía la cámara ya no se cierra con cada código: se pasan los productos uno tras otro y se
+  cierra con ✕ al terminar. Muestra el nombre del producto y cuántas piezas van.
+- El mismo código no se repite mientras siga frente a la cámara. Para otra pieza igual, se retira y se vuelve a pasar.
+- Un código sin registrar o sin existencias suena distinto y no detiene la cámara. Un producto a granel sí la cierra en
+  la venta, para escribir el peso.
+- La cámara solo agrega códigos exactos, y se apaga si se cambia de aplicación.
+- Al dar de alta un producto se sigue leyendo un solo código.
+- Service worker v35. Despliegue: solo hosting. Sin reglas, permisos, secretos ni variables nuevas.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
