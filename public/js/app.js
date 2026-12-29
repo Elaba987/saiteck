@@ -912,24 +912,15 @@ class TiendaApp {
         const btnVenta = document.getElementById('btnEscanerVenta');
         if (btnVenta) {
             btnVenta.addEventListener('click', () => {
-                this.escanerManager.abrir((codigo) => {
-                    const campo = document.getElementById('buscarVenta');
-                    if (!campo) return;
-                    campo.value = codigo;
-                    this._buscadorVenta?.ejecutar();
-                });
+                this._escanearVarios(this._buscadorVenta,
+                    p => this.ventasManager.obtenerStockEnCarrito(p.clave));
             });
         }
 
         const btnLlegada = document.getElementById('btnEscanerLlegada');
         if (btnLlegada) {
             btnLlegada.addEventListener('click', () => {
-                this.escanerManager.abrir((codigo) => {
-                    const campo = document.getElementById('llegadaBuscar');
-                    if (!campo) return;
-                    campo.value = codigo;
-                    this._buscadorLlegada?.ejecutar();
-                });
+                this._escanearVarios(this._buscadorLlegada, p => this._llegada.get(p.id)?.cantidad);
             });
         }
 
@@ -955,6 +946,21 @@ class TiendaApp {
                 if (e.target === overlay) this.escanerManager.cerrar();
             });
         }
+
+        // En segundo plano la imagen se congela y su código se leería como otra pieza
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) this.escanerManager.cerrar();
+        });
+    }
+
+    /** Cámara abierta para pasar varios productos; `cuantos` dice cuántas piezas van de cada uno */
+    _escanearVarios(buscador, cuantos) {
+        this.escanerManager.abrir((codigo) => {
+            const { producto, agregado } = buscador.escanear(codigo);
+            if (!producto) return { ok: false, texto: `⚠️ ${codigo} no está registrado` };
+            if (!agregado) return { ok: false, texto: `⚠️ No se agregó ${producto.nombre}` };
+            return { ok: true, texto: `✅ ${producto.nombre} · van ${cuantos(producto)}` };
+        }, { continuo: true });
     }
 
     // ============================================================
@@ -1744,7 +1750,7 @@ class TiendaApp {
      * @param {object} cfg
      * @param {string} cfg.inputId / cfg.listaId  elementos del cuadro y de la lista
      * @param {() => number} cfg.cantidadExtra    cantidad del campo «×N» (1 por defecto)
-     * @param {(producto, cantidad) => void} cfg.alElegir
+     * @param {(producto, cantidad) => boolean|void} cfg.alElegir   false si no se agregó
      * @param {(codigo, cantidad) => void} [cfg.alNoRegistrado]
      * @param {(termino) => void} [cfg.alSinResultados]
      * @param {() => void} [cfg.alEnterVacio]
@@ -1786,7 +1792,7 @@ class TiendaApp {
             const { cantidad, explicita } = interpretarEntrada(textoOriginal);
             ocultar();
             input.value = '';
-            cfg.alElegir(producto, explicita ? cantidad : cfg.cantidadExtra());
+            return cfg.alElegir(producto, explicita ? cantidad : cfg.cantidadExtra());
         };
 
         const ejecutar = () => {
@@ -1815,6 +1821,13 @@ class TiendaApp {
             }
         };
 
+        // Cámara: solo el código exacto; una lectura parcial no debe agregar un producto parecido
+        const escanear = (codigo) => {
+            const producto = this.productosManager.obtenerPorClave(codigo);
+            if (!producto) { cfg.alNoRegistrado?.(codigo, cfg.cantidadExtra()); return { producto: null, agregado: false }; }
+            return { producto, agregado: elegir(producto, '') !== false };
+        };
+
         input.addEventListener('input', mostrar);
         input.addEventListener('focus', () => { if (input.value.trim()) mostrar(); });
         input.addEventListener('blur',  () => setTimeout(ocultar, 150));
@@ -1839,7 +1852,7 @@ class TiendaApp {
             if (producto) elegir(producto, input.value);
         });
 
-        return { ejecutar, ocultar, enfocar: () => input.focus() };
+        return { ejecutar, escanear, ocultar, enfocar: () => input.focus() };
     }
 
     _inicializarGranelListeners() {
@@ -1890,8 +1903,12 @@ class TiendaApp {
     /** Elegir un producto (lector, Enter, sugerencia): agrega directo; el granel pide peso */
     _elegirProductoVenta(producto, cantidad) {
         const vigente = (producto.id && this.productosManager.obtenerPorId(producto.id)) || producto;
-        if (vigente.esGranel) { this._pedirGranel(vigente); return; }
-        this._agregarProductoEnVenta(vigente, { cantidad });
+        if (vigente.esGranel) {
+            this.escanerManager.cerrar(); // falta escribir el peso
+            this._pedirGranel(vigente);
+            return;
+        }
+        return this._agregarProductoEnVenta(vigente, { cantidad });
     }
 
     _agregarProductoEnVenta(producto, opciones) {

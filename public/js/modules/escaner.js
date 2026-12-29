@@ -3,6 +3,10 @@
 
 import { mensajeDeError } from './errores.js';
 
+// El mismo código no se registra otra vez mientras siga a la vista: debe dejar de
+// verse este tiempo. Así dos piezas iguales se pasan una por una.
+const PAUSA_REPETIDO_MS = 1500;
+
 export class EscanerManager {
     constructor() {
         this.codeReader   = null;
@@ -31,9 +35,15 @@ export class EscanerManager {
 
     // ─── API PÚBLICA ────────────────────────────────────────────────────
 
-    /** Abre el modal del escáner y llama a callback(codigo) cuando detecta uno */
-    async abrir(callback) {
+    /**
+     * Abre el modal del escáner y llama a callback(codigo) cuando detecta uno.
+     * Con `continuo` la cámara sigue abierta para pasar varios productos, y el
+     * callback devuelve { ok, texto } para mostrar qué pasó con cada código.
+     */
+    async abrir(callback, { continuo = false } = {}) {
         this.scanCallback = callback;
+        this._continuo    = continuo;
+        this._vistos      = new Map();   // código → última vez que se vio
         this._mostrarModal();
         await this._iniciarCamara();
     }
@@ -87,7 +97,9 @@ export class EscanerManager {
             const deviceId = trasera?.deviceId ?? devices[devices.length - 1]?.deviceId;
 
             this.isScanning = true;
-            this._setStatus('📷 Apunta al código de barras');
+            this._setStatus(this._continuo
+                ? '📷 Pasa los productos uno tras otro. Al terminar, cierra con ✕'
+                : '📷 Apunta al código de barras');
 
             await lector.decodeFromVideoDevice(
                 deviceId,
@@ -320,17 +332,18 @@ export class EscanerManager {
 
     _alEscanear(rawCode) {
         if (!this.isScanning) return;
-        this.isScanning = false; // evitar doble disparo
 
         // Las claves son numéricas. Solo se quitan separadores; quitar letras
         // convertía "ABC123" en 123, que podía ser OTRO producto.
         const codigo = String(rawCode).replace(/[\s-]/g, '');
         if (!/^\d+$/.test(codigo)) {
             this._setStatus(`⚠️ "${rawCode}" no es una clave numérica. Escanea otro código.`, true);
-            this.isScanning = true; // seguir escaneando
-            return;
+            return; // seguir escaneando
         }
 
+        if (this._continuo) { this._registrarYSeguir(codigo); return; }
+
+        this.isScanning = false; // evitar doble disparo
         this._setStatus(`✅ ${codigo}`, false);
         this._beep();
         if (navigator.vibrate) navigator.vibrate([40, 20, 40]);
@@ -344,6 +357,20 @@ export class EscanerManager {
         }, 350);
     }
 
+    _registrarYSeguir(codigo) {
+        const ahora  = Date.now();
+        const ultima = this._vistos.get(codigo);
+        this._vistos.set(codigo, ahora);
+        if (ahora - ultima < PAUSA_REPETIDO_MS) return;
+
+        const { ok, texto } = this.scanCallback(codigo);
+        this._setStatus(texto, !ok);
+        this._beep(ok ? 1800 : 400);
+        if (navigator.vibrate) navigator.vibrate(ok ? [40, 20, 40] : 300);
+        // Agregar un producto enfoca el buscador, y en el celular eso abriría el teclado
+        document.getElementById('modalEscaner')?.focus({ preventScroll: true });
+    }
+
     // ─── UTILIDADES ─────────────────────────────────────────────────────
 
     _setStatus(texto, esError = false) {
@@ -354,7 +381,7 @@ export class EscanerManager {
         }
     }
 
-    _beep() {
+    _beep(frecuencia = 1800) {
         try {
             // Se reutiliza un único AudioContext para todos los beeps del
             // escáner en vez de instanciar uno nuevo cada vez (los navegadores
@@ -370,7 +397,7 @@ export class EscanerManager {
             const gain = ctx.createGain();
             osc.connect(gain);
             gain.connect(ctx.destination);
-            osc.frequency.value = 1800;
+            osc.frequency.value = frecuencia;
             osc.type            = 'sine';
             gain.gain.setValueAtTime(0.3, ctx.currentTime);
             gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
