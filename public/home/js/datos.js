@@ -26,7 +26,7 @@ const PRODUCTOS = [
 
 const PLANES = {
   basico:   { nombre: 'Básico', precio: 169, periodo: 'al mes', img: 'plan-basico', texto: 'Ventas, caja, inventario, fiado y el tablero del día.', incluidos: 1, extra: 49, tarjeta: 89 },
-  pro:      { nombre: 'Pro', precio: 379, periodo: 'al mes', img: 'plan-pro', texto: 'Todo lo del Básico, más tarjeta, proveedores, pedidos, reportes avanzados y auditoría.', incluidos: 3, extra: 49, tarjeta: 0 },
+  pro:      { nombre: 'Pro', precio: 379, periodo: 'al mes', img: 'plan-pro-icono', texto: 'Todo lo del Básico, más tarjeta, proveedores, pedidos, reportes avanzados y auditoría.', incluidos: 3, extra: 49, tarjeta: 0 },
   licencia: { nombre: 'Licencia permanente', precio: 6990, periodo: 'una sola vez', img: 'licencia-permanente', texto: 'Todo lo del Pro sin mensualidades, con 500 productos cargados y el primer año de soporte y versiones nuevas.', incluidos: 5, extra: 490, tarjeta: 0, unico: true }
 };
 const PAQUETES = [
