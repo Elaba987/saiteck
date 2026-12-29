@@ -234,7 +234,7 @@ export class DialogosManager {
      * @param {'info'|'exito'|'advertencia'|'error'|'peligro'|'pregunta'} [config.tipo='info']
      * @param {string} [config.titulo]
      * @param {string} [config.mensaje]
-     * @param {Array<{etiqueta:string, valor:string, destacado?:boolean}>} [config.detalles] filas etiqueta/valor
+     * @param {Array<{etiqueta:string, valor:string, destacado?:boolean, texto?:boolean}>} [config.detalles] filas etiqueta/valor (`texto`: valor largo, debajo de su etiqueta)
      * @param {string} [config.nota] bloque de advertencia al pie del contenido
      * @param {{valor?:string, etiqueta?:string, placeholder?:string, maxLength?:number, requerido?:boolean}} [config.campo]
      * @param {Array<{id:string, texto:string, variante?:string, predeterminado?:boolean, cancelar?:boolean}>} [config.botones]
@@ -368,7 +368,7 @@ export class DialogosManager {
         if (Array.isArray(config.detalles) && config.detalles.length) {
             const lista = crear('dl', 'dlg-detalles');
             for (const d of config.detalles) {
-                const fila = crear('div', `dlg-detalle${d.destacado ? ' is-destacado' : ''}`);
+                const fila = crear('div', `dlg-detalle${d.destacado ? ' is-destacado' : ''}${d.texto ? ' is-texto' : ''}`);
                 fila.append(crear('dt', '', d.etiqueta), crear('dd', '', d.valor));
                 lista.appendChild(fila);
             }

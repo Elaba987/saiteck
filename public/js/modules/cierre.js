@@ -8,7 +8,7 @@
 
 import { Reloj } from './reloj.js';
 import {
-    redondearMoneda, esDevolucion, costoVenta, mismoDia, aFechaISOLocal, perfilActual, veCostos
+    redondearMoneda, esDevolucion, costoVenta, mismoDia, aFechaISOLocal, perfilActual, veCostos, llevaInventario
 } from './util.js';
 
 export const dinero = (n) => {
@@ -81,7 +81,7 @@ export class CierreManager {
 
         // Por pedir: solo tiene sentido con las existencias de ahora (hoy)
         let porPedir = null;
-        if (esHoy && dashboard?.obtenerPorPedir) {
+        if (esHoy && llevaInventario() && dashboard?.obtenerPorPedir) {
             const { grupos, total } = dashboard.obtenerPorPedir();
             porPedir = {
                 total,

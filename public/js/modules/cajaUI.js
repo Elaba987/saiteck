@@ -6,7 +6,7 @@
 // contenido se dibuja aquí y los datos viven en los managers; este archivo no
 // guarda ni calcula nada de dinero por su cuenta.
 
-import { escaparHTML as esc, redondearMoneda, leerNumero, veCostos } from './util.js';
+import { escaparHTML as esc, redondearMoneda, leerNumero, veCostos, llevaInventario } from './util.js';
 import { MOTIVOS_BAJA } from './productos.js';
 import { METODOS_ABONO } from './clientes.js';
 import { Reloj } from './reloj.js';
@@ -635,7 +635,8 @@ export class CajaUI {
         if (!p) { this.ui.error('El producto ya no está disponible'); return; }
         this._bajaProductoId = productoId;
         const unidad = p.esGranel ? 'kg' : 'pieza(s)';
-        document.getElementById('bajaProducto').textContent = `${p.nombre} · hay ${p.esGranel ? Number(p.stock).toFixed(3) : p.stock} ${unidad}`;
+        document.getElementById('bajaProducto').textContent = llevaInventario()
+            ? `${p.nombre} · hay ${p.esGranel ? Number(p.stock).toFixed(3) : p.stock} ${unidad}` : p.nombre;
         const cantidad = document.getElementById('bajaCantidad');
         cantidad.value = '';
         cantidad.step = p.esGranel ? '0.001' : '1';
@@ -659,7 +660,7 @@ export class CajaUI {
     async _guardarBaja() {
         await this._una(async () => {
             if (navigator.onLine === false) {
-                this.ui.advertencia('La baja de inventario necesita internet para no descuadrar el stock. Inténtalo cuando vuelva la red.');
+                this.ui.advertencia('La baja necesita internet para registrarse bien. Inténtalo cuando vuelva la red.');
                 return;
             }
             const r = await this.app.productosManager.registrarBaja({

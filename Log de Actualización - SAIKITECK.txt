@@ -676,3 +676,22 @@ Escanear varios productos seguidos con la cámara
 ********************************************************************************************************
 ********************************************************************************************************
 ********************************************************************************************************
+
+V 1.9.2 - 28 de Diciembre de 2026
+Vender sin llevar inventario
+- Configuración → "Llevar inventario". Viene encendido: nada cambia para quien ya lo usa. Está en todos los planes y solo
+  lo cambia un administrador con conexión.
+- Apagado, la tienda vende con su lista de productos y precios. Ventas, devoluciones, Llegó mercancía, pedidos recibidos y
+  bajas se registran igual, pero no mueven existencias: las cantidades quedan congeladas.
+- Antes de apagarlo se avisa qué deja de estar disponible: existencias, Por pedir, stock mínimo, por conciliar, tope de
+  venta, valor del inventario, Productos sin movimiento y promediar costos. Se oculta, no aparece en cero.
+- Al encenderlo se elige entre traer las cantidades anteriores o poner todo en ceros. Los ceros piden el NIP siempre,
+  ofrecen descargar una copia y, si se cortan a la mitad, se terminan después sin mezclar cantidades.
+- Los demás equipos abiertos aplican el cambio sin recargar (también el fiado y los otros ajustes de venta).
+- Las mermas sin inventario siguen restando de la ganancia.
+- Service worker v36. Despliegue: solo hosting. Sin reglas, permisos, secretos ni variables nuevas.
+
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************
+********************************************************************************************************

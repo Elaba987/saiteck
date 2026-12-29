@@ -278,7 +278,7 @@ export class UIManager {
                     <td>${esc(producto.nombre)}${granelBadge}${producto.datosDanados ? ` <span class="badge badge-warning" title="Falta o no es válido: ${esc(producto.datosDanados.join(', '))}. Edita el producto para corregirlo.">⚠️ Revisar datos</span>` : ''}</td>
                     ${veCostos ? `<td>$${producto.precioCompra.toFixed(2)}</td>` : ''}
                     <td>${precioTexto}</td>
-                    <td class="${stockBajo ? 'low-stock' : ''}"${stockBajo ? ' title="Por debajo de su mínimo: toca pedirlo"' : ''}>${stockTexto}${porConciliar}</td>
+                    <td class="solo-inventario${stockBajo ? ' low-stock' : ''}"${stockBajo ? ' title="Por debajo de su mínimo: toca pedirlo"' : ''}>${stockTexto}${porConciliar}</td>
                     <td>
                         <div class="table-actions">
                             ${tienePermisoEditar   ? `<button class="btn btn-primary btn-sm" data-accion="editar"   data-id="${esc(producto.id)}">✏️ Editar</button>`   : ''}

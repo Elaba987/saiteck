@@ -7,7 +7,7 @@ import { primerDiaDeVentana, VENTANA_COMPRAS_DIAS } from './historial.js';
 import { codigoCompleto } from './errores.js';
 import {
     fechaLocalDesdeISO, aFechaISOLocal, sumarDiasISO, redondearMoneda, redondearCantidad,
-    esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta, veCostos, stockVisible
+    esDevolucion, signoVenta, costoVenta, costoItems, aCSV, fechaDeVenta, veCostos, stockVisible, llevaInventario
 } from './util.js';
 import { ventasPorProducto } from './reposicion.js';
 
@@ -276,10 +276,11 @@ export class ReportesManager {
      * que tienen más dinero detenido. Solo mira los días con detalle de tickets:
      * `recortado` avisa que el periodo empezaba antes.
      * @returns {{desde: string, hasta: string, recortado: boolean, items: object[], total: number}|null}
-     *          null si el periodo es de un solo día o no tiene detalle por producto
+     *          null si el periodo es de un solo día, no tiene detalle por producto
+     *          o la tienda no lleva inventario
      */
     productosSinMovimiento(reporte) {
-        if (!reporte?.rango || !this.productosManager) return null;
+        if (!reporte?.rango || !this.productosManager || !llevaInventario()) return null;
         const primero = this.ventasManager.primerDiaConDetalle();
         const inicio  = aFechaISOLocal(reporte.rango.inicio);
         const desde   = inicio < primero ? primero : inicio;

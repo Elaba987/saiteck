@@ -31,7 +31,7 @@ import { ControlAcceso } from './modules/acceso.js';
 import { Bienvenida } from './modules/bienvenida.js';
 import { instalarAccesibilidad } from './modules/accesibilidad.js';
 import { MENSAJE_SIN_COMPLEMENTO } from './modules/planes.js';
-import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, esDevolucion, veCostos } from './modules/util.js';
+import { escaparHTML as esc, sinAcentos as sinAcentosTexto, aFechaISOLocal, redondearMoneda, leerNumero, stockVisible, esDevolucion, veCostos, llevaInventario } from './modules/util.js';
 
 // El simulador de pagos aprueba cobros SIN cobrar nada: solo existe cuando la
 // app se sirve desde la propia computadora (desarrollo).
@@ -352,7 +352,7 @@ class TiendaApp {
         await this.uiManager.dialogo({
             tipo:    notas.length ? 'advertencia' : 'exito',
             titulo:  'Devolución registrada',
-            mensaje: `Ticket de devolución #${resultado.ticket} (del ticket #${dev.ticketOriginal}). El stock se repuso y se restó de los reportes.`,
+            mensaje: `Ticket de devolución #${resultado.ticket} (del ticket #${dev.ticketOriginal}). ${llevaInventario() ? 'El stock se repuso y se' : 'Se'} restó de los reportes.`,
             detalles: [{ etiqueta: 'Devolver al cliente', valor: `$${Math.abs(dev.total).toFixed(2)}`, destacado: true }],
             nota:    notas.join('\n\n') || undefined,
             botones: [
@@ -676,6 +676,7 @@ class TiendaApp {
     // AUTENTICACIÓN / CARGA DE DATOS
     // ============================================================
     _detenerEscuchas() {
+        window.configuracionManager?.detenerEscuchaAjustes();
         this.productosManager.detenerEscucha();
         this.ventasManager.detenerEscucha();
         this.proveedoresManager.detenerEscucha();
@@ -811,9 +812,11 @@ class TiendaApp {
             this.clientesManager.iniciarEscucha(alCambiarDinero);
             this.cajaManager.iniciarEscucha(alCambiarDinero);
             this.conexionMPManager.iniciarEscucha((actual, anterior) => this._alCambiarConexionMP(actual, anterior));
+            window.configuracionManager?.iniciarEscuchaAjustes();
             this._cambioDePerfil = null;
             this.usuariosManager.iniciarEscucha(cambio => this._alCambiarPerfiles(cambio));
 
+            this.aplicarAjusteInventario();
             this.actualizarDashboard();
             this.actualizarVistaProductos();
             this.actualizarVistaProveedores();
@@ -1781,7 +1784,7 @@ class TiendaApp {
                 const precio = p.esGranel ? `$${p.precioVenta.toFixed(2)}/kg` : `$${p.precioVenta.toFixed(2)}`;
                 return `<li class="sugerencia-item" role="option" data-indice="${i}">
                     <span class="sugerencia-nombre">${esc(p.nombre)}${p.esGranel ? ' ⚖' : ''}</span>
-                    <span class="sugerencia-meta">${esc(p.clave)} · ${precio} · stock ${p.esGranel ? stock.toFixed(2) : stock}</span>
+                    <span class="sugerencia-meta">${esc(p.clave)} · ${precio}${llevaInventario() ? ` · stock ${p.esGranel ? stock.toFixed(2) : stock}` : ''}</span>
                 </li>`;
             }).join('');
             lista.classList.remove('hidden');
@@ -1925,7 +1928,7 @@ class TiendaApp {
 
         // Aviso discreto si lo vendido supera las existencias registradas (K-02)
         const stock = stockVisible(producto);
-        if (this.ventasManager.permiteSinExistencias() && !producto.esGranel &&
+        if (llevaInventario() && this.ventasManager.permiteSinExistencias() && !producto.esGranel &&
             this.ventasManager.obtenerStockEnCarrito(producto.clave) > stock) {
             this._mostrarAvisoVenta(`⚠ «${esc(producto.nombre)}» no tiene existencias registradas: se vende y queda <strong>por conciliar</strong>.`);
         }
@@ -2362,7 +2365,7 @@ class TiendaApp {
                        <option value="omitir" ${r.accion === 'omitir' ? 'selected' : ''}>Omitir (ya lo tengo)</option>
                        <option value="actualizar" ${actualiza ? 'selected' : ''}>Actualizar nombre y precios</option>
                    </select>
-                   <span class="paq-existente">Tienes: ${esc(e.nombre)} · ${dinero(e.precioVenta)} · stock ${esc(e.stock ?? 0)}</span>`
+                   <span class="paq-existente">Tienes: ${esc(e.nombre)} · ${dinero(e.precioVenta)}${llevaInventario() ? ` · stock ${esc(e.stock ?? 0)}` : ''}</span>`
                 : `<input type="checkbox" data-accion ${r.accion === 'crear' ? 'checked' : ''} aria-label="Cargar ${esc(r.nombre)}">`;
             const bloqueaAlta = !!e;    // clave, stock y tipo de lo existente no se cambian aquí
             return `<tr data-idx="${r.idx}" class="${r.accion === 'omitir' ? 'paq-omitir' : ''} ${e ? 'paq-existe' : ''}">
@@ -2371,7 +2374,7 @@ class TiendaApp {
                 <td class="paq-nombre"><input type="text" data-campo="nombre" value="${esc(r.nombre)}"></td>
                 <td><input type="number" step="0.01" min="0" data-campo="precioCompra" value="${esc(r.precioCompra)}"></td>
                 <td><input type="number" step="0.01" min="0" data-campo="precioVenta" value="${esc(r.precioVenta)}"></td>
-                <td><input type="number" step="${r.esGranel ? '0.001' : '1'}" min="0" data-campo="stock" value="${esc(e ? (e.stock ?? 0) : r.stock)}" ${bloqueaAlta ? 'disabled' : ''}></td>
+                <td class="solo-inventario"><input type="number" step="${r.esGranel ? '0.001' : '1'}" min="0" data-campo="stock" value="${esc(e ? (e.stock ?? 0) : r.stock)}" ${bloqueaAlta ? 'disabled' : ''}></td>
                 <td><input type="checkbox" data-campo="esGranel" ${r.esGranel ? 'checked' : ''} ${bloqueaAlta ? 'disabled' : ''} aria-label="A granel"></td>
             </tr>`;
         }).join('');
@@ -2383,10 +2386,10 @@ class TiendaApp {
         const nuevos = p.renglones.filter(r => r.accion === 'crear').length;
         const actualizar = p.renglones.filter(r => r.accion === 'actualizar').length;
         const existentes = p.renglones.filter(r => r.existente).length;
-        $('paqueteResumen').textContent = `${p.renglones.length} productos · ${existentes} ya en tu inventario · `
+        $('paqueteResumen').textContent = `${p.renglones.length} productos · ${existentes} ya registrados · `
             + `se cargarán ${nuevos} nuevos${actualizar ? ` y se actualizarán ${actualizar}` : ''}`;
         const boton = $('btnImportarPaquete');
-        boton.textContent = `Cargar ${nuevos + actualizar} producto(s) al inventario`;
+        boton.textContent = `Cargar ${nuevos + actualizar} producto(s)`;
         boton.disabled = nuevos + actualizar === 0;
     }
 
@@ -2867,6 +2870,24 @@ class TiendaApp {
             const visible = this.clientesManager.fiadoActivo() && this.usuariosManager.tienePermiso('clientes');
             boton.classList.toggle('hidden', !visible);
         }
+    }
+
+    /** Muestra u oculta lo que depende de las existencias (clases solo-inventario y solo-sin-inventario) */
+    aplicarAjusteInventario() {
+        const activo = llevaInventario();
+        document.body.classList.toggle('sin-inventario', !activo);
+        const orden = document.getElementById('ordenarStock');
+        orden.querySelectorAll('[value="mayor"], [value="menor"]').forEach(o => { o.hidden = o.disabled = !activo; });
+        if (orden.selectedOptions[0]?.disabled) orden.value = '';
+    }
+
+    /** Lo llama Configuración cuando se enciende o apaga el inventario, también desde otro equipo */
+    alCambiarInventario() {
+        this.aplicarAjusteInventario();
+        this.actualizarVistaProductos();
+        this.actualizarDashboard();
+        this._refrescarReporteSiVisible();
+        this._pintarRevisionPaquete();
     }
 
     /** Lo llama Configuración cuando el administrador activa o desactiva el fiado */
@@ -4426,11 +4447,12 @@ class TiendaApp {
             titulo:  '¿Actualizar el costo del producto?',
             mensaje: 'Algunos productos llegaron a un precio distinto del costo que tienen registrado.',
             detalles,
-            nota:    'Último costo: el costo queda como lo pagaste ahora. Promediar: se mezcla con el costo de lo que ya tenías en existencia. Las ventas ya hechas no cambian.',
+            nota:    'Último costo: el costo queda como lo pagaste ahora. ' +
+                (llevaInventario() ? 'Promediar: se mezcla con el costo de lo que ya tenías en existencia. ' : '') + 'Las ventas ya hechas no cambian.',
             botones: [
                 { id: 'no',       texto: 'No actualizar',    variante: 'secondary', predeterminado: true, cancelar: true },
                 { id: 'ultimo',   texto: 'Usar último costo', variante: 'primary' },
-                { id: 'promedio', texto: 'Promediar',         variante: 'primary' }
+                ...(llevaInventario() ? [{ id: 'promedio', texto: 'Promediar', variante: 'primary' }] : [])
             ]
         });
         return ['ultimo', 'promedio'].includes(respuesta?.id) ? respuesta.id : 'no';
@@ -4470,13 +4492,13 @@ class TiendaApp {
             this.cerrarModal('modalRecepcionPedido');
 
             const costos = resultado.costosActualizados || [];
-            this.uiManager.exito('Pedido recibido. El stock de los productos marcados ya fue actualizado.' +
+            this.uiManager.exito((llevaInventario() ? 'Pedido recibido. El stock de los productos marcados ya fue actualizado.' : 'Pedido recibido.') +
                 (costos.length ? ` Costo actualizado en ${costos.length} producto(s).` : ''));
             if (resultado.productosNoActualizados?.length > 0) {
                 this.uiManager.advertencia(
-                    `No se pudo actualizar el stock de: ${resultado.productosNoActualizados.join(', ')} ` +
+                    `No se pudo actualizar: ${resultado.productosNoActualizados.join(', ')} ` +
                     '(probablemente fueron eliminados de Productos). El resto sí se registró correctamente en Compras.',
-                    { titulo: 'Stock sin actualizar', persistente: true });
+                    { titulo: 'Productos sin actualizar', persistente: true });
             }
 
             this.actualizarVistaPedidos();

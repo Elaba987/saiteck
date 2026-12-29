@@ -846,6 +846,12 @@ body {
     display: none !important;
 }
 
+/* Lo que depende de las existencias y su texto alterno (Configuración → Llevar inventario) */
+body.sin-inventario .solo-inventario,
+body:not(.sin-inventario) .solo-sin-inventario {
+    display: none !important;
+}
+
 .low-stock {
     color: var(--color-peligro);
     font-weight: bold;

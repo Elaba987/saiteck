@@ -515,9 +515,9 @@ export class UsuariosManager {
      * Confirma, con el servidor, que el perfil en uso tiene vigente el permiso
      * que firestore.rules exigirá (claim). Si la sesión de seguridad caducó o
      * otro dispositivo verificó a otro perfil, pide el NIP otra vez
-     * (this.pedirNIP lo conecta app.js).
+     * (this.pedirNIP lo conecta app.js). Con `siempreNIP` lo pide aunque siga vigente.
      */
-    async _exigirSesionServidor(accion, comprobarClaims) {
+    async _exigirSesionServidor(accion, comprobarClaims, siempreNIP = false) {
         if (!hayRed()) {
             return { ok: false, sinConexion: true,
                 message: `Para ${accion} necesitas conexión a internet (se verifica en el servidor).` };
@@ -529,7 +529,7 @@ export class UsuariosManager {
                 return vigente ? claims : null;
             };
 
-            let claims = await leer();
+            let claims = siempreNIP ? null : await leer();
             if (!claims || !comprobarClaims(claims)) {
                 if (typeof this.pedirNIP !== 'function') {
                     return { ok: false, message: `Vuelve a elegir tu perfil e ingresa tu NIP para ${accion}.` };
@@ -581,13 +581,14 @@ export class UsuariosManager {
      * Mercado Pago): si la sesión del perfil no está vigente en el token, pide
      * el NIP y la renueva. Una cuenta recién creada entra sin esa sesión.
      * @param {string} accion texto para los mensajes ("conectar Mercado Pago")
+     * @param {{siempreNIP?: boolean}} [opciones] pide el NIP aunque la sesión siga vigente (algo que no se puede deshacer)
      */
-    async asegurarAdministrador(accion) {
+    async asegurarAdministrador(accion, { siempreNIP = false } = {}) {
         if (!this.usuarioActual) return { ok: false, message: 'Selecciona un perfil para continuar' };
         if (!this.esAdministrador()) {
             return { ok: false, message: `Solo un administrador puede ${accion}.` };
         }
-        return this._exigirSesionServidor(accion, claims => claims.perfilRol === 'administrador');
+        return this._exigirSesionServidor(accion, claims => claims.perfilRol === 'administrador', siempreNIP);
     }
 
     /** Crea o cambia el NIP en el servidor (hash + sal). */
