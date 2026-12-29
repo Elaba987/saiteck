@@ -55,13 +55,14 @@ const EQUIPO = [
 const SI = '✓', NO = '—';
 const TABLA = [
   ['Cobro con lector o cámara', SI, SI, SI], ['Venta por pieza y a granel', SI, SI, SI], ['Caja, corte, gastos y devoluciones', SI, SI, SI],
-  ['Clientes y fiado', SI, SI, SI], ['Avisos de productos por agotarse', SI, SI, SI], ['Tablero del día, ventas y tickets', SI, SI, SI], ['Ganancia neta y comparación de ventas entre periodos', SI, SI, SI],
+  ['Clientes y fiado', SI, SI, SI], ['Avisos de productos por agotarse', SI, SI, SI], ['Venta con o sin inventario', SI, SI, SI], ['Tablero del día, ventas y tickets', SI, SI, SI], ['Ganancia neta y comparación de ventas entre periodos', SI, SI, SI],
   ['Cobro con tarjeta (Mercado Pago Point)', '+$89 al mes', SI, SI], ['Proveedores, visitas y pedidos', NO, SI, SI], ['Gráficas, ranking, compras y resumen del día', NO, SI, SI], ['Productos sin movimiento', NO, SI, SI], ['Auditoría de movimientos', NO, SI, SI],
   ['Usuarios además del administrador', '1', '3', '5'], ['Usuario extra', '$49 al mes', '$49 al mes', '$490 único'], ['Paquete de 500 productos', '$350', '$350', 'Incluido'], ['Soporte y versiones nuevas', 'Siempre', 'Siempre', 'Primer año']
 ];
 
 const FAQ = [
   ['¿Necesito comprar equipo?', 'No. SaikiTeck se abre en el celular, la tableta o la computadora que ya tienes, y puedes escanear con la cámara. Si quieres un lector, una terminal o una báscula, los encuentras en la Tienda SaikiTeck.'],
+  ['¿Puedo vender sin llevar inventario?', 'Sí, en todos los planes. El administrador lo apaga en Configuración y vendes solo con tu lista de productos y precios. Tus ventas, tu caja y tus ganancias siguen igual, pero dejas de ver existencias y avisos de lo que falta. Lo puedes volver a encender.'],
   ['¿Puedo cobrar con tarjeta?', 'Sí. En Pro y en la licencia viene incluido, y en Básico lo agregas por $89 al mes. Funciona con una terminal Mercado Pago Point vinculada a tu propia cuenta.'],
   ['¿Tengo que capturar todos mis productos a mano?', 'No necesariamente. Con un paquete recibes una clave de un solo uso que carga cientos de productos comunes con su código de barras y precio sugerido. Los revisas y ajustas antes de cargarlos.'],
   ['¿Qué incluye la licencia permanente?', 'Pagas $6,990 una sola vez, con IVA incluido: todo el sistema, cobro con tarjeta, 5 usuarios además del administrador y el paquete de 500 productos. El primer año incluye soporte y versiones nuevas. Después puedes renovarlos por $650 al año, o no renovar y seguir usando la versión que tienes. Funciona mientras SaikiTeck esté en línea.'],

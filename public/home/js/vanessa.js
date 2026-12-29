@@ -88,6 +88,8 @@
         'usuario extra': 'extra', 'usuario adicional': 'extra', 'usuarios extra': 'extra', 'usuarios adicionales': 'extra',
         'mas usuarios': 'extra', 'pago unico': 'licencia', 'un solo pago': 'licencia', 'una sola vez': 'licencia',
         'plan anual': 'anual', 'codigo de barras': 'escaner', 'punto de venta': 'pos', 'inteligencia artificial': 'ia', 'quien hizo': 'auditoria',
+        'sin inventario': 'sininventario', 'sin llevar inventario': 'sininventario', 'sin llevar el inventario': 'sininventario', 'no llevo inventario': 'sininventario', 'no manejo inventario': 'sininventario',
+        'no quiero inventario': 'sininventario', 'no quiero llevar inventario': 'sininventario', 'apagar el inventario': 'sininventario', 'apagar inventario': 'sininventario', 'desactivar el inventario': 'sininventario', 'quitar el inventario': 'sininventario', 'sin stock': 'sininventario',
         'ganancia neta': 'neta', 'utilidad neta': 'neta', 'ganancia real': 'neta', 'sin movimiento': 'quieto', 'sin movimientos': 'quieto', 'no se venden': 'quieto', 'no se vende': 'quieto',
         'no se mueven': 'quieto', 'no se mueve': 'quieto', 'no se han vendido': 'quieto', 'dinero detenido': 'quieto', 'no estoy': 'auditoria' };
 
@@ -229,7 +231,7 @@
             'No necesitas instalar nada ni comprar equipo especial. SaikiTeck se abre desde el navegador de tu celular, tableta o computadora, y si quieres lo puedes instalar como app en la pantalla de inicio.'],
           chips: ['¿Funciona con mi lector?', '¿Funciona sin internet?'] },
         { id: 'escaner', claves: [['escaner']], peso: 1, r: [
-            'Sí. La pantalla de ventas recibe el código en cuanto lo escaneas con un lector de código de barras. Si no tienes lector, puedes escanear con la cámara de tu celular o tableta.'],
+            'Sí. La pantalla de ventas recibe el código en cuanto lo escaneas con un lector de código de barras. Si no tienes lector, usa la cámara de tu celular o tableta: se queda abierta y va sumando un producto tras otro hasta que la cierras.'],
           chips: ['¿Puedo vender por kilo?', '¿Cuánto cuesta?'] },
         { id: 'impresora', claves: [['impresora']], peso: 1.3, r: [
             'La impresora de tickets todavía no está lista en SaikiTeck, la estamos preparando. Por ahora cada venta genera su ticket en pantalla y lo puedes consultar en el historial.'],
@@ -245,9 +247,12 @@
             'SaikiTeck calcula el cambio al instante, tiene botón de "Pago exacto" y te deja hacer apertura y corte de caja con tus gastos registrados. Viene en todos los planes.'] },
         { id: 'devoluciones', claves: [['devoluciones']], peso: 1, r: [
             'Sí, las devoluciones se hacen en pocos pasos y el inventario se ajusta solo. Vienen en todos los planes.'] },
+        { id: 'sin_inventario', claves: [['sininventario']], peso: 1.8, r: [
+            'Sí, en <b>todos los planes</b>. El administrador apaga "Llevar inventario" en Configuración y vendes solo con tu lista de productos y precios. Tus ventas, caja y ganancias siguen igual; dejas de ver existencias, avisos de lo que falta y productos sin movimiento. Al encenderlo de nuevo eliges entre recuperar tus cantidades anteriores o empezar en ceros.'],
+          chips: ['Inventario', '¿Qué plan me conviene?'] },
         { id: 'inventario', claves: [['inventario']], peso: 0.9, r: [
             'Das de alta tus productos con precio de compra y de venta, y el inventario se descuenta solo con cada venta. Además te avisa cuando algo está por agotarse.'],
-          chips: ['¿Tengo que capturar todo a mano?', '¿Puedo vender por kilo?'] },
+          chips: ['¿Puedo vender sin inventario?', '¿Tengo que capturar todo a mano?', '¿Puedo vender por kilo?'] },
         { id: 'proveedores', claves: [['proveedores']], peso: 1, r: [
             'Los proveedores vienen en el <b>plan Pro</b> y en la licencia: catálogo de proveedores, agenda de visitas y pedidos desde tu lista frecuente. El Básico no los incluye.'],
           chips: ['¿Qué trae el Pro?', '¿Cuánto cuesta el Pro?'] },
