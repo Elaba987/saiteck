@@ -11,6 +11,7 @@ contra el **emulador de Firestore**, sin tocar la base de producción.
 | `v181.test.mjs` | Correcciones de la V 1.8.1 (auditoría de la V 1.8): redondeo, datos dañados, resúmenes, auditoría por periodo, ventas en dos partes, política de contenido, etiquetas y términos |
 | `v19.test.mjs` | V 1.9: comparación entre periodos (día, semana, mes, año y rango), ganancia neta y productos sin movimiento |
 | `escaner.test.mjs` | V 1.9.1: cámara abierta para varios productos, sin repetir el que sigue a la vista |
+| `inventario.test.mjs` | V 1.9.2: vender sin llevar inventario. Existencias congeladas, mismos números de dinero, reactivar con lo anterior o en ceros, interrupciones y otros equipos |
 | `acceso.test.mjs` | Prueba gratis y periodo pagado (V 1.8): cuándo se bloquea una cuenta, pagos a tiempo, tardíos y anulados, cuentas anteriores sin vencimiento, licencia y reglas de una cuenta vencida |
 | `panel.test.mjs` | Panel SaikiTeck (V 1.7): clientes, pagos, plan, claves de licencia, solicitudes de la página de ventas y reglas de esas colecciones |
 | `sincronizacion.test.mjs` | Sincronización incremental (costos): primera lectura completa, después caché + solo cambios, escrituras locales al instante, borrados de otro dispositivo por su marca en `eliminados`, reglas de las marcas y vuelta a lectura completa si el caché perdió datos |

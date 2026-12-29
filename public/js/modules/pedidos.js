@@ -489,6 +489,8 @@ export class PedidosManager {
             }
         }
 
+        const conInventario = await StorageManager.llevaInventarioEn(tx);
+
         // ── 2) Validaciones y cálculo ──
         const incrementos = new Map();
         const importes    = new Map();   // id → { cantidad, importe } recibido en este pedido
@@ -535,16 +537,14 @@ export class PedidosManager {
         for (const [productoId, incremento] of incrementos) {
             const datos = productos.get(productoId);
             const stock = Number(datos.stock) || 0;
-            const cambio = {
-                stock:     redondearCantidad(stock + incremento),
-                updatedAt: StorageManager.marcaServidor()
-            };
+            const cambio = conInventario ? { stock: redondearCantidad(stock + incremento) } : {};
 
             if (modoCosto !== 'no') {
                 const { cantidad, importe } = importes.get(productoId);
                 const costoAntes = Number(datos.precioCompra) || 0;
                 // Promedio ponderado con lo que había en existencia (un stock negativo no pesa)
-                const existencia = Math.max(0, stock);
+                // Sin inventario no hay con qué promediar: queda el costo de este pedido
+                const existencia = conInventario ? Math.max(0, stock) : 0;
                 const costoNuevo = redondearMoneda(modoCosto === 'ultimo'
                     ? importe / cantidad
                     : (existencia * costoAntes + importe) / (existencia + cantidad));
@@ -559,6 +559,8 @@ export class PedidosManager {
                     });
                 }
             }
+            if (Object.keys(cambio).length === 0) continue;
+            cambio.updatedAt = StorageManager.marcaServidor();
             tx.update(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId), cambio);
         }
 
@@ -583,7 +585,7 @@ export class PedidosManager {
             productosRecibidos: cierre.items.length,
             productosPedidos:   originales.length,
             recepcionParcial:   hayDiferencias ? 'Sí' : 'No',
-            stockSumado:        stockSumado || '-',
+            ...(conInventario && { stockSumado: stockSumado || '-' }),
             sinActualizarStock: productosNoActualizados.join(', ') || '-',
             costosActualizados: costosActualizados.map(c => `${c.nombre} $${c.antes.toFixed(2)}→$${c.despues.toFixed(2)}`).join(', ') || '-',
             total:              `$${cierre.total.toFixed(2)}`

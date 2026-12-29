@@ -8,7 +8,7 @@ import {
 } from './codigos.js';
 import {
     leerNumero, leerClave, redondearCantidad, redondearMoneda, errorNegocio, resultadoError, sinDuplicar, stockVisible,
-    exigirAutorizacion, aCSV, perfilActual, mismoDia, veCostos,
+    exigirAutorizacion, aCSV, perfilActual, mismoDia, veCostos, llevaInventario,
     sinAcentos
 } from './util.js';
 import { LIMITES, exigirLargo, exigirTope } from './limites.js';
@@ -312,8 +312,9 @@ export class ProductosManager {
                 nombre:       producto.nombre ?? '',
                 precioCompra: opcionalONulo(producto.precioCompra),
                 precioVenta:  producto.precioVenta ?? '',
-                stock:        opcionalONulo(producto.stock),
-                stockMinimo:  producto.stockMinimo ?? '',
+                // Sin inventario el producto nace en 0: así aparece si algún día se reactiva
+                stock:        llevaInventario() ? opcionalONulo(producto.stock) : 0,
+                stockMinimo:  llevaInventario() ? producto.stockMinimo ?? '' : '',
                 esGranel:     producto.esGranel ?? false
             });
             validarProducto(nuevoProducto, ['nombre', 'precioCompra', 'precioVenta', 'stock', 'stockMinimo', 'esGranel']);
@@ -365,7 +366,7 @@ export class ProductosManager {
                         nombre:       nuevoProducto.nombre,
                         precioCompra: `$${nuevoProducto.precioCompra.toFixed(2)}`,
                         precioVenta:  `$${nuevoProducto.precioVenta.toFixed(2)}`,
-                        stock:        `${nuevoProducto.stock}${esGranel ? ' kg' : ' uds'}`,
+                        ...(llevaInventario() && { stock: `${nuevoProducto.stock}${esGranel ? ' kg' : ' uds'}` }),
                         tipo:         esGranel ? 'Granel' : 'Normal'
                     });
                 });
@@ -398,6 +399,16 @@ export class ProductosManager {
         let cambiosPedidos;
         try {
             const campos = convertirCampos(datos);
+            if (!llevaInventario()) {
+                // Existencias congeladas: no se editan. Solo se reinician si el producto
+                // cambia entre pieza y granel, porque la cantidad guardada ya no significa nada.
+                if (!base.datosDanados?.includes(ETIQUETAS_CAMPO.stock)) delete campos.stock;
+                delete campos.stockMinimo;
+                if (campos.esGranel !== undefined && campos.esGranel !== aBooleano(base.esGranel)) {
+                    campos.stock = 0;
+                    campos.stockMinimo = null;
+                }
+            }
             cambiosPedidos = Object.fromEntries(Object.entries(campos).filter(([k, v]) =>
                 // Un dato dañado se guarda aunque se deje el 0 con el que se muestra (D-03)
                 v !== valorDe(base, k) || base.datosDanados?.includes(ETIQUETAS_CAMPO[k])
@@ -629,6 +640,7 @@ export class ProductosManager {
                     const refs  = entradas.map(e => StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, e.productoId));
                     const snaps = [];
                     for (const ref of refs) snaps.push(await tx.get(ref));
+                    const conInventario = await StorageManager.llevaInventarioEn(tx);
 
                     // ── Escrituras ──
                     const items = [];
@@ -638,18 +650,18 @@ export class ProductosManager {
                         if (!snap.exists) throw errorNegocio('Un producto de la lista ya no existe');
                         const actual   = snap.data();
                         const stockNuevo = redondearCantidad((Number(actual.stock) || 0) + e.cantidad);
-                        const cambio = { stock: stockNuevo, updatedAt: StorageManager.marcaServidor() };
+                        const cambio = conInventario ? { stock: stockNuevo } : {};
 
                         const costoAnterior = Number(actual.precioCompra) || 0;
                         const costoCambia = e.actualizarCosto && e.costo !== costoAnterior;
                         if (costoCambia) cambio.precioCompra = e.costo;
-                        tx.update(refs[i], cambio);
+                        if (Object.keys(cambio).length) tx.update(refs[i], { ...cambio, updatedAt: StorageManager.marcaServidor() });
 
                         if (e.costo !== null) totalCosto += e.costo * e.cantidad;
                         items.push({
                             productoId: e.productoId, clave: actual.clave, nombre: actual.nombre,
                             esGranel: aBooleano(actual.esGranel),
-                            cantidad: e.cantidad, stockAntes: Number(actual.stock) || 0, stockDespues: stockNuevo,
+                            cantidad: e.cantidad, ...(conInventario && { stockAntes: Number(actual.stock) || 0, stockDespues: stockNuevo }),
                             costo: e.costo, costoAnterior, costoActualizado: costoCambia
                         });
                         if (costoCambia) {
@@ -729,7 +741,7 @@ export class ProductosManager {
                 const p = convertirCampos({
                     ...(sinClave ? {} : { clave: f.clave }),
                     nombre: f.nombre ?? '', precioCompra: opcionalONulo(f.precioCompra),
-                    precioVenta: f.precioVenta ?? '', stock: opcionalONulo(f.stock), esGranel: f.esGranel ?? false
+                    precioVenta: f.precioVenta ?? '', stock: llevaInventario() ? opcionalONulo(f.stock) : 0, esGranel: f.esGranel ?? false
                 });
                 validarProducto(p, ['nombre', 'precioCompra', 'precioVenta', 'stock', 'esGranel']);
                 if (p.clave !== undefined) {
@@ -1027,6 +1039,7 @@ export class ProductosManager {
                     throw errorNegocio('Este producto se cuenta por piezas: la cantidad debe ser un número entero');
                 }
                 const cant = redondearCantidad(n);
+                exigirTope(cant, LIMITES.cantidad, 'La cantidad');
 
                 const usuario = perfilActual();
                 const productoRef = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, productoId);
@@ -1035,11 +1048,12 @@ export class ProductosManager {
                 const baja = await StorageManager.runTransaction(async (tx) => {
                     const snap = await tx.get(productoRef);
                     if (!snap.exists) throw errorNegocio('El producto ya no existe');
+                    const conInventario = await StorageManager.llevaInventarioEn(tx);
                     const actual = snap.data();
                     const stock = Number(actual.stock) || 0;
                     const unidad = actual.esGranel ? 'kg' : 'unidades';
-                    if (!(stock > 0)) throw errorNegocio(`"${actual.nombre}" no tiene existencias registradas para dar de baja`);
-                    if (cant > stock) throw errorNegocio(`Solo hay ${redondearCantidad(stock)} ${unidad} de "${actual.nombre}"`);
+                    if (conInventario && !(stock > 0)) throw errorNegocio(`"${actual.nombre}" no tiene existencias registradas para dar de baja`);
+                    if (conInventario && cant > stock) throw errorNegocio(`Solo hay ${redondearCantidad(stock)} ${unidad} de "${actual.nombre}"`);
 
                     const costoUnitario = Number(actual.precioCompra) || 0;
                     const costoPerdido  = redondearMoneda(cant * costoUnitario);
@@ -1048,16 +1062,16 @@ export class ProductosManager {
                         fecha: new Date().toISOString(),
                         productoId, clave: actual.clave, nombre: actual.nombre, esGranel: Boolean(actual.esGranel),
                         cantidad: cant, motivo, ...(detalle && { nota: detalle }),
-                        costoUnitario, costoPerdido, stockAntes: redondearCantidad(stock), stockDespues, usuario
+                        costoUnitario, costoPerdido, ...(conInventario && { stockAntes: redondearCantidad(stock), stockDespues }), usuario
                     };
 
-                    tx.update(productoRef, { stock: stockDespues, updatedAt: StorageManager.marcaServidor() });
+                    if (conInventario) tx.update(productoRef, { stock: stockDespues, updatedAt: StorageManager.marcaServidor() });
                     tx.set(bajaRef, { ...documento, createdAt: StorageManager.marcaServidor(), updatedAt: StorageManager.marcaServidor() });
                     this._auditoria?.registrarEn(tx, 'BAJA_INVENTARIO', {
                         clave: actual.clave, producto: actual.nombre, cantidad: `${cant} ${unidad}`,
                         motivo: MOTIVOS_BAJA[motivo], ...(detalle && { nota: detalle }),
                         costoPerdido: `$${costoPerdido.toFixed(2)}`,
-                        stock: `${redondearCantidad(stock)} → ${stockDespues}`
+                        ...(conInventario && { stock: `${redondearCantidad(stock)} → ${stockDespues}` })
                     }, usuario);
                     return documento;
                 });
@@ -1076,12 +1090,15 @@ export class ProductosManager {
     /**
      * Una fila por producto; los importes salen como números para poder sumarlos en la hoja.
      * Costo, valor a costo y margen solo salen para quien puede verlos (P-01).
+     * Sin inventario es la lista de precios: no lleva existencias ni su valor.
      */
-    generarCSVInventario() {
+    generarCSVInventario(conExistencias = llevaInventario()) {
         const conCostos = veCostos();
+        const DE_EXISTENCIAS = ['Existencias', 'Por conciliar', 'Mínimo', 'Valor a costo', 'Valor a venta'];
         const columnas = [['Clave'], ['Nombre'], ['Tipo'], ['Costo', true], ['Precio de venta'], ['Existencias'],
             ['Por conciliar'], ['Mínimo'], ['Valor a costo', true], ['Valor a venta'], ['Margen %', true]];
-        const visibles = fila => fila.filter((_, i) => conCostos || !columnas[i][1]);
+        const visibles = fila => fila.filter((_, i) =>
+            (conCostos || !columnas[i][1]) && (conExistencias || !DE_EXISTENCIAS.includes(columnas[i][0])));
         const encabezados = visibles(columnas.map(([titulo]) => titulo));
         const dinero = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
         const filas = this.productos.map(p => {
@@ -1100,10 +1117,10 @@ export class ProductosManager {
         return aCSV(encabezados, filas);
     }
 
-    descargarInventarioCSV() {
+    descargarInventarioCSV(conExistencias = llevaInventario()) {
         const f = new Date();
-        const nombre = `INVENTARIO_${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}.csv`;
-        descargarCSV(this.generarCSVInventario(), nombre);
+        const nombre = `${conExistencias ? 'INVENTARIO' : 'PRODUCTOS'}_${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}.csv`;
+        descargarCSV(this.generarCSVInventario(conExistencias), nombre);
         this._auditoria?.registrar('INVENTARIO_EXPORTADO', { formato: 'CSV', productos: this.productos.length });
     }
 
@@ -1112,16 +1129,17 @@ export class ProductosManager {
      * cantidad real es desconocida hasta que se cuenten y se corrija el stock.
      */
     obtenerPorConciliar() {
-        return this.productos.filter(p => Number(p.stock) < 0);
+        return llevaInventario() ? this.productos.filter(p => Number(p.stock) < 0) : [];
     }
 
     generarArchivoAlmacen() {
         const conCostos = veCostos();
+        const conExistencias = llevaInventario();
         // Un stock negativo (por conciliar) no resta valor al inventario
         const totalCompra = this.productos.reduce((sum, p) => sum + (p.precioCompra * stockVisible(p)), 0);
         const totalVenta  = this.productos.reduce((sum, p) => sum + (p.precioVenta  * stockVisible(p)), 0);
 
-        return `INVENTARIO COMPLETO DE ALMACÉN
+        return `${conExistencias ? 'INVENTARIO COMPLETO DE ALMACÉN' : 'LISTA DE PRODUCTOS Y PRECIOS'}
 Generado el: ${new Date().toLocaleString()}
 ================================================
 
@@ -1136,21 +1154,19 @@ ${this.productos.map((p, i) => {
 Clave: ${p.clave}
 Nombre: ${p.nombre}
 ${conCostos ? `Precio Compra: $${p.precioCompra.toFixed(2)}${p.esGranel ? '/kg' : ''}\n` : ''}Precio Venta: ${tipoPrecio}
-Stock: ${tipoStock}
-${conCostos ? `Margen: $${margen.toFixed(2)} (${porcentaje}%)\n` : ''}------------------------------------------------`;
+${conExistencias ? `Stock: ${tipoStock}\n` : ''}${conCostos ? `Margen: $${margen.toFixed(2)} (${porcentaje}%)\n` : ''}------------------------------------------------`;
 }).join('\n')}
 
 RESUMEN:
 Total de productos: ${this.productos.length}
 Productos a granel: ${this.productos.filter(p => p.esGranel).length}
-${conCostos ? `Valor de inventario (compra): $${totalCompra.toFixed(2)}\n` : ''}Valor de inventario (venta): $${totalVenta.toFixed(2)}
-`;
+${conExistencias && conCostos ? `Valor de inventario (compra): $${totalCompra.toFixed(2)}\n` : ''}${conExistencias ? `Valor de inventario (venta): $${totalVenta.toFixed(2)}\n` : ''}`;
     }
 
     descargarArchivoAlmacen() {
         const contenido     = this.generarArchivoAlmacen();
         const fecha         = new Date();
-        const nombreArchivo = `ALMACEN_${fecha.getDate()}-${fecha.getMonth()+1}-${fecha.getFullYear()}_${fecha.getHours()}-${fecha.getMinutes()}.txt`;
+        const nombreArchivo = `${llevaInventario() ? 'ALMACEN' : 'PRODUCTOS'}_${fecha.getDate()}-${fecha.getMonth()+1}-${fecha.getFullYear()}_${fecha.getHours()}-${fecha.getMinutes()}.txt`;
 
         descargarArchivoTexto(contenido, nombreArchivo);
     }

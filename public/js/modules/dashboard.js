@@ -1,6 +1,6 @@
 // dashboard.js - Panel de control con alertas de stock y próximas visitas
 
-import { escaparHTML, costoVenta, stockFaltante, redondearMoneda, cifraTarjeta, veCostos } from './util.js';
+import { escaparHTML, costoVenta, stockFaltante, redondearMoneda, cifraTarjeta, veCostos, llevaInventario } from './util.js';
 import { calcularPorPedir } from './reposicion.js';
 import { Reloj } from './reloj.js';
 
@@ -21,6 +21,7 @@ export class DashboardManager {
 
     /** Lista «Por pedir» (F-02), agrupada por proveedor */
     obtenerPorPedir() {
+        if (!llevaInventario()) return { grupos: [], total: 0 };
         return calcularPorPedir({
             productos:   this.productosManager.productos,
             ventas:      this.ventasManager.obtenerTodas(),
@@ -85,10 +86,11 @@ export class DashboardManager {
                 <h4>Proveedores Hoy</h4>
                 ${cifraTarjeta(stats.proveedoresHoy)}
             </div>` : ''}
+            ${llevaInventario() ? `
             <div ${enlace('productos', 'Ver productos por pedir')}>
                 <h4>Por pedir</h4>
                 ${cifraTarjeta(stats.productosPorPedir)}
-            </div>
+            </div>` : ''}
             ${stats.porCobrar === null ? '' : `
             <div class="stat-card is-clickable ${stats.porCobrar > 0 ? 'is-warning' : ''}" data-dashboard-accion="clientes">
                 <h4>Por cobrar (fiado)</h4>
@@ -205,7 +207,7 @@ export class DashboardManager {
 
         contenedor.innerHTML = `
             <button id="btnDashboardDescargaInventario" class="btn btn-success">
-                📥 Descargar Inventario Completo
+                📥 ${llevaInventario() ? 'Descargar Inventario Completo' : 'Descargar lista de productos'}
             </button>
         `;
 

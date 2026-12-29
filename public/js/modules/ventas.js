@@ -34,7 +34,7 @@ import { mensajeDeError, codigoCompleto } from './errores.js';
 import { VENTANA_VENTAS_DIAS, primerDiaDeVentana, inicioDeVentanaISO } from './historial.js';
 import {
     leerNumero, redondearMoneda, redondearCantidad, cantidadValida, errorNegocio,
-    esDevolucion, esErrorDeRed, stockVisible, fechaDeVenta
+    esDevolucion, esErrorDeRed, stockVisible, fechaDeVenta, llevaInventario
 } from './util.js';
 
 const METODOS_PAGO = ['efectivo', 'tarjeta', 'fiado'];
@@ -239,7 +239,7 @@ export class VentasManager {
 
     /** Activo por defecto: el cajero nunca detiene la fila por un dato desactualizado */
     permiteSinExistencias() {
-        return window.configuracionManager?.permitirVentaSinExistencias?.() !== false;
+        return !llevaInventario() || window.configuracionManager?.permitirVentaSinExistencias?.() !== false;
     }
 
     // ─── FILTROS POR FECHA ────────────────────────────────────────────────
@@ -835,8 +835,9 @@ export class VentasManager {
      *   bloqueo  → motivo que impide vender (o null)
      *   faltante → cantidad que no tiene existencias registradas (0 si alcanza)
      *   Con «vender sin existencias» activo, el faltante NO bloquea.
+     *   Sin inventario (`conInventario` false) no hay existencias que comparar.
      */
-    _evaluarExistencias(pedido, snap) {
+    _evaluarExistencias(pedido, snap, conInventario) {
         if (!snap || !snap.exists) {
             return { bloqueo: `"${pedido.nombre}" ya no existe en Productos`, faltante: 0 };
         }
@@ -847,6 +848,7 @@ export class VentasManager {
                 faltante: 0
             };
         }
+        if (!conInventario) return { bloqueo: null, faltante: 0 };
         const disponible = Math.max(0, Number(actual.stock) || 0);
         const faltante   = redondearCantidad(Math.max(0, pedido.cantidad - disponible));
         if (faltante > 1e-9 && !this.permiteSinExistencias()) {
@@ -866,11 +868,12 @@ export class VentasManager {
         if (this.ventaActual.length === 0) return { success: false, message: 'No hay productos en la venta' };
         try {
             await StorageManager.runTransaction(async tx => {
+                const conInventario = await StorageManager.llevaInventarioEn(tx);
                 for (const pedido of this._consumoPorProducto(this.ventaActual)) {
                     const snap = pedido.id
                         ? await tx.get(StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id))
                         : null;
-                    const { bloqueo } = this._evaluarExistencias(pedido, snap);
+                    const { bloqueo } = this._evaluarExistencias(pedido, snap, conInventario);
                     if (bloqueo) throw errorNegocio(bloqueo);
                 }
             });
@@ -1129,6 +1132,7 @@ export class VentasManager {
             }
 
             const contador = await tx.get(contadorRef);
+            const conInventario = await StorageManager.llevaInventarioEn(tx);
             const existencias = [];
             for (const pedido of consumo) {
                 const ref  = pedido.id ? StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id) : null;
@@ -1140,7 +1144,7 @@ export class VentasManager {
             const descuentos   = [];
             const porConciliar = [];
             for (const { pedido, ref, snap } of existencias) {
-                const { bloqueo, faltante } = this._evaluarExistencias(pedido, snap);
+                const { bloqueo, faltante } = this._evaluarExistencias(pedido, snap, conInventario);
                 const mismaUnidad = !!snap?.exists && !pedido.mezclado && !!snap.data().esGranel === pedido.esGranel;
                 if (bloqueo) {
                     if (!cobroConfirmado) throw errorNegocio(bloqueo);
@@ -1150,6 +1154,7 @@ export class VentasManager {
                     incidencias.push(
                         `Sin existencias registradas de "${pedido.nombre}": faltaron ${faltante} ${unidadDe(pedido)} (por conciliar)`);
                 }
+                if (!conInventario) continue;   // las existencias están congeladas
                 if (faltante > 0 && mismaUnidad) porConciliar.push({ pedido, faltante });
 
                 // Puede quedar negativo: significa «vendido sin existencias, por conciliar»
@@ -1200,10 +1205,11 @@ export class VentasManager {
         const incidencias  = [];
         const descuentos   = [];
         const porConciliar = [];
+        const conInventario = llevaInventario();   // sin red no se puede preguntar: vale el último ajuste conocido
         for (const pedido of consumo) {
             const producto = pedido.id ? this._productosManager?.obtenerPorId(pedido.id) : null;
             const snapLocal = { exists: !!producto, data: () => producto };
-            const { bloqueo, faltante } = this._evaluarExistencias(pedido, snapLocal);
+            const { bloqueo, faltante } = this._evaluarExistencias(pedido, snapLocal, conInventario);
             const mismaUnidad = !!producto && !pedido.mezclado && !!producto.esGranel === pedido.esGranel;
             if (bloqueo) {
                 if (!cobroConfirmado) throw errorNegocio(bloqueo);
@@ -1213,6 +1219,7 @@ export class VentasManager {
                 incidencias.push(
                     `Sin existencias registradas de "${pedido.nombre}": faltaron ${faltante} ${unidadDe(pedido)} (por conciliar)`);
             }
+            if (!conInventario) continue;
             if (faltante > 0 && mismaUnidad) porConciliar.push({ pedido, faltante });
             descuentos.push({ ref: StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id), cantidad: pedido.cantidad });
         }
@@ -1526,6 +1533,8 @@ export class VentasManager {
                     previo.cantidad = redondearCantidad(previo.cantidad + (item.esGranel ? item.gramos / 1000 : cantidad));
                     reposicion.set(id, previo);
                 }
+                const conInventario = await StorageManager.llevaInventarioEn(tx);
+                if (!conInventario) reposicion.clear();   // las existencias están congeladas
                 const lecturas = [];
                 for (const pedido of reposicion.values()) {
                     const ref = StorageManager.getDocRef(STORAGE_KEYS.PRODUCTOS, pedido.id);
@@ -1605,7 +1614,7 @@ export class VentasManager {
                     metodoPago:     original.metodoPago === 'tarjeta' ? 'Tarjeta (reembolso aparte)'
                                   : original.metodoPago === 'fiado'   ? `Fiado (baja el saldo de ${original.cliente?.nombre || 'el cliente'})` : 'Efectivo',
                     items:          items.map(i => i.esGranel ? `${i.producto.nombre} ${i.gramos}g` : `${i.producto.nombre} ×${i.cantidad}`).join(', '),
-                    stockRepuesto:  reposiciones.map(r => `${r.pedido.nombre} +${r.pedido.cantidad}`).join(', ') || 'Ninguno',
+                    ...(conInventario && { stockRepuesto: reposiciones.map(r => `${r.pedido.nombre} +${r.pedido.cantidad}`).join(', ') || 'Ninguno' }),
                     ...(motivoLimpio && { motivo: motivoLimpio }),
                     ...(incidencias.length && { incidencias: incidencias.join('; ') })
                 }, usuario);

@@ -113,6 +113,7 @@ export const CODIGOS = {
     'CFG-001': 'No se pudo guardar un ajuste de venta',
     'CFG-002': 'No se pudo guardar la meta de ventas',
     'CFG-003': 'No se pudo guardar el tema o los colores',
+    'CFG-004': 'No se pudo encender o apagar el inventario',
 
     // ── Mercado Pago ──
     'MP-001': 'La cuenta de Mercado Pago del negocio no está conectada',

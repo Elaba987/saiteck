@@ -173,7 +173,7 @@
 
                 <div id="dashboardBotonInventario"></div>
 
-                <div class="card">
+                <div class="card solo-inventario">
                     <h3>🛒 Por pedir</h3>
                     <div id="alertasStock"></div>
                 </div>
@@ -234,14 +234,14 @@
                                     </small>
                                 </div>
                             </div>
-                            <div class="form-group" id="grupoStock">
+                            <div class="form-group solo-inventario" id="grupoStock">
                                 <label id="labelStock" for="stock">Stock (opcional)</label>
                                 <input type="number" step="0.001" id="stock" placeholder="0">
                                 <small id="grupoKilos" class="field-hint is-accent hidden">
                                     📦 Cantidad en kilogramos disponibles
                                 </small>
                             </div>
-                            <div class="form-group" id="grupoStockMinimo">
+                            <div class="form-group solo-inventario" id="grupoStockMinimo">
                                 <label id="labelStockMinimo" for="stockMinimo">Mínimo (opcional)</label>
                                 <input type="number" step="0.001" min="0" id="stockMinimo" placeholder="Vacío = se calcula solo">
                                 <small class="field-hint">Si lo dejas vacío, el sistema lo calcula con tus ventas recientes y la próxima visita del proveedor.</small>
@@ -264,15 +264,15 @@
                             🔑 Cargar paquete con clave
                         </button>
                         <button id="btnDescargarAlmacen" class="btn btn-success">
-                            📥 Descargar Inventario Completo
+                            📥 <span class="solo-inventario">Descargar Inventario Completo</span><span class="solo-sin-inventario">Descargar lista de productos</span>
                         </button>
                         <button id="btnDescargarAlmacenCSV" class="btn btn-success">
-                            📊 Inventario en CSV / Excel
+                            📊 <span class="solo-inventario">Inventario</span><span class="solo-sin-inventario">Lista</span> en CSV / Excel
                         </button>
                     </div>
                     <div class="search-bar">
                         <input type="text" id="buscarProducto" placeholder="Buscar por nombre o clave...">
-                        <select id="ordenarStock" aria-label="Ordenar productos por existencias">
+                        <select id="ordenarStock" aria-label="Ordenar productos">
                             <option value="">Sin ordenar</option>
                             <option value="mayor">Mayor stock</option>
                             <option value="menor">Menor stock</option>
@@ -289,7 +289,7 @@
                                     <th>Nombre</th>
                                     <th id="thPrecioCompra">Precio Compra</th>
                                     <th>Precio Venta</th>
-                                    <th>Stock</th>
+                                    <th class="solo-inventario">Stock</th>
                                     <th>Acciones</th>
                                 </tr>
                             </thead>
@@ -503,8 +503,8 @@
                         </div>
                         <p class="section-desc">
                             Arma pedidos usando el catálogo de productos de cada proveedor. Al recibir un pedido,
-                            revisas un checklist producto por producto: el stock de cada uno marcado como recibido
-                            se actualiza automáticamente, y todo queda en el historial de compras y en Reportes.
+                            revisas un checklist producto por producto<span class="solo-inventario">: el stock de cada uno marcado como recibido
+                            se actualiza automáticamente</span>, y todo queda en el historial de compras y en Reportes.
                         </p>
                         <div id="listaPedidosPendientes"></div>
                     </div>
@@ -801,8 +801,23 @@
                         </small>
                     </div>
 
-                    <!-- Vender sin existencias (K-02) -->
+                    <!-- Llevar inventario -->
                     <div class="config-section">
+                        <h4>📋 Llevar inventario</h4>
+                        <p class="section-desc">
+                            Con esta opción activa, el sistema cuenta tus existencias y te avisa qué falta. Si no quieres
+                            contar mercancía, desactívala y vende solo con tu <strong>lista de productos</strong>.
+                            Tus cantidades se conservan por si decides volver.
+                        </p>
+                        <label class="check-label" for="chkLlevarInventario">
+                            <input type="checkbox" id="chkLlevarInventario" checked>
+                            Llevar inventario
+                        </label>
+                        <small class="field-hint">Solo un administrador con conexión puede cambiar este ajuste (si no lo eres, la casilla aparece bloqueada).</small>
+                    </div>
+
+                    <!-- Vender sin existencias (K-02) -->
+                    <div class="config-section solo-inventario">
                         <h4>📦 Vender sin existencias</h4>
                         <p class="section-desc">
                             Permite cobrar un producto aunque el sistema marque 0 en existencias, para que
@@ -1013,7 +1028,7 @@
                     </div>
                 </div>
                 <div class="form-row">
-                    <div class="form-group">
+                    <div class="form-group solo-inventario">
                         <label for="altaRapidaStock">Stock (opcional)</label>
                         <input type="number" step="0.001" min="0" id="altaRapidaStock" placeholder="0">
                     </div>
@@ -1039,7 +1054,7 @@
                 <h3>📦 Llegó mercancía</h3>
                 <button type="button" class="modal-close" id="cerrarModalLlegada" aria-label="Cerrar">×</button>
             </div>
-            <p class="field-hint">Escanea o busca cada producto, anota cuántos llegaron y, si quieres, su costo. Se suma al stock de una sola vez.</p>
+            <p class="field-hint">Escanea o busca cada producto, anota cuántos llegaron y, si quieres, su costo. <span class="solo-inventario">Se suma al stock de una sola vez.</span><span class="solo-sin-inventario">Queda registrado lo que llegó y se actualiza el costo.</span></p>
             <div class="form-group">
                 <label for="llegadaProveedor">Proveedor (opcional)</label>
                 <select id="llegadaProveedor"><option value="">Sin proveedor</option></select>
@@ -1106,7 +1121,7 @@
                     </div>
                     <button type="button" class="btn btn-secondary btn-sm" id="btnVolverPaquetes">← Mis paquetes</button>
                 </div>
-                <p class="field-hint">Revisa y corrige lo que quieras antes de cargar: clave, nombre, precios y stock. Lo que ya tienes en tu inventario aparece marcado; elige si lo omites o le actualizas nombre y precios (tu stock no cambia).</p>
+                <p class="field-hint">Revisa y corrige lo que quieras antes de cargar: clave, nombre<span class="solo-inventario">, precios y stock</span><span class="solo-sin-inventario"> y precios</span>. Lo que ya tienes registrado aparece marcado; elige si lo omites o le actualizas nombre y precios<span class="solo-inventario"> (tu stock no cambia)</span>.</p>
                 <div class="search-bar">
                     <input type="text" id="paqueteBuscar" placeholder="Buscar en el paquete…">
                     <select id="paqueteFiltro">
@@ -1130,7 +1145,7 @@
                                 <th>Nombre producto</th>
                                 <th>Precio de compra</th>
                                 <th>Precio de venta</th>
-                                <th>Stock</th>
+                                <th class="solo-inventario">Stock</th>
                                 <th>Granel</th>
                             </tr>
                         </thead>
@@ -1245,7 +1260,7 @@
     <div id="modalBaja" class="modal-overlay hidden" style="display:none;">
         <div class="modal-content">
             <div class="modal-header">
-                <h3>📉 Baja de inventario</h3>
+                <h3>📉 Baja de producto</h3>
                 <button type="button" class="modal-close" data-cerrar-modal aria-label="Cerrar">×</button>
             </div>
             <p id="bajaProducto" class="section-desc"></p>
@@ -1263,7 +1278,7 @@
                     <input type="text" id="bajaNota" maxlength="120" placeholder="Opcional">
                 </div>
                 <div id="bajaCosto" class="info-panel is-primary"></div>
-                <p class="field-hint">Baja el stock y queda registrado con quién y cuándo. Se cuenta como merma en el resumen del día.</p>
+                <p class="field-hint"><span class="solo-inventario">Baja el stock y queda</span><span class="solo-sin-inventario">Queda</span> registrado con quién y cuándo. Se cuenta como merma en el resumen del día.</p>
                 <div class="btn-row">
                     <button type="button" class="btn btn-secondary" data-cerrar-modal>Cancelar</button>
                     <button type="submit" class="btn btn-warning">Dar de baja</button>
@@ -1316,7 +1331,7 @@
             <p id="devolucionResumen" class="section-desc"></p>
             <p class="field-hint">
                 Indica qué se devuelve. El ticket original no cambia: se crea un ticket de devolución
-                que repone el stock y se resta de los reportes y de la caja.
+                que <span class="solo-inventario">repone el stock y </span>se resta de los reportes y de la caja.
             </p>
             <div id="devolucionRenglones" class="devolucion-lista"></div>
             <div class="form-group">
@@ -1371,11 +1386,11 @@
                         <input type="number" step="0.01" id="editPrecioVenta" required>
                     </div>
                 </div>
-                <div class="form-group">
+                <div class="form-group solo-inventario">
                     <label id="labelEditStock" for="editStock">Stock</label>
                     <input type="number" step="0.001" id="editStock" required>
                 </div>
-                <div class="form-group">
+                <div class="form-group solo-inventario">
                     <label for="editStockMinimo">Mínimo (opcional)</label>
                     <input type="number" step="0.001" min="0" id="editStockMinimo" placeholder="Vacío = se calcula solo">
                 </div>

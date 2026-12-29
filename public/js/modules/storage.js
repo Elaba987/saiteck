@@ -139,6 +139,16 @@ export const StorageManager = {
     },
 
     /**
+     * ¿La tienda lleva inventario? Leído dentro de la transacción: si otro equipo
+     * cambia el ajuste en ese momento, Firestore la repite y el stock congelado no
+     * se mueve. Va antes de la primera escritura, como toda lectura.
+     */
+    async llevaInventarioEn(tx) {
+        const ajustes = await tx.get(this.getDocRef('configuracion', 'ventas'));
+        return ajustes.data()?.llevarInventario !== false;
+    },
+
+    /**
      * Lote de escrituras atómico. A diferencia de runTransaction, funciona SIN
      * conexión: Firestore lo guarda en el dispositivo (persistencia) y lo envía
      * solo cuando vuelve el internet. No puede leer, por eso el stock se

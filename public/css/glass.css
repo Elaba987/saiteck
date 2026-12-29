@@ -1185,6 +1185,10 @@ select optgroup { background-color: var(--panel); color: var(--ink); }
 .dlg-detalle dt { margin: 0; font-size: 13px; color: var(--ink-soft); }
 .dlg-detalle dd { margin: 0; font-weight: 700; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
 
+.dlg-detalle.is-texto { display: block; }
+.dlg-detalle.is-texto dt { font-weight: 700; }
+.dlg-detalle.is-texto dd { margin-top: 3px; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; }
+
 .dlg-detalle.is-destacado dd {
     font-family: var(--font-display);
     font-size: 22px;

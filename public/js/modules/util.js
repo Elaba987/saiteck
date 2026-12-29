@@ -171,6 +171,13 @@ export function esErrorDeRed(error) {
     return /offline|network|unavailable|Failed to fetch/i.test(String(error?.message || ''));
 }
 
+/**
+ * ¿La tienda lleva inventario? (Configuración → «Llevar inventario»). Es el último
+ * valor conocido, para la pantalla y las ventas sin internet; lo que se guarda con
+ * conexión lo confirma StorageManager.llevaInventarioEn() en su transacción.
+ */
+export const llevaInventario = () => window.configuracionManager?.llevaInventario?.() !== false;
+
 /** Stock que se muestra: nunca negativo (un negativo significa "por conciliar") */
 export const stockVisible = producto => Math.max(0, Number(producto?.stock) || 0);
 

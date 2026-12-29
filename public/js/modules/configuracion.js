@@ -3,7 +3,8 @@ import { COLORES_DEFAULT, aplicarTema, normalizarTema } from './tema.js';
 import { dialogos } from './dialogos.js';
 import { mensajeDeError, codigoCompleto, conCodigo } from './errores.js';
 import { VERSION, FECHA_VERSION } from './version.js';
-import { leerNumero } from './util.js';
+import { leerNumero, errorNegocio } from './util.js';
+import { StorageManager, STORAGE_KEYS } from './storage.js';
 
 // C-12: sin red, una escritura de Firestore no resuelve su promesa hasta
 // reconectar. Se corta la espera para no dejar el botón en «Guardando...».
@@ -15,6 +16,9 @@ function conLimite(promesa, ms = TIEMPO_GUARDADO_MS, mensaje = 'Sin respuesta de
     });
     return Promise.race([promesa, limite]).finally(() => clearTimeout(temporizador));
 }
+
+/** Productos por transacción al poner las existencias en ceros (Firestore admite 500 escrituras) */
+const TANDA_CEROS = 400;
 
 // Cada color configurable y el id de su selector (el texto hex usa id + "Text")
 const SELECTORES_COLOR = Object.freeze({
@@ -48,6 +52,12 @@ export class ConfiguracionManager {
         // Exigir caja abierta para cobrar. Apagado por defecto: el dueño lo
         // activa si quiere que ninguna venta quede fuera de un corte de caja.
         this.exigirCaja = false;
+
+        // Llevar inventario. Activo por defecto; apagado, la tienda vende con su lista
+        // de productos y las existencias quedan congeladas como estaban.
+        this.llevarInventario = true;
+        // Un «poner en ceros» que se interrumpió: ya no se pueden traer las cantidades anteriores
+        this.cerosPendiente = false;
 
         // Referencia al manager de auditoría (se inyecta desde app.js)
         this._auditoria = null;
@@ -280,12 +290,18 @@ export class ConfiguracionManager {
     // =============================================
     // AJUSTES DE VENTA (solo los cambia un administrador)
     //   · Vender sin existencias (K-02): activo por defecto.
+    //   · Llevar inventario: activo por defecto.
     //   · Fiado a clientes (N-01): apagado por defecto; el dueño lo activa si lo usa.
     // =============================================
 
     /** ¿Se permite cobrar un producto sin existencias registradas? */
     permitirVentaSinExistencias() {
         return this.ventaSinExistencias;
+    }
+
+    /** ¿La tienda lleva inventario? */
+    llevaInventario() {
+        return this.llevarInventario;
     }
 
     /** ¿Está activada la venta a fiado? */
@@ -309,9 +325,41 @@ export class ConfiguracionManager {
         try {
             localStorage.setItem(this._claveAjustes(), JSON.stringify({
                 permitirSinExistencias: this.ventaSinExistencias, fiadoActivo: this.fiadoActivo,
-                exigirCajaAbierta: this.exigirCaja
+                exigirCajaAbierta: this.exigirCaja, llevarInventario: this.llevarInventario,
+                cerosPendiente: this.cerosPendiente
             }));
         } catch (_) { /* no crítico */ }
+    }
+
+    _aplicarAjustes(datos) {
+        this.ventaSinExistencias = datos.permitirSinExistencias !== false;
+        this.fiadoActivo         = datos.fiadoActivo === true;
+        this.exigirCaja          = datos.exigirCajaAbierta === true;
+        this.llevarInventario    = datos.llevarInventario !== false;
+        this.cerosPendiente      = datos.cerosPendiente === true;
+    }
+
+    /**
+     * Sigue los ajustes de venta mientras la app está abierta: si el administrador
+     * los cambia en otro equipo, aquí se aplican sin recargar.
+     */
+    iniciarEscuchaAjustes() {
+        this.detenerEscuchaAjustes();
+        this._detenerAjustes = StorageManager.escucharDocumento('configuracion', 'ventas', datos => {
+            // null: nunca se guardó un ajuste, o sin red no hay copia. El documento no se puede borrar.
+            if (!datos) return;
+            const { llevarInventario, fiadoActivo } = this;
+            this._aplicarAjustes(datos);
+            this._guardarAjustesLocal();
+            this.actualizarInputsAjustesVenta();
+            if (llevarInventario !== this.llevarInventario) window.appInstance?.alCambiarInventario?.();
+            if (fiadoActivo !== this.fiadoActivo) window.appInstance?.alCambiarAjusteFiado?.();
+        });
+    }
+
+    detenerEscuchaAjustes() {
+        this._detenerAjustes?.();
+        this._detenerAjustes = null;
     }
 
     async cargarAjustesVenta() {
@@ -324,10 +372,7 @@ export class ConfiguracionManager {
                 .doc('ventas')
                 .get();
             // Sin documento = nunca se cambió: se vende sin existencias y el fiado está apagado
-            const datos = doc.exists ? doc.data() : {};
-            this.ventaSinExistencias = datos.permitirSinExistencias !== false;
-            this.fiadoActivo         = datos.fiadoActivo === true;
-            this.exigirCaja          = datos.exigirCajaAbierta === true;
+            this._aplicarAjustes(doc.exists ? doc.data() : {});
             this._guardarAjustesLocal();
         } catch (error) {
             console.error('Error al cargar ajustes de venta:', error);
@@ -335,11 +380,8 @@ export class ConfiguracionManager {
             try {
                 const guardado = JSON.parse(localStorage.getItem(this._claveAjustes()) || 'null');
                 // Formato anterior: solo un booleano de «sin existencias»
-                const datos = (guardado && typeof guardado === 'object') ? guardado : { permitirSinExistencias: guardado };
-                this.ventaSinExistencias = datos.permitirSinExistencias !== false;
-                this.fiadoActivo         = datos.fiadoActivo === true;
-                this.exigirCaja          = datos.exigirCajaAbierta === true;
-            } catch (_) { this.ventaSinExistencias = true; this.fiadoActivo = false; this.exigirCaja = false; }
+                this._aplicarAjustes((guardado && typeof guardado === 'object') ? guardado : { permitirSinExistencias: guardado });
+            } catch (_) { this._aplicarAjustes({}); }
         }
         this.actualizarInputsAjustesVenta();
         return this.ventaSinExistencias;
@@ -402,6 +444,161 @@ export class ConfiguracionManager {
         return true;
     }
 
+    /** Apaga el inventario: las existencias quedan congeladas, no se borra nada */
+    apagarInventario() {
+        return this._cambiarInventario('apagar el inventario', {}, () => StorageManager.runTransaction(async tx => {
+            const ref = await this._leerAjusteInventario(tx, true);
+            tx.set(ref, { llevarInventario: false, updatedAt: StorageManager.marcaServidor() }, { merge: true });
+            this._auditoria?.registrarEn(tx, 'CONFIG_INVENTARIO', { accion: 'Se apagó el inventario. Las existencias quedaron congeladas' });
+        }), false);
+    }
+
+    /** Vuelve a llevar inventario con las cantidades que tenía al apagarlo */
+    encenderConAnteriores() {
+        return this._cambiarInventario('encender el inventario', {}, () => StorageManager.runTransaction(async tx => {
+            const ref = await this._leerAjusteInventario(tx, false, datos => {
+                if (datos.cerosPendiente === true) {
+                    throw errorNegocio('Se empezó a poner todo en ceros y no terminó: ya no se pueden traer las cantidades anteriores. Elige «Poner todo en ceros».');
+                }
+            });
+            tx.set(ref, { llevarInventario: true, updatedAt: StorageManager.marcaServidor() }, { merge: true });
+            this._auditoria?.registrarEn(tx, 'CONFIG_INVENTARIO', { accion: 'Se encendió el inventario con las cantidades anteriores' });
+        }), true);
+    }
+
+    /**
+     * Vuelve a llevar inventario con todas las existencias en 0. Siempre pide el NIP.
+     * Va por tandas; el inventario se enciende junto con la última. Si se corta antes,
+     * sigue apagado y `cerosPendiente` obliga a terminar (repetirlo es seguro).
+     */
+    encenderEnCeros() {
+        return this._cambiarInventario('poner todas las existencias en ceros', { siempreNIP: true }, async () => {
+            const lista = await StorageManager.getUserCollection(STORAGE_KEYS.PRODUCTOS).get({ source: 'server' });
+            const refs = lista.docs.filter(d => d.data().stock !== 0).map(d => d.ref);
+            let hechos = 0;
+            do {
+                const tanda = refs.slice(hechos, hechos + TANDA_CEROS);
+                const ultima = hechos + tanda.length >= refs.length;
+                await StorageManager.runTransaction(async tx => {
+                    const ref = await this._leerAjusteInventario(tx, false);
+                    tanda.forEach(r => tx.update(r, { stock: 0, updatedAt: StorageManager.marcaServidor() }));
+                    tx.set(ref, { ...(ultima && { llevarInventario: true }), cerosPendiente: !ultima, updatedAt: StorageManager.marcaServidor() }, { merge: true });
+                    if (ultima) {
+                        this._auditoria?.registrarEn(tx, 'CONFIG_INVENTARIO', { accion: 'Se encendió el inventario con todas las existencias en ceros' });
+                    }
+                });
+                hechos += tanda.length;
+            } while (hechos < refs.length);
+        }, true);
+    }
+
+    /** Lee el ajuste en la transacción y comprueba que nadie lo haya cambiado ya */
+    async _leerAjusteInventario(tx, encendido, revisar = null) {
+        const ref = StorageManager.getDocRef('configuracion', 'ventas');
+        const datos = (await tx.get(ref)).data() || {};
+        if ((datos.llevarInventario !== false) !== encendido) {
+            throw errorNegocio(`El inventario ya estaba ${encendido ? 'apagado' : 'encendido'}.`);
+        }
+        revisar?.(datos);
+        return ref;
+    }
+
+    /** Autoriza (administrador), guarda y actualiza la pantalla. Requiere internet. */
+    async _cambiarInventario(accion, opciones, guardar, encendido) {
+        this._motivoUltimoError = this._codigoUltimoError = null;
+        if (!window.currentUser || this._cambiandoInventario) return false;
+        this._cambiandoInventario = true;
+        try {
+            if (!this._esAdministrador()) throw errorNegocio(`Solo un administrador puede ${accion}.`);
+            const auth = await window.appInstance?.usuariosManager?.asegurarAdministrador?.(accion, opciones);
+            if (auth && !auth.ok) throw errorNegocio(auth.message);
+            await guardar();
+        } catch (error) {
+            if (error.esNegocio) this._motivoUltimoError = error.message;
+            else {
+                this._codigoUltimoError = codigoCompleto('CFG-004', error);
+                console.error(`[${this._codigoUltimoError}] No se pudo ${accion}`, error);
+            }
+            return false;
+        } finally {
+            this._cambiandoInventario = false;
+        }
+        this.llevarInventario = encendido;
+        this.cerosPendiente = false;
+        this._guardarAjustesLocal();
+        this.actualizarInputsAjustesVenta();
+        window.appInstance?.alCambiarInventario?.();
+        return true;
+    }
+
+    /** Casilla «Llevar inventario»: avisa, pregunta y guarda */
+    async _alTocarInventario(encender) {
+        let respuesta;
+        if (!encender) {
+            respuesta = await dialogos.mostrar({
+                tipo: 'advertencia',
+                titulo: '¿Dejar de llevar inventario?',
+                mensaje: 'Vas a vender solo con tu lista de productos y precios. Tus cantidades de hoy se guardan congeladas y no cambian con las ventas.',
+                detalles: [
+                    { etiqueta: 'No estarán disponibles', texto: true, valor: 'Existencias de cada producto · Por pedir y pedidos con cantidades sugeridas · Stock mínimo · Por conciliar · Tope para no vender de más · Valor del inventario · Productos sin movimiento · Promediar costos al recibir' },
+                    { etiqueta: 'Funcionarán distinto', texto: true, valor: 'Mermas, Llegó mercancía, pedidos recibidos y devoluciones se registran, pero no mueven existencias. Auditoría no guarda cantidades de stock.' },
+                    { etiqueta: 'Siguen igual', texto: true, valor: 'Ventas, caja, gastos, fiado, tickets y los demás reportes. La ganancia necesita el costo de cada producto.' }
+                ],
+                nota: 'El sistema no podrá decirte si falta mercancía por robo o descuido. Antes de seguir, revisa que tus otros equipos tengan internet y no tengan ventas por sincronizar.',
+                botones: [
+                    { id: 'no', texto: 'Seguir llevando inventario', variante: 'secondary', cancelar: true, predeterminado: true },
+                    { id: 'apagar', texto: 'Dejar de llevarlo', variante: 'primary' }
+                ]
+            });
+        } else {
+            respuesta = await dialogos.mostrar({
+                tipo: 'pregunta',
+                titulo: '¿Con qué cantidades empiezas?',
+                mensaje: this.cerosPendiente
+                    ? 'Se empezó a poner todo en ceros y no terminó. Falta completarlo para volver a llevar inventario.'
+                    : 'Lo que vendiste, recibiste o diste de baja mientras estuvo apagado no se descontó ni se sumó.',
+                detalles: [
+                    ...(this.cerosPendiente ? [] : [{ etiqueta: 'Cantidades anteriores', texto: true, valor: 'Cada producto vuelve con lo que tenía al apagarlo. Corrige lo que haya cambiado.' }]),
+                    { etiqueta: 'Todo en ceros', texto: true, valor: 'Todas las existencias quedan en 0 para contar de nuevo. Te pedirá tu NIP.' }
+                ],
+                nota: 'Antes de seguir, revisa que tus otros equipos tengan internet y no tengan ventas por sincronizar.',
+                botones: [
+                    { id: 'no', texto: 'Cancelar', variante: 'secondary', cancelar: true, predeterminado: true },
+                    ...(this.cerosPendiente ? [] : [{ id: 'anteriores', texto: 'Traer las anteriores', variante: 'primary' }]),
+                    { id: 'ceros', texto: 'Poner todo en ceros', variante: 'danger' }
+                ]
+            });
+            if (respuesta.id === 'ceros') respuesta = await this._confirmarCeros();
+        }
+        if (respuesta.id === 'no') return;
+        const [guardar, mensaje] = {
+            apagar:     [() => this.apagarInventario(), 'Listo: ya vendes sin llevar inventario. Tus cantidades quedaron guardadas.'],
+            anteriores: [() => this.encenderConAnteriores(), 'Inventario encendido con las cantidades anteriores. Revísalas contra lo que tienes en la tienda.'],
+            ceros:      [() => this.encenderEnCeros(), 'Inventario encendido con todo en ceros. Cuenta tus productos y escribe sus existencias.']
+        }[respuesta.id];
+        if (await guardar()) dialogos.exito(mensaje);
+        else if (this._motivoUltimoError) dialogos.advertencia(this._motivoUltimoError);
+        else dialogos.error(conCodigo('No se pudo cambiar el inventario. Revisa tu conexión e intenta de nuevo', this._codigoUltimoError || 'CFG-004-E'));
+    }
+
+    async _confirmarCeros() {
+        for (;;) {
+            const r = await dialogos.mostrar({
+                tipo: 'peligro',
+                titulo: 'Poner todo en ceros',
+                mensaje: 'Las cantidades anteriores de todos tus productos se borran y no se pueden recuperar. Productos, precios, costos y ventas no cambian.',
+                nota: 'Puedes descargar antes una copia de las cantidades anteriores.',
+                botones: [
+                    { id: 'no', texto: 'Cancelar', variante: 'secondary', cancelar: true, predeterminado: true },
+                    { id: 'copia', texto: 'Descargar copia', variante: 'primary' },
+                    { id: 'ceros', texto: 'Poner en ceros', variante: 'danger' }
+                ]
+            });
+            if (r.id !== 'copia') return r;
+            window.appInstance?.productosManager?.descargarInventarioCSV(true);
+        }
+    }
+
     /** Pinta las casillas; solo el administrador puede cambiarlas */
     actualizarInputsAjustesVenta() {
         const esAdmin = this._esAdministrador();
@@ -412,6 +609,7 @@ export class ConfiguracionManager {
             casilla.disabled = !esAdmin;
         };
         poner('chkPermitirSinExistencias', this.ventaSinExistencias);
+        poner('chkLlevarInventario', this.llevarInventario);
         poner('chkActivarFiado', this.fiadoActivo);
         poner('chkExigirCajaAbierta', this.exigirCaja);
     }
@@ -550,6 +748,13 @@ export class ConfiguracionManager {
                 dialogos.exito(deseado ? mensajeSi : mensajeNo);
             });
         };
+        const chkInventario = document.getElementById('chkLlevarInventario');
+        chkInventario?.addEventListener('change', async () => {
+            const encender = chkInventario.checked;
+            chkInventario.checked = this.llevarInventario;   // no cambia hasta que se confirme y se guarde
+            chkInventario.disabled = true;
+            try { await this._alTocarInventario(encender); } finally { this.actualizarInputsAjustesVenta(); }
+        });
         enlazarAjuste('chkPermitirSinExistencias',
             v => this.guardarPermitirVentaSinExistencias(v), () => this.ventaSinExistencias,
             'Ahora se puede vender un producto aunque el sistema marque 0 existencias. Quedará "por conciliar" en el tablero.',
