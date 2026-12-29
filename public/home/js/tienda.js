@@ -8,7 +8,7 @@
   const catalogo = [
     ...Object.entries(PLANES).map(([k, p]) => ({ id: 'plan-' + k, grupo: 'saikiteck', familia: 'plan', nombre: p.unico ? p.nombre : 'Plan ' + p.nombre, img: p.img, foto: true, texto: p.unico ? 'Todo el sistema, un solo pago.' : k === 'pro' ? 'Tu negocio, completo.' : 'Lo esencial del mostrador.', precio: p.precio, mensual: !p.unico })),
     { id: 'usuario', grupo: 'saikiteck', varios: true, nombre: 'Usuario adicional', img: 'addon-usuario', foto: true, texto: 'Con su propio NIP y permisos.' },
-    { id: 'tarjeta', grupo: 'saikiteck', nombre: 'Cobro con tarjeta', img: 'addon-mercado-pago', foto: true, texto: 'Para el plan Básico.' },
+    { id: 'tarjeta', grupo: 'saikiteck', nombre: 'Cobro con tarjeta', img: 'addon-tarjeta', foto: true, texto: 'Para el plan Básico.' },
     ...PAQUETES.map(p => ({ id: 'paquete-' + p.id, grupo: 'saikiteck', familia: 'paquete', nombre: `Paquete ${p.id}`, img: p.img, foto: true, texto: `${p.nombre} listos para vender.`, precio: p.precio })),
     ...EQUIPO.map(e => ({ ...e, varios: true }))
   ];
