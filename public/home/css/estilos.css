@@ -85,7 +85,8 @@ button,.btn{font:inherit;touch-action:manipulation;user-select:none;-webkit-user
 .m-fiado{background:var(--hondo);color:#fff}.m-fiado img{width:86%;left:7%;top:36%;border-radius:18px}
 .m-internet{background:#ffd9b0}.m-internet img{width:92%;left:4%;bottom:-3%}
 .m-colores{background:#dcdafb}.m-colores img{width:104%;max-width:none;left:-2%;bottom:9%}
-.rejilla .m-pedido{background:#a9cbff;height:clamp(300px,29vw,390px);display:flex;align-items:center}.m-pedido h3{font-size:clamp(1.9rem,4vw,3.3rem);max-width:8em}.m-pedido img{width:52%;right:2%;bottom:-4%}
+.m-camara{background:var(--sis);color:#fff}.m-camara img{height:56%;width:auto;left:0;right:0;margin:auto;bottom:7%;border-radius:20px;box-shadow:0 26px 60px #1d1a3a66}
+.m-pedido{background:#a9cbff}.m-pedido img{width:78%;right:-3%;bottom:-5%}
 .js .aparece{opacity:0;transform:translateY(18px);transition:opacity 600ms var(--ease-out),transform 600ms var(--ease-out)}
 .js .aparece.ya{opacity:1;transform:none}
 
@@ -329,7 +330,7 @@ form.vanessa-input{display:flex;gap:8px;padding:12px;border-radius:0;background:
   .nav .btn{margin-left:auto}.nav{gap:10px}.abre-menu{display:block}
   .dos,.caja,.armar{grid-template-columns:minmax(0,1fr)}
   .fijoPreg{position:static}
-  .rejilla article{grid-column:span 6;height:clamp(380px,56vw,480px)}.rejilla .m-venta,.rejilla .m-pedido{grid-column:1/-1}
+  .rejilla article{grid-column:span 6;height:clamp(380px,56vw,480px)}.rejilla .m-venta{grid-column:1/-1}
   .articulos{grid-template-columns:repeat(2,minmax(0,1fr))}.cuenta{position:static;min-height:0}.auditoria .dos>div:first-child{padding-bottom:0}
 }
 @media(max-width:700px){
@@ -337,9 +338,9 @@ form.vanessa-input{display:flex;gap:8px;padding:12px;border-radius:0;background:
   .tableta{height:auto;width:78vw;max-width:none;margin-left:-34vw;bottom:30%}
   .despensa{width:58vw;left:-3vw;bottom:9%}.cobro{width:37vw;left:auto;right:-4vw;bottom:5%}.lector{display:none}
   .mostrador{min-height:86vw}
-  .rejilla{gap:14px}.rejilla article,.rejilla .m-colores,.rejilla .m-pedido{grid-column:1/-1;height:400px}
+  .rejilla{gap:14px}.rejilla article{grid-column:1/-1;height:400px}
   .m-venta img{width:104%;max-width:none;right:-12%}.m-colores img{width:104%;left:-2%}
-  .rejilla .m-pedido{align-items:flex-start}.m-pedido img{width:98%;right:-4%}
+  .m-pedido img{width:98%;right:-4%}
   .equipos img{height:86vw;object-position:46% 100%}
   .hoja{height:108vw}.hoja img{width:150%;max-width:none}.hoja source+img,#rp6 img{width:100%}
   .foto{height:78svh}.foto img{object-position:38% 30%}
